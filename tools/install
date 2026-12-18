@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Installs this checkout's release build into ~/.local through install.sh (the same steps a
+# release install takes), or removes it. Run on the host, after ./check:
+#
+#   tools/install [--prefix DIR]               install
+#   tools/install [--prefix DIR] --uninstall   remove what it installed
+#
+# The files are what tools/release-files gathers from the gate's build (or MAINSHEET_PREBUILT).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+prefix=$HOME/.local
+uninstall=0
+while (($#)); do
+  case "$1" in
+    --prefix) prefix=${2:?--prefix needs a directory}; shift 2 ;;
+    --uninstall) uninstall=1; shift ;;
+    *) printf 'install: unknown option %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+if ((uninstall)); then
+  MAINSHEET_PREFIX=$prefix MAINSHEET_UNINSTALL=1 bash install.sh
+  exit 0
+fi
+files=$(mktemp -d)
+trap 'rm -rf "$files"' EXIT
+tools/release-files "$files"
+MAINSHEET_FROM=$files MAINSHEET_PREFIX=$prefix bash install.sh

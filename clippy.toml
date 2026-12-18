@@ -1,0 +1,33 @@
+# These exempt only #[test] functions and #[cfg(test)] modules.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# Types that make a syscall the strict-seccomp render helper does not have (docs/plan.md §5),
+# banned everywhere so render code cannot pick them up by accident. A trusted-side use carries an
+# #[expect] with its reason.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "RandomState calls getrandom; use BTreeMap" },
+    { path = "std::collections::HashSet", reason = "RandomState calls getrandom; use BTreeSet" },
+    { path = "std::hash::RandomState", reason = "calls getrandom, which strict seccomp kills" },
+    { path = "std::time::Instant", reason = "clock_gettime may be a real syscall; deadlines are the viewer's" },
+    { path = "std::time::SystemTime", reason = "clock_gettime may be a real syscall" },
+]
+
+disallowed-methods = [
+    # One sanctioned output path per binary carries the #[expect].
+    { path = "std::io::stdout", reason = "write through the binary's one output function" },
+    { path = "std::io::stderr", reason = "write through the binary's one output function" },
+    # exit_group and abort are SIGKILL under strict seccomp; the helper exits with sandbox::exit.
+    { path = "std::process::exit", reason = "exit_group; use mainsheet_sandbox::exit or return" },
+    { path = "std::process::abort", reason = "rt_sigprocmask + tgkill; strict seccomp kills it" },
+    # Ambient input: documents arrive as file descriptors, configuration through one parser.
+    { path = "std::env::var", reason = "ambient input; parse configuration in one place" },
+    { path = "std::env::var_os", reason = "ambient input; parse configuration in one place" },
+    { path = "std::env::vars", reason = "ambient input; parse configuration in one place" },
+    { path = "std::fs::read", reason = "documents arrive as sealed memfds" },
+    { path = "std::fs::read_to_string", reason = "documents arrive as sealed memfds" },
+    { path = "std::fs::File::open", reason = "documents arrive as sealed memfds" },
+    { path = "std::fs::OpenOptions::open", reason = "documents arrive as sealed memfds" },
+]

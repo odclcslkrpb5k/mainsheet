@@ -1,0 +1,6 @@
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+# musl: the sandbox proof builds the helper both ways (docs/plan.md §5, glibc vs static musl).
+targets = ["x86_64-unknown-linux-musl"]
+profile = "minimal"

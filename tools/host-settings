@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Checks the GitHub repository's settings against docs/host-settings.md (RP-8). Run on the host,
+# where gh is signed in:  tools/host-settings
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=odclcslkrpb5k/mainsheet
+fail=0
+check() { # what, want, got
+  if [[ "$2" == "$3" ]]; then printf 'ok    %s: %s\n' "$1" "$3"; else printf 'DRIFT %s: want %s, got %s\n' "$1" "$2" "$3"; fail=1; fi
+}
+info=$(gh api "repos/$repo")
+check visibility public "$(jq -r .visibility <<<"$info")"
+check "default branch" main "$(jq -r .default_branch <<<"$info")"
+check "workflows (no CI)" 0 "$(gh api "repos/$repo/actions/workflows" --jq .total_count)"
+# Protection of main: recorded as it is (docs/host-settings.md); a change is a decision, not drift.
+protected=$(gh api "repos/$repo/branches/main" --jq .protected)
+check "main protected" false "$protected"
+exit "$fail"

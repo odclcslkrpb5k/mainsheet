@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Fuzzes every target (TS-16) for SECONDS each, in the build container:
+#   ./dev tools/fuzz SECONDS
+# New inputs go to .cache/fuzz-corpus/<target>; the committed seeds (fuzz/seeds/<target>) are
+# read-only, so a run never dirties the tree. Crashes land in .cache/fuzz-artifacts/<target>.
+# Adapted from Cartouche's tools/fuzz.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+seconds=${1:-}
+# libFuzzer reads -max_total_time=0 as "no limit" (Rust appendix): refuse it, and anything else
+# that is not a positive number of seconds.
+if ! [[ "$seconds" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'usage: tools/fuzz SECONDS (a positive number)\n' >&2
+  exit 2
+fi
+export CARGO_TARGET_DIR="$PWD/.cache/fuzz-target"
+root=$PWD
+cd fuzz
+# cargo fuzz resolves the lockfile again unless the dependencies are already fetched (Rust
+# appendix): fetch them from the lockfile first.
+cargo fetch --locked --quiet
+mapfile -t targets < <(sed -nE 's/^name = "([a-z_-]+)"$/\1/p' Cargo.toml | grep -vx mainsheet-fuzz)
+for target in "${targets[@]}"; do
+  mkdir -p "$root/.cache/fuzz-corpus/$target" "$root/.cache/fuzz-artifacts/$target"
+  printf -- '-- %s, %s s\n' "$target" "$seconds"
+  # -timeout catches a hang on one input; -rss_limit_mb an allocation bomb.
+  cargo "+${FUZZ_NIGHTLY:?}" fuzz run "$target" "$root/.cache/fuzz-corpus/$target" "seeds/$target" -- \
+    -max_total_time="$seconds" -max_len=65536 -timeout=10 -rss_limit_mb=2048 \
+    -artifact_prefix="$root/.cache/fuzz-artifacts/$target/"
+done

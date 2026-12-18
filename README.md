@@ -7,22 +7,33 @@ PDF first, with PostScript, XPS and EPUB to follow.
 
 In priority order, it aims for:
 
-1. **Bulletproof.** Open any known malicious PDF and laugh it off. By design, every document will be
-   parsed by a helper process that can make no system calls except read, write and exit. A spike
-   in M0 has to prove this works before it is built.
+1. **Bulletproof.** Open any known malicious PDF and laugh it off. Every document will be parsed by
+   a helper process that can make no system calls except reading and writing its three standard
+   streams and exiting. That confinement is built and proven (M0); the parser that will run inside
+   it comes next.
 2. **Fast to first frame.** Keep the time from launch to the correct page on screen as short as it
    can reasonably be.
 3. **Accurate.** Match the consensus of PDFium and MuPDF, measured page by page.
 
 ## Status
 
-**Pre-alpha. Nothing to install yet.** The design is done and approved: see
-[docs/plan.md](docs/plan.md). Tooling is next.
+**Pre-alpha. Nothing to install yet.** M0 (tooling) is done; the PDF parser (M1) is next. The
+design is in [docs/plan.md](docs/plan.md).
+
+What M0 established:
+- **The render helper's confinement works and is cheap.** A seccomp filter leaves it only
+  read/write on fds 0–2 and exit, and the gate proves 14 cases on every run. Opening a file,
+  opening a socket, `getrandom` and writing to another fd are each killed; panics are contained.
+  The helper is confined and ready 0.9 ms after spawn.
+- **An X11 window shows a full page about 13 ms after launch** under Xvfb with a real window
+  manager, before shared-memory presentation, which should cut most of the rest.
+- **Both accuracy oracles render the first 13-document corpus** in an isolated container with no
+  network.
 
 | Milestone | What | State |
 |---|---|---|
-| M0 | Tooling: Docker dev and oracle images, the `./check` gate, sandbox spike, startup probe | next |
-| M1 | PDF syntax: lexer, xref and repair, object streams, filters | |
+| M0 | Tooling: Docker dev and oracle images, the `./check` gate, the sandbox proven, startup baseline | done |
+| M1 | PDF syntax: lexer, xref and repair, object streams, filters | next |
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | |
 | M3 | First photons: viewer, sandboxed helper, first release | |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | |
@@ -42,7 +53,8 @@ frame will be published here once M3 lands.
 | **We write everything except the X11 layer**: parser, decoders, fonts, colour, rasterizer and crypto | By design, every byte of a document passes only through code we hold to our own bar: no `unsafe`, no panics, and lints that check bounds and overflow. Third-party code is limited to the trusted UI side, which never touches document bytes. |
 | **Rust**, current stable | It rules out the memory-safety bugs that most PDF exploits use, and it has no garbage collector or runtime to slow startup. C, C++ and Zig are not memory-safe. Go, Java and .NET add GC pauses and startup cost. Ada/SPARK came a close second. |
 | **One pair of binaries per format** (`mainsheet-pdf`, `mainsheet-ps`, …) behind a `mainsheet` dispatcher script | Each binary loads only what its format needs: showing a PostScript file never loads an HTML engine. The viewer half contains no parser, and the renderer half contains no display code. |
-| **A renderer helper in strict seccomp mode** (if the M0 spike shows that is impractical, the fallback is a minimal seccomp allowlist) | Exploits need system calls to do damage, and after setup this process may only read, write and exit. It can't open files, reach the network, map memory or start programs. If it crashes, that page shows a placeholder and the viewer carries on. |
+| **A renderer helper under a minimal seccomp filter** | Exploits need system calls to do damage, and after setup this process may only read and write its three standard streams and exit. It can't open files, reach the network, map memory or start programs. If it crashes, that page shows a placeholder and the viewer carries on. The plan was the kernel's strict mode, but M0 found the kernel refuses it in any process already under a filter (containers, many desktop launchers), and the custom filter is tighter anyway. |
+| **The helper is a static musl binary** | It starts about 0.35 ms faster than glibc (no dynamic loader) and behaves the same under the filter. |
 | **Features removed on purpose**: JavaScript, XFA forms, launch, submit and import actions, embedded files, 3D and rich media, network access, saving | Most PDF exploits live in these features. Fillable forms are out too: use another viewer for those. |
 | **No GUI toolkit** (x11rb directly) | A sibling app measured 70 ms to first frame without a toolkit, against 221 ms with GTK 4, and 3 shared libraries against 111. |
 | **PDFium and MuPDF as the accuracy standard** | Both run headless in Docker. Where they agree, that is the truth; where they disagree, we decide case by case against the PDF specification. They are test tools only, never shipped. |
@@ -70,13 +82,22 @@ Configuration and key bindings will be documented here as they land.
 
 ## Development
 
-You need only Docker. Everything else runs in a pinned container. Commands will be added as M0
-lands:
+You need only Docker. Everything else runs in a pinned container.
 
 ```sh
-./dev cargo build    # run any command in the dev container
-./check              # the one gate: lints, deny, tests, build
+./check                        # the one gate (18 steps); stamps the tree so it can be pushed
+./dev cargo test               # any command, in the dev container
+./dev tools/prove-checks       # plants one bug per control; each must fail the gate at its step
+./dev tools/fuzz 60            # fuzz every target for 60 s each
+./dev tools/corpus-fetch       # fetch the accuracy corpus (by sha256) into .cache/corpus
+tools/oracle-render IN OUT     # render PDFs with MuPDF and PDFium in an isolated container
+tools/host-settings            # check the GitHub settings against docs/host-settings.md
+tools/docker-clean             # remove this project's obsolete Docker images and build cache
 ```
+
+Mainsheet cleans up after itself in Docker. Every image build removes the images it replaces and
+their build cache, and nothing belonging to other projects is touched. Build output stays under
+`.cache/`, which is safe to delete.
 
 The design is in [docs/plan.md](docs/plan.md), house-standard conformance in
 [docs/conformance.md](docs/conformance.md), and dependency justifications in

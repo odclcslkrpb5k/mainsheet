@@ -1,0 +1,28 @@
+# Fuzz targets (TS-16): outside the workspace with their own lockfile, built by cargo-fuzz on the
+# pinned nightly (FUZZ_NIGHTLY). The gate formats, checks and denies this crate on stable;
+# tools/fuzz runs it. The seeds replay as an ordinary test (crates/bytes/tests/seeds.rs).
+[workspace]
+
+[package]
+name = "mainsheet-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+mainsheet-bytes = { path = "../crates/bytes" }
+
+[[bin]]
+name = "reader"
+path = "fuzz_targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

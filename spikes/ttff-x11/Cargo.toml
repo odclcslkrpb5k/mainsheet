@@ -1,0 +1,13 @@
+# M0 spike (docs/plan.md §7): the cost of an x11rb window from exec to a server-acknowledged first
+# frame, under Xvfb with xfwm4. Its own workspace and lockfile; not product code, not gated.
+[workspace]
+
+[package]
+name = "ttff-x11-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+x11rb = { version = "=0.14.0", default-features = false }

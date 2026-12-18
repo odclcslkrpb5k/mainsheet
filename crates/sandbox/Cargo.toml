@@ -1,0 +1,11 @@
+[package]
+name = "mainsheet-sandbox"
+description = "Raw Linux syscalls, the arena allocator and the strict-seccomp lockdown of the render helper."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

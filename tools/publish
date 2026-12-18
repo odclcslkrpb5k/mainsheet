@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Publishes the gate's build of HEAD as a GitHub release named by its 12-character commit hash,
+# with SHA256SUMS signed by the release key: what install.sh fetches and verifies. Run on the
+# host, where gh is signed in and the key lives (docs/plan.md §10).
+#
+#   tools/publish
+#
+# Refuses unless the tree is clean, the gate passed for exactly HEAD's tree (its stamp), HEAD is
+# on origin/main, no release of it exists, and the signing key's public half is the one
+# install.sh trusts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=odclcslkrpb5k/mainsheet
+key=${MAINSHEET_SIGNING_KEY:-$HOME/.config/mainsheet/release-signing-key}
+die() { printf 'publish: %s\n' "$*" >&2; exit 1; }
+
+[[ -z "$(git status --porcelain)" ]] || die "the working tree is dirty; commit first, so the hash names exact source"
+hash=$(git rev-parse --short=12 HEAD)
+full=$(git rev-parse HEAD)
+tree=$(git rev-parse 'HEAD^{tree}')
+[[ -e ".cache/gate/$tree" ]] || die "the gate has not passed for $hash; run ./check"
+[[ -f "$key" ]] || die "no release signing key at $key (tools/release-key makes one)"
+trusted=$(sed -nE "s/^  local signer_key='(.*)'$/\1/p" install.sh)
+[[ -n "$trusted" ]] || die "install.sh trusts no signing key yet: put the key's public half in it"
+[[ "$(cut -d' ' -f1,2 "$key.pub")" == "$trusted" ]] || die "$key is not the key install.sh trusts"
+git fetch -q origin
+git merge-base --is-ancestor HEAD origin/main || die "$hash is not on origin/main; push first"
+if gh release view "$hash" --repo "$repo" >/dev/null 2>&1; then die "release $hash already exists"; fi
+
+dist=.cache/dist/$hash
+rm -rf "$dist"
+MAINSHEET_VERSION=$hash tools/release-files "$dist"
+ssh-keygen -q -Y sign -f "$key" -n mainsheet-release "$dist/SHA256SUMS"
+printf 'mainsheet-release %s\n' "$trusted" >"$dist/.signers"
+ssh-keygen -Y verify -f "$dist/.signers" -I mainsheet-release -n mainsheet-release \
+  -s "$dist/SHA256SUMS.sig" <"$dist/SHA256SUMS" >/dev/null || die "the signature does not verify"
+rm "$dist/.signers"
+
+mapfile -t assets < <(cd "$dist" && ls)
+gh release create "$hash" --repo "$repo" --target "$full" --latest --title "Mainsheet $hash" \
+  --notes "Built from $full on Ubuntu 26.04 (x86_64); the full gate passed. SHA256SUMS is signed (ssh-keygen -Y, namespace mainsheet-release); install.sh verifies it.
+
+Install or update: \`curl -fsSL https://raw.githubusercontent.com/$repo/main/install.sh | bash\`" \
+  "${assets[@]/#/$dist/}"
+printf 'publish: released %s\n' "$hash"

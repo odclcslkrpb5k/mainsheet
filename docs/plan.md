@@ -28,7 +28,7 @@ When targets conflict, the higher one wins.
 | Formats | PDF → PS/EPS → XPS → EPUB | Ordered by how much of the imaging model each one reuses. EPUB, with the largest attack surface, comes last. |
 | Binaries | Two binaries per format plus a `mainsheet` dispatcher script | Each binary loads only what its format needs (§4). |
 | Toolkit | None; `x11rb` with MIT-SHM | A sibling project measured 70 ms against 221 ms for GTK4. The cost is no fillable forms. |
-| Sandbox | A render helper running in `SECCOMP_MODE_STRICT` | **Eliminate.** The helper has no syscalls left to abuse (§5). |
+| Sandbox | A render helper confined by a seccomp filter that allows only read and write on fds 0–2 and exiting (M0: strict mode is impossible inside an existing filter) | **Eliminate.** The helper has no syscalls left to abuse (§5). |
 | Gold standard | PDFium + MuPDF consensus, used only for testing | One oracle would pass its quirks on to us; two that agree make a stronger ground truth. |
 | CI and shipping | No CI. A local gate, and signed releases built on the workstation | This is the family pattern, with a signature that protects the release files (§10 gives its limits). |
 | Licence | MIT | Matches the sibling projects. The oracles are never distributed. |
@@ -55,13 +55,13 @@ mainsheet  (strict bash)
 mainsheet-pdf  (UI; trusted; links display + ipc + ui crates; NO parser crates)
   1. spawn helper (before X connect) with IPC socketpair, sealed doc memfd, framebuffer memfd
   2. connect X, create window sized from page geometry reported by the helper
-  3. verify /proc/<helper>/status Seccomp: 1, then send GO
+  3. verify /proc/<helper>/status: Seccomp 2, one filter more than the viewer; then send GO
   4. present framebuffer via MIT-SHM; own deadlines, respawn policy, link following
   │  fixed-size IPC frames (PAGE_DONE / PAGE_ERROR / text / links), pidfd watch
   ▼
-mainsheet-pdf-render  (untrusted after GO; NO X code; single-threaded)
+mainsheet-pdf-render  (untrusted after GO; NO X code; single-threaded; static musl)
   pre-lockdown: close_range, rlimits, no_new_privs, PDEATHSIG, oom_score_adj, map doc,
-                map framebuffer, reserve heap arena → SECCOMP_MODE_STRICT
+                map framebuffer, reserve heap arena, warm the unwinder → seccomp filter
   then: parse → interpret → rasterize into framebuffer under per-page fuel
 ```
 
@@ -105,9 +105,11 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Fonts:** no TrueType bytecode hinting VM.
 - **Network:** none.
 - **Writing:** documents are never written or saved.
-- **Helper syscalls:** after lockdown the helper can call only read, write, exit and sigreturn.
-  It cannot open files, create sockets, map memory, exec or clone. Rule DP-7 (no network) is
-  therefore met by construction, and a planted fetch in a test proves it.
+- **Helper syscalls:** after lockdown the helper can call only read and write on descriptors
+  0–2, exit, exit_group and rt_sigreturn; anything else, or another syscall ABI, kills it with
+  SIGSYS (`crates/sandbox/src/filter.rs`, verified by a BPF interpreter in its tests). It cannot
+  open files, create sockets, map memory, exec or clone. Rule DP-7 (no network) is therefore met
+  by construction, and the sandbox proof's `socket` case shows the attempt killed.
 
 **Engineer (a mistake is caught):**
 
@@ -127,8 +129,9 @@ access, no lasting effect, and no denial of service beyond the page being poison
   clock.
 - **Explicit depth limits.** These cover object nesting, Form XObject and Type3 nesting, CFF
   subroutines (at most 10) and Type1 othersubrs. The xref `/Prev` chain keeps a visited set.
-- **The viewer verifies the sandbox.** It checks `Seccomp: 1` and lists the helper's fds before
-  it sends GO. Document memfds are sealed `WRITE|SHRINK|GROW|SEAL`; the framebuffer is sealed
+- **The viewer verifies the sandbox.** It checks that the helper runs in seccomp filter mode with
+  exactly one filter more than the viewer, and the helper reports its open descriptors (probed
+  with `F_GETFD` before confinement, while still trusted), before GO. Document memfds are sealed `WRITE|SHRINK|GROW|SEAL`; the framebuffer is sealed
   `SHRINK|GROW`.
 - **The helper is spawned before X is connected**, then `close_range` runs, so the X socket can
   never be inherited. stderr is either `/dev/null` or a pipe that the viewer sanitizes.
@@ -155,17 +158,30 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Layout.** Trusted UI is never drawn inside the helper's pixel region. Text and links arrive
   only over IPC.
 
-**Strict-mode hazards the M0 spike must prove** (glibc vs static musl):
+**The M0 sandbox spike (2026-12-18), as built.** `SECCOMP_MODE_STRICT` was the plan, but the
+kernel refuses it in any process already under a seccomp filter: Docker, systemd
+`SystemCallFilter=`, snaps and browser children all install filters. So the helper installs its
+own filter instead. It stacks on whatever it inherits and allows strictly less than strict mode
+would (descriptors 0–2 only). `exit_group` is allowed, which removes the "a normal exit is a kill"
+hazard. The first unwind of a process makes one `futex` call (seen with strace), so the lockdown
+catches one silent panic before confining.
 
-- panic with `catch_unwind`
-- out-of-memory
-- overflow
-- exit
-- `RUST_BACKTRACE=1` in a release build
-- `HashMap`
-- running without vDSO clocks
+`tools/sandbox-proof` runs 14 cases on glibc and on static musl, in the gate:
 
-The fallback, if strict mode proves impractical, is a seccomp-BPF allowlist.
+- **Survive as designed:** `catch_unwind`, `RUST_BACKTRACE=1`, overflow panic, `try_reserve` past
+  the arena, a leaked inherited fd (closed), `exit_group`, the clock (vDSO).
+- **Killed with SIGSYS:** `HashMap` (getrandom), open, socket, write to fd 3, an infallible
+  allocation failure (abort).
+- **Refused before confinement:** a stderr that is not a pipe (a device, as a terminal would be).
+  The helper checks that it holds exactly fds 0–2, as a sealed memfd, a socket and a pipe.
+
+The sandbox API is held to its own soundness bar. Raw `prctl` and `fcntl` are private behind
+typed operations, so safe code cannot have the kernel write through an argument. Closing
+inherited descriptors is an `unsafe fn` that only `main` calls, as its first act. `exit` is
+`exit_group`.
+
+The render helper ships as static musl: it reaches ready in 0.88 ms median against 1.24 ms on
+glibc, and passes the same cases.
 
 ## 6. Dependency policy
 
@@ -184,7 +200,11 @@ listed for review, and the gate diffs that list against what is actually linked.
 - Present through MIT-SHM, with no extra copy.
 - Measure memfd copy cost against reading the tail of the file first.
 - Split a heavy first page into tiles across N helpers.
-- **Measurement.** A probe tool (after Cartouche's) grabs the screen and timestamps the first final
+- **M0 baseline** (Xvfb with xfwm4, x11rb, plain PutImage, from spawn): exec 0.8 ms, connected
+  1.0 ms, mapped by the WM 7 ms, a full Letter frame acknowledged 13 ms median (p90 22–25 ms).
+  The 1.9 MB PutImage is about 6 ms, which MIT-SHM should remove. The confined helper is ready
+  0.9 ms after spawn, in parallel.
+- **Measurement.** From M3, a probe tool (after Cartouche's) grabs the screen and timestamps the first final
   frame. Wall-clock times are reported (median and p90, n ≥ 30, warm and cold). Deterministic
   counters are gated: round trips before map, frames before the final one, geometry changes after
   map, and bytes read before the first frame.
@@ -193,11 +213,13 @@ listed for review, and the gate diffs that list against what is actually linked.
 
 - **Oracles.** PDFium and MuPDF run in an isolated oracle container: `--network none`,
   `--read-only`, `--cap-drop ALL`, a non-root user, pids and memory limits, the corpus mounted
-  read-only and output on a tmpfs. The container never sees the repo or any credentials.
+  read-only, and only an output directory writable (verified from inside: network unreachable,
+  CapEff 0, NoNewPrivs 1). MuPDF 1.27.0 and PDFium 159.0.8149.0 (pypdfium2 5.15.2). The container never sees the repo or any credentials.
 - **Truth.** Where the two oracles agree, that is the truth. Where they disagree, a triage list
   settles each case against ISO 32000-2, with Acrobat screenshots kept as dated evidence.
 - **Where the oracles differ systematically,** each feature has its own named truth source: base-14
-  substitute fonts, ICC colour and anti-aliasing.
+  substitute fonts, ICC colour and anti-aliasing. Page pixel size differs too: PDFium rounds
+  float error up (792 pt at 150 dpi: 1651 px against 1650), so comparisons allow ±1 px per axis.
 - **Metric.** Pages are compared at 72, 150 and 300 DPI, with edges dilated and masked. The scores
   are the fraction of differing pixels and the maximum CIEDE2000 ΔE. Per-page verdicts are
   committed. The README headline is the percentage of corpus pages that match.
@@ -223,6 +245,13 @@ There is one command, `./check`, and it runs in Docker. The steps are:
 - install test
 
 The release-profile panic and overflow fixtures are also part of the gate.
+
+**Docker hygiene.** Every Docker artifact the project produces is discarded once obsolete, and
+nothing else is touched (owner, 2026-12-18). `tools/docker-clean` runs after every image build
+(`./dev`, `tools/oracle-render`). It removes images labelled `org.odclcslkrpb5k.mainsheet.image`
+that are not the current tag, stopped containers of them, and build-cache records that carry the
+`: mainsheet-<image>` marker every RUN starts with and that no image uses any more, together with
+their unused ancestors. It never runs a global prune.
 
 A passing gate stamps the tree hash, and the pre-push hook refuses any tree without a stamp.
 `tools/prove-checks` plants one bug per control and asserts the gate fails at that step.
@@ -254,10 +283,10 @@ each milestone's definition of done.
 
 | | Milestone | Done when |
 |---|---|---|
-| M0 | Tooling | Dev and oracle images; `./check`, `prove-checks` and the pre-push stamp; release-tooling stubs; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the strict-seccomp spike proven; the TTFF baseline and probe; corpus fetch |
+| M0 | Tooling | **Done 2026-12-18.** Dev and oracle images; `./check` (18 steps), `prove-checks` (44 plants) and the pre-push stamp; signed-release tooling with its install test; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the sandbox proven (filter, not strict mode); the TTFF baseline; corpus fetch. The screen-grab probe moves to M3, where there is a viewer to measure |
 | M1 | PDF syntax | Lexer, xref with repair, object streams, stream filters (flate, lzw, a85, ahx, rl); fuzzed, property-tested, mutation-tested |
 | M2 | Raster core | Paths, anti-aliasing, strokes, dashes, clipping, device colour, matched against the oracles on vector-only pages |
-| M3 | First photons | The viewer, the strict helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release |
+| M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release |
 | M4 | Fonts | TrueType, CFF, Type1, Type3, encodings and CMaps, base-14 substitutes |
 | M5 | Images and colour | DCT, CCITT, JBIG2, JPX; ICC subset, Lab, Separation/DeviceN; function types 0, 2, 3 and 4; shading types 1–7 |
 | M6 | Transparency | Groups, soft masks, blend modes, knockout, overprint simulation |
@@ -272,7 +301,7 @@ are folded into this plan. The main ones:
 
 - inherited fds defeating seccomp
 - isolating the oracle container
-- strict-mode hazards with std
+- strict-mode hazards with std (M0 found a worse one: strict mode cannot be entered under an existing filter)
 - ambiguous SIGKILL
 - out-of-memory spilling into other processes
 - dispatcher TOCTOU

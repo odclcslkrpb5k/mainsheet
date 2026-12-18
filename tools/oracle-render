@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Renders PDFs with both oracles (MuPDF, PDFium) in the isolated oracle container (docs/plan.md §8).
+#
+#   tools/oracle-render IN_DIR OUT_DIR    render every file in IN_DIR into OUT_DIR
+#   tools/oracle-render --self-test       render corpus/fixtures and check both oracles agree on
+#                                         the page count and size of each page
+#
+# Run on the host (it starts its own container). The container has no network, a read-only root,
+# no capabilities and no new privileges, runs as the invoking user, is capped in pids and memory,
+# and sees only IN_DIR (read-only), OUT_DIR and a small /tmp. It never sees the repository, .git,
+# credentials or any agent socket: the corpus holds hostile files on purpose.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+image="mainsheet-oracle:$(cat docker/oracle.Dockerfile docker/oracle-render.py | sha256sum | cut -c1-16)"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  printf 'oracle-render: building %s\n' "$image" >&2
+  docker build --quiet --tag "$image" --file docker/oracle.Dockerfile docker >/dev/null
+  # The images this one replaces, and their build cache, go.
+  tools/docker-clean >&2 || true
+fi
+
+render() { # in out
+  local in out
+  in=$(realpath -- "$1")
+  mkdir -p -- "$2"
+  out=$(realpath -- "$2")
+  # The paths go into --mount, whose syntax a comma or quote would extend.
+  [[ "$in$out" != *[,\"]* ]] || { printf 'oracle-render: a path holds a comma or quote\n' >&2; return 1; }
+  docker run --rm --init \
+    --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --pids-limit 64 --memory 2g --memory-swap 2g \
+    --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=256m \
+    --mount "type=bind,source=$in,target=/in,readonly" \
+    --mount "type=bind,source=$out,target=/out" \
+    "$image"
+}
+
+ppm_size() { head -c 32 -- "$1" | sed -n 2p; }
+
+if [[ "${1:-}" == --self-test ]]; then
+  out=.cache/oracle/self-test
+  rm -rf "$out"
+  render corpus/fixtures "$out"
+  fail=0
+  for status in "$out"/*/status; do
+    doc=$(dirname "$status")
+    if grep -q failed "$status"; then printf 'self-test: %s: %s\n' "$doc" "$(paste -sd ' ' "$status")"; fail=1; continue; fi
+    m=$(sed -n 's/^mupdf ok \([0-9]*\) pages$/\1/p' "$status")
+    p=$(sed -n 's/^pdfium ok \([0-9]*\) pages$/\1/p' "$status")
+    [[ -n "$m" && "$m" == "$p" ]] || { printf 'self-test: %s: page counts differ (%s, %s)\n' "$doc" "$m" "$p"; fail=1; continue; }
+    # PDFium rounds a page's pixel size up from float error (792 pt at 150 dpi: 1651 px, MuPDF
+    # 1650), so sizes may differ by one pixel per axis; comparisons use the common area.
+    for page in "$doc"/mupdf/*/page-*.ppm; do
+      other=${page/\/mupdf\//\/pdfium\/}
+      IFS=' ' read -r mw mh <<<"$(ppm_size "$page")"
+      IFS=' ' read -r pw ph <<<"$(ppm_size "$other")"
+      # A size that is not two numbers must fail, not compare as zero.
+      if ! [[ "$mw$mh$pw$ph" =~ ^[0-9]+$ && -n "$mw" && -n "$mh" && -n "$pw" && -n "$ph" ]]; then
+        printf 'self-test: unreadable PPM header in %s or %s\n' "$page" "$other"
+        fail=1
+        continue
+      fi
+      if ((mw - pw > 1 || pw - mw > 1 || mh - ph > 1 || ph - mh > 1)); then
+        printf 'self-test: %s (%sx%s) and %s (%sx%s) differ by more than a pixel\n' \
+          "$page" "$mw" "$mh" "$other" "$pw" "$ph"
+        fail=1
+      fi
+    done
+  done
+  # Every fixture must have been rendered: a missing one would otherwise pass unseen.
+  want=$(find corpus/fixtures -maxdepth 1 -name '*.pdf' | wc -l)
+  got=$(find "$out" -name status | wc -l)
+  ((want > 0 && got == want)) || { printf 'self-test: %s of %s fixtures rendered\n' "$got" "$want"; fail=1; }
+  ((fail == 0)) && printf 'oracle-render: self-test ok (%s documents)\n' "$got"
+  exit "$fail"
+fi
+render "${1:?usage: tools/oracle-render IN_DIR OUT_DIR | --self-test}" "${2:?usage: tools/oracle-render IN_DIR OUT_DIR}"

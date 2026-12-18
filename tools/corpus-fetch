@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Fetches the accuracy corpus named in corpus/manifest.tsv into .cache/corpus/ (docs/plan.md §8),
+# checking each file's size and sha256; a file that does not match is deleted and the run fails.
+# Files already present and matching are kept. Nothing fetched is ever executed: the files are
+# rendered only by the isolated oracle container and, from M3, by Mainsheet's confined helper.
+#
+#   tools/corpus-fetch            fetch what is missing
+#   tools/corpus-fetch --verify   check what is present, fetch nothing
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+dir=.cache/corpus
+verify_only=0
+[[ "${1:-}" == --verify ]] && verify_only=1
+mkdir -p "$dir"
+fail=0 have=0 got=0
+while IFS=$'\t' read -r sum size name url _note; do
+  [[ -z "$sum" || "$sum" == \#* ]] && continue
+  [[ "$sum" =~ ^[0-9a-f]{64}$ && "$size" =~ ^[0-9]+$ && "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+    { printf 'corpus-fetch: bad manifest line for %s\n' "$name" >&2; fail=1; continue; }
+  path=$dir/$name
+  if [[ -f "$path" ]] && [[ "$(sha256sum <"$path" | cut -c1-64)" == "$sum" ]]; then
+    have=$((have + 1))
+    continue
+  fi
+  if ((verify_only)); then
+    printf 'corpus-fetch: %s is missing or does not match\n' "$name" >&2
+    fail=1
+    continue
+  fi
+  [[ "$url" == https://* ]] || { printf 'corpus-fetch: %s: not an https URL\n' "$name" >&2; fail=1; continue; }
+  if ! curl -fsSL --proto '=https' --tlsv1.2 --max-filesize "$size" --max-time 300 -o "$path.part" "$url"; then
+    printf 'corpus-fetch: %s: download failed\n' "$name" >&2
+    rm -f "$path.part"
+    fail=1
+    continue
+  fi
+  if [[ "$(stat -c %s "$path.part")" != "$size" || "$(sha256sum <"$path.part" | cut -c1-64)" != "$sum" ]]; then
+    printf 'corpus-fetch: %s: size or sha256 does not match the manifest; deleted\n' "$name" >&2
+    rm -f "$path.part"
+    fail=1
+    continue
+  fi
+  mv -f "$path.part" "$path"
+  got=$((got + 1))
+done <corpus/manifest.tsv
+printf 'corpus-fetch: %d present, %d fetched\n' "$have" "$got"
+exit "$fail"

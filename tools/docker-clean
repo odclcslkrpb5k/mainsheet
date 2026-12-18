@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Removes this project's obsolete Docker artifacts, and nothing else (docs/plan.md §9). Run on the
+# host; ./dev and tools/oracle-render run it after every image build, so obsolete artifacts do not
+# accumulate. Safe to run at any time:  tools/docker-clean [--dry-run]
+#
+# What is this project's, and what is obsolete:
+#   images      labelled org.odclcslkrpb5k.mainsheet.image (dev, oracle) whose tag is not the
+#               current one ./dev or tools/oracle-render would use, and untagged ones so labelled;
+#   containers  stopped containers of those images (every run uses --rm; this catches a crash);
+#   build cache records whose description carries a `: mainsheet-<image>` marker (every RUN in
+#               our Dockerfiles starts with one, so no other project's identical RUN line shares
+#               them) and that no image uses any more (not shared), with their unused ancestors.
+# "Current" is this checkout's: another worktree of this project on a different Dockerfile loses
+# its image and rebuilds it (a cost, never a wrong result).
+# Another project's images, containers, volumes and cache are never touched, nor is any
+# artifact in use: a removal that Docker refuses (an image a running container uses) is left for
+# the next run.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+label=org.odclcslkrpb5k.mainsheet.image
+dry=0
+[[ "${1:-}" == --dry-run ]] && dry=1
+run() { if ((dry)); then printf 'would run: %s\n' "$*"; else "$@"; fi; }
+
+current=(
+  "mainsheet-dev:$(cat Dockerfile rust-toolchain.toml | sha256sum | cut -c1-16)"
+  "mainsheet-oracle:$(cat docker/oracle.Dockerfile docker/oracle-render.py | sha256sum | cut -c1-16)"
+)
+is_current() { local c; for c in "${current[@]}"; do [[ "$1" == "$c" ]] && return 0; done; return 1; }
+
+removed=0
+# Stopped containers first: an image with a stopped container cannot be removed.
+while IFS= read -r id; do
+  [[ -n "$id" ]] || continue
+  run docker rm "$id" >/dev/null && removed=$((removed + 1))
+done < <(docker ps -a --filter "label=$label" --filter status=exited --filter status=created \
+  --filter status=dead --format '{{.ID}}')
+
+# Images: tagged but not current, and untagged.
+while IFS=$'\t' read -r ref id; do
+  [[ -n "$id" ]] || continue
+  if [[ "$ref" == "<none>:<none>" ]]; then
+    run docker rmi "$id" >/dev/null 2>&1 && removed=$((removed + 1)) || true
+  elif ! is_current "$ref"; then
+    run docker rmi "$ref" >/dev/null 2>&1 && removed=$((removed + 1)) || true
+  fi
+done < <(docker images --filter "label=$label" --format $'{{.Repository}}:{{.Tag}}\t{{.ID}}')
+
+# Images built before the label existed, by repository name (this project's names only).
+while IFS=$'\t' read -r ref _id; do
+  [[ -n "$ref" ]] || continue
+  is_current "$ref" || { run docker rmi "$ref" >/dev/null 2>&1 && removed=$((removed + 1)) || true; }
+done < <(docker images --format $'{{.Repository}}:{{.Tag}}\t{{.ID}}' |
+  grep -E '^mainsheet-(dev|oracle):[0-9a-f]{16}'$'\t' || true)
+
+# Build cache: our marked records that no image uses any more, and their unused ancestors (the
+# COPY steps that fed them), up to the first record an image still uses; a pulled base-image
+# layer is never taken. Matched here in awk over `buildx du`, not with buildx's own filter, whose
+# parser splits on the marker's colon.
+records=0
+du=$(docker buildx du --verbose 2>/dev/null || true)
+obsolete=$(awk '
+  /^ID:/ { id = $2; shared = ""; desc = ""; inpar = 0; next }
+  /^Parents:/ { inpar = 1; next }
+  inpar && /^ - / { parent[id] = $2; next }
+  /^[A-Z]/ { inpar = 0 }
+  /^Shared:/ { shared = $2; sh[id] = $2 }
+  /^Description:/ { sub(/^Description: */, ""); d[id] = $0 }
+  END {
+    for (r in d) {
+      if (sh[r] != "false" || d[r] !~ /sh -c : mainsheet-(dev|oracle) /) continue
+      for (x = r; x != "" && sh[x] == "false" && d[x] !~ /^pulled from/; x = parent[x]) print x
+    }
+  }' <<<"$du" | sort -u)
+while IFS= read -r id; do
+  [[ -n "$id" ]] || continue
+  run docker buildx prune --force --filter "id=$id" >/dev/null 2>&1 && records=$((records + 1)) || true
+done <<<"$obsolete"
+
+printf 'docker-clean: %s%d container(s) or image(s) removed, %d cache record(s) pruned; kept %s\n' \
+  "$( ((dry)) && printf '(dry run) ' )" "$removed" "$records" "$(paste -sd ' ' <<<"${current[*]}")"

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Gate step: the installer against a release signed with a throwaway key, served from a file://
+# URL exactly as GitHub would serve it. It installs into a throwaway prefix and home, checks what
+# landed, then proves the refusals: a tampered file, a signature by another key, an unexpected
+# file name. Finally the uninstall removes everything it installed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail() { printf 'test-install: %s\n' "$*" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+release=$work/release prefix=$work/prefix
+mkdir -p "$work/home"
+export HOME=$work/home MAINSHEET_ANY_OS=1
+
+sed 's|@BIN@|/usr/bin/mainsheet|g' data/mainsheet.desktop.in >"$work/template.desktop"
+desktop-file-validate "$work/template.desktop" || fail "the desktop file template is not valid"
+
+ssh-keygen -q -t ed25519 -N '' -C test -f "$work/key"
+ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other"
+sign() { # key
+  rm -f "$release/SHA256SUMS.sig"
+  ssh-keygen -q -Y sign -f "$1" -n mainsheet-release "$release/SHA256SUMS"
+}
+tools/release-files "$release"
+sign "$work/key"
+pub=$(cut -d' ' -f1,2 "$work/key.pub")
+install() { # expect-success(0/1), what, [the refusal it must give]
+  local status=0
+  MAINSHEET_TEST_BASE="file://$release" MAINSHEET_TEST_SIGNER_KEY=$pub MAINSHEET_PREFIX=$prefix \
+    bash install.sh >"$work/said" 2>&1 || status=$?
+  if [[ $1 == 0 && $status != 0 ]]; then cat "$work/said" >&2; fail "$2: the install failed"; fi
+  if [[ $1 == 1 && $status == 0 ]]; then fail "$2: the install succeeded, and must not"; fi
+  if [[ $1 == 1 ]] && ! grep -qF -- "$3" "$work/said"; then
+    cat "$work/said" >&2
+    fail "$2: refused, but not with \"$3\""
+  fi
+}
+
+install 0 "a good release"
+[[ -x $prefix/bin/mainsheet ]] || fail "no program installed"
+"$prefix/bin/mainsheet" --version | grep -q '^mainsheet ' || fail "the installed program does not run"
+desktop=$prefix/share/applications/mainsheet.desktop
+desktop-file-validate "$desktop" || fail "the installed desktop file is not valid"
+grep -qxF "Exec=$prefix/bin/mainsheet %F" "$desktop" || fail "the desktop file does not name the program by its full path"
+cmp -s svg/mainsheet.svg "$prefix/share/icons/hicolor/scalable/apps/mainsheet.svg" || fail "the icon was not installed"
+[[ -f $prefix/share/doc/mainsheet/LICENSE ]] || fail "the licence was not installed"
+grep -q 'xdg-mime default mainsheet.desktop application/pdf' "$work/said" || fail "no default-viewer suggestion"
+[[ ! -e $HOME/.config/mimeapps.list ]] || fail "the install changed the default applications (it may only suggest)"
+
+cp "$release/mainsheet" "$work/good"
+printf '\n# tampered\n' >>"$release/mainsheet"
+install 1 "a tampered program" "checksum mismatch"
+cp "$work/good" "$release/mainsheet"
+
+sign "$work/other"
+install 1 "a release signed by another key" "signature does not verify"
+sign "$work/key"
+
+printf 'x\n' >"$release/evil.sh"
+(cd "$release" && sha256sum evil.sh >>SHA256SUMS)
+sign "$work/key"
+install 1 "a release with an unexpected file" "unexpected file in the release: evil.sh"
+
+MAINSHEET_PREFIX=$prefix MAINSHEET_UNINSTALL=1 bash install.sh 2>/dev/null
+# The desktop database's index is shared by every application in the directory, not ours.
+left=$(find "$prefix" -type f ! -name mimeinfo.cache)
+[[ -z $left ]] || fail "uninstall left: $left"
+printf 'test-install: installed, checked, refused tampering and a wrong key, removed\n'

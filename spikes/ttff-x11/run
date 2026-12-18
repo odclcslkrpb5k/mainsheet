@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs the spike under Xvfb with xfwm4, in the dev container:  ./dev spikes/ttff-x11/run [N]
+# xfwm4 needs Xfconf, which needs a session bus: a private one for the run (as Cartouche's xtest).
+set -euo pipefail
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR=$PWD/target
+cargo build --release --locked --quiet
+n=${1:-30}
+# shellcheck disable=SC2016 # expanded by the inner shell
+xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' dbus-run-session -- bash -c '
+  xfwm4 --compositor=off >/dev/null 2>&1 &
+  # Wait until the window manager owns the screen: the root names its check window. Match the
+  # positive answer; xprop prints "no such atom on any window" before then.
+  timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q \"window id #\"; do :; done" ||
+    { echo "the window manager did not start" >&2; exit 1; }
+  printf "window manager: %s\n" "$(xprop -root _NET_SUPPORTING_WM_CHECK)"
+  target/release/ttff-x11-spike launch "$1"
+' _ "$n"

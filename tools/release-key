@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Makes the release signing key (ed25519, no passphrase prompt) at
+# ${MAINSHEET_SIGNING_KEY:-~/.config/mainsheet/release-signing-key}, refusing to overwrite one,
+# and prints the line install.sh must carry. The private half never enters the repository.
+set -euo pipefail
+key=${MAINSHEET_SIGNING_KEY:-$HOME/.config/mainsheet/release-signing-key}
+[[ ! -e "$key" ]] || { printf 'release-key: %s exists; not replacing it\n' "$key" >&2; exit 1; }
+mkdir -p "$(dirname "$key")"
+chmod 700 "$(dirname "$key")"
+ssh-keygen -q -t ed25519 -N '' -C mainsheet-release -f "$key"
+printf "Put this in install.sh:\n  local signer_key='%s'\n" "$(cut -d' ' -f1,2 "$key.pub")"

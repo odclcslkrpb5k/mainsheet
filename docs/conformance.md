@@ -24,9 +24,9 @@ Rules are linked, not copied (RP-6).
 | [CD-7](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/06-code.md) | Gate scans for hidden and bidi characters | M0 |
 | [TS-16](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/07-testing.md) | proptest for every parser; cargo-fuzz for every decoder | M1 onward |
 | [TS-5](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/07-testing.md) | cargo-mutants on decoder crates (`missed.txt` and `timeout.txt` are read) | M1 onward |
-| [DP-7](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/11-data-protection.md) | Render helper is in `SECCOMP_MODE_STRICT` (no socket syscall); a test plants a fetch and asserts it fails | M3 |
+| [DP-7](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/11-data-protection.md) | The render helper's seccomp filter has no socket syscall; the sandbox proof's `socket` case attempts a connection and is killed (gate step) | M0 (proof); M3 (the real helper) |
 | [SH-10](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/10-shipping.md) | Gate stamps the tree hash; pre-push and `tools/publish` require the stamp | M0 |
-| [SH-12](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/10-shipping.md) | Secret scan before every push | M0; manual scan for the first push |
+| [SH-12](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/10-shipping.md) | Gate step "secrets" scans every tracked file for shaped secrets; the pre-push hook requires the gate | M0 |
 
 ## Deviations
 
