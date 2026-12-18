@@ -1,0 +1,281 @@
+# Mainsheet design plan
+
+Status: approved 2026-12-18 after one red-team pass. This file is the design; `README.md` is the
+public summary. Rungs refer to the Hierarchy of Defect Controls: Eliminate > Substitute > Engineer >
+Administer > Protect.
+
+## 1. What it is
+
+A document viewer for Linux (X11, Xubuntu 26.04, x86_64). PDF comes first, then PostScript/EPS,
+then XPS, then EPUB.
+
+## 2. Targets, in order
+
+When targets conflict, the higher one wins.
+
+1. **Bulletproof.** Mainsheet can open any known malicious document and come to no harm. Section 5
+   defines that and §9 gates it.
+2. **Time to first frame.** As short as reasonably possible from exec to the first *final*, correct
+   frame on screen. Interim low-resolution frames don't count toward this number.
+3. **Accuracy.** Pages should match the consensus of PDFium and MuPDF (§8).
+
+## 3. Major decisions
+
+| Decision | Choice | Rung, and why |
+|---|---|---|
+| How much we write | Everything except the X11 layer | **Substitute.** Every byte from a document goes only through our own code, which has no panics and no `unsafe` (§6). |
+| Language | Rust, current stable (1.100.1), edition 2024 | **Substitute.** It removes memory-unsafety, the defining class of PDF bugs. It has no GC and no runtime start-up cost. |
+| Formats | PDF → PS/EPS → XPS → EPUB | Ordered by how much of the imaging model each one reuses. EPUB, with the largest attack surface, comes last. |
+| Binaries | Two binaries per format plus a `mainsheet` dispatcher script | Each binary loads only what its format needs (§4). |
+| Toolkit | None; `x11rb` with MIT-SHM | A sibling project measured 70 ms against 221 ms for GTK4. The cost is no fillable forms. |
+| Sandbox | A render helper running in `SECCOMP_MODE_STRICT` | **Eliminate.** The helper has no syscalls left to abuse (§5). |
+| Gold standard | PDFium + MuPDF consensus, used only for testing | One oracle would pass its quirks on to us; two that agree make a stronger ground truth. |
+| CI and shipping | No CI. A local gate, and signed releases built on the workstation | This is the family pattern, with a signature that protects the release files (§10 gives its limits). |
+| Licence | MIT | Matches the sibling projects. The oracles are never distributed. |
+
+Alternatives that were rejected:
+
+- **Using hayro instead of writing our own:** it would cap our accuracy and decide our design.
+- **Owning the X11 layer too:** a large cost, and no security gain, because that layer never sees
+  document bytes.
+- **C, C++ or Zig:** not memory-safe.
+- **Go, the JVM or .NET:** they add GC and runtime start-up cost.
+- **Ada/SPARK:** the runner-up. It is strong for proofs, but it loses on ecosystem and on reuse of
+  the family's tooling.
+- **Wuffs:** it emits C.
+- **GTK:** slower start-up, and about 111 shared libraries against 3.
+
+## 4. Architecture
+
+```
+mainsheet  (strict bash)
+  open file once on fd 3 → first 1 KiB as hex via od → exec mainsheet-<fmt> --fd 3 --
+  │
+  ▼
+mainsheet-pdf  (UI; trusted; links display + ipc + ui crates; NO parser crates)
+  1. spawn helper (before X connect) with IPC socketpair, sealed doc memfd, framebuffer memfd
+  2. connect X, create window sized from page geometry reported by the helper
+  3. verify /proc/<helper>/status Seccomp: 1, then send GO
+  4. present framebuffer via MIT-SHM; own deadlines, respawn policy, link following
+  │  fixed-size IPC frames (PAGE_DONE / PAGE_ERROR / text / links), pidfd watch
+  ▼
+mainsheet-pdf-render  (untrusted after GO; NO X code; single-threaded)
+  pre-lockdown: close_range, rlimits, no_new_privs, PDEATHSIG, oom_score_adj, map doc,
+                map framebuffer, reserve heap arena → SECCOMP_MODE_STRICT
+  then: parse → interpret → rasterize into framebuffer under per-page fuel
+```
+
+**Planned crates.** Shared crates are linked statically into each binary.
+
+| Crate | Purpose | Touches document bytes |
+|---|---|---|
+| `mainsheet-bytes` | Bounded, checked reader primitives | yes |
+| `mainsheet-sandbox` | Lockdown, arena allocator, memfd and seals, raw exit, and **every** `mmap`, including the viewer's and display's view of the framebuffer. This is the only crate with `unsafe`: it uses `unsafe_code = "deny"`, because `forbid` can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]` | no |
+| `mainsheet-ipc` | The viewer–helper protocol: fixed frames, fuzzed | yes (helper output) |
+| `mainsheet-display` | x11rb window, MIT-SHM, input. The only crate allowed to use x11rb | no |
+| `mainsheet-ui` | Navigation, zoom, link UI, chrome. Shared by every format's viewer | no |
+| `mainsheet-raster` | Paths, anti-aliased coverage, strokes, clipping, compositing, blend modes | no (geometry only) |
+| `mainsheet-color` | Colour spaces, ICC subset, functions | yes |
+| `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
+| `mainsheet-codec-*` | flate, lzw, a85, ahx, rl, ccitt, jbig2, dct, jpx | yes |
+| `mainsheet-crypt` | RC4, AES, MD5, SHA-2, for decryption only | yes |
+| `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
+| `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
+| `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
+
+**Engineer controls on this structure:**
+
+- A structure check rejects any parser crate in the viewer's dependency graph, and rejects x11rb
+  in the render graph.
+- Adding a format means one crate pair, one dispatcher entry and one fixtures directory. The gate
+  checks that the dispatcher, the `.desktop` MIME list and the binaries agree.
+
+## 5. Threat model and security design
+
+**Adversary.** The adversary fully controls the document bytes and the file name. The goal is
+that they gain nothing: no code execution outside the helper, no data from the user, no network
+access, no lasting effect, and no denial of service beyond the page being poisoned.
+
+**Eliminate (the feature does not exist):**
+
+- **Scripting and forms:** no JavaScript and no XFA.
+- **Actions:** no OpenAction or AA actions; no Launch, GoToR, GoToE, SubmitForm or ImportData.
+- **Rich media:** no RichMedia and no 3D.
+- **External content:** no embedded files, no external `/F` file specs, no reference XObjects.
+- **Fonts:** no TrueType bytecode hinting VM.
+- **Network:** none.
+- **Writing:** documents are never written or saved.
+- **Helper syscalls:** after lockdown the helper can call only read, write, exit and sigreturn.
+  It cannot open files, create sockets, map memory, exec or clone. Rule DP-7 (no network) is
+  therefore met by construction, and a planted fetch in a test proves it.
+
+**Engineer (a mistake is caught):**
+
+- **Lints.** Every crate that touches document bytes carries the no-panic block: deny
+  `indexing_slicing`, `arithmetic_side_effects`, `unwrap_used`, `expect_used`, `panic`,
+  `string_slice`, `unreachable`, `todo`, `unimplemented` and `as_conversions`. All workspace
+  crates forbid `unsafe_code`, except `mainsheet-sandbox`. That crate denies it, because `forbid`
+  can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]`.
+  Every crate must opt in with `[lints] workspace = true`, and the gate enforces it.
+- **Banned in render crates** (`disallowed_types` and `disallowed_methods`): `HashMap` and
+  `RandomState` (they call `getrandom`), `Instant` and `SystemTime`, `process::exit`, `std::env`
+  and `std::fs`.
+- **Allocation is fallible.** The helper calls `try_reserve` and checks sizes before allocating,
+  so a decompression bomb becomes a `Result`.
+- **Per-page fuel is deterministic.** It counts operators, Type 4 function operations, decoded
+  bytes, path segments and image pixels, so runaway work is testable and doesn't depend on the
+  clock.
+- **Explicit depth limits.** These cover object nesting, Form XObject and Type3 nesting, CFF
+  subroutines (at most 10) and Type1 othersubrs. The xref `/Prev` chain keeps a visited set.
+- **The viewer verifies the sandbox.** It checks `Seccomp: 1` and lists the helper's fds before
+  it sends GO. Document memfds are sealed `WRITE|SHRINK|GROW|SEAL`; the framebuffer is sealed
+  `SHRINK|GROW`.
+- **The helper is spawned before X is connected**, then `close_range` runs, so the X socket can
+  never be inherited. stderr is either `/dev/null` or a pipe that the viewer sanitizes.
+- **The dispatcher opens the file once on fd 3.** It scans the first 1 KiB for magic numbers as hex
+  only. Readers such as Acrobat, PDFium and MuPDF accept `%PDF-` anywhere in that range, so
+  requiring it at offset 0 would turn real files away. The dispatcher always passes `--` and never
+  uses libmagic. Each binary validates the magic again.
+- **Links.** Only `http`, `https` and `mailto` can be followed, and only by an explicit user action.
+  Bidi and control characters are stripped from any URI or text that is shown or copied.
+- **Fuzzing.** Every decoder and the IPC decoder are fuzzed; the corpus is replayed as a stable
+  test. Every parser has property tests (TS-16).
+
+**Protect (a defect is absorbed):**
+
+- **Limits.** The helper runs with `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_CORE 0` and
+  `oom_score_adj=1000`. Its arena is sized from `MemAvailable`.
+- **Deadlines and the pidfd.** The viewer enforces wall-clock deadlines and watches the helper
+  through a pidfd. A helper that is killed without sending a final frame counts as a crash.
+- **Seal order.** The viewer seals a document memfd before handing it over, since `F_SEAL_WRITE`
+  fails while any writable shared mapping exists. The framebuffer memfd is sealed
+  `SHRINK|GROW|SEAL`, so its seals can't change later.
+- **Poisoned pages.** The viewer marks the page poisoned, draws a placeholder in its own chrome,
+  respawns the helper for the other pages, and caps how many respawns one document gets.
+- **Layout.** Trusted UI is never drawn inside the helper's pixel region. Text and links arrive
+  only over IPC.
+
+**Strict-mode hazards the M0 spike must prove** (glibc vs static musl):
+
+- panic with `catch_unwind`
+- out-of-memory
+- overflow
+- exit
+- `RUST_BACKTRACE=1` in a release build
+- `HashMap`
+- running without vDSO clocks
+
+The fallback, if strict mode proves impractical, is a seccomp-BPF allowlist.
+
+## 6. Dependency policy
+
+Every dependency is a review finding until it is justified in `docs/dependencies.md` (TC-7). The
+expected runtime dependency set is `x11rb`, UI side only, plus whatever it pulls in, each item
+justified. Error types are written by hand, with no `thiserror`, so the crates that touch document
+bytes have no dependencies at all. Versions are pinned exactly (`=x.y.z`), every cargo command uses `--locked`, and
+cargo-deny enforces advisories, licences, bans and sources. Crates that contain `unsafe` are
+listed for review, and the gate diffs that list against what is actually linked.
+
+## 7. Time-to-first-frame strategy
+
+- Spawn the helper before connecting to X, so its start-up overlaps the connection.
+- Parse lazily: read the trailer and xref, then page 1 only.
+- Size the window from page 1's geometry, so there are no geometry changes after map.
+- Present through MIT-SHM, with no extra copy.
+- Measure memfd copy cost against reading the tail of the file first.
+- Split a heavy first page into tiles across N helpers.
+- **Measurement.** A probe tool (after Cartouche's) grabs the screen and timestamps the first final
+  frame. Wall-clock times are reported (median and p90, n ≥ 30, warm and cold). Deterministic
+  counters are gated: round trips before map, frames before the final one, geometry changes after
+  map, and bytes read before the first frame.
+
+## 8. Accuracy strategy
+
+- **Oracles.** PDFium and MuPDF run in an isolated oracle container: `--network none`,
+  `--read-only`, `--cap-drop ALL`, a non-root user, pids and memory limits, the corpus mounted
+  read-only and output on a tmpfs. The container never sees the repo or any credentials.
+- **Truth.** Where the two oracles agree, that is the truth. Where they disagree, a triage list
+  settles each case against ISO 32000-2, with Acrobat screenshots kept as dated evidence.
+- **Where the oracles differ systematically,** each feature has its own named truth source: base-14
+  substitute fonts, ICC colour and anti-aliasing.
+- **Metric.** Pages are compared at 72, 150 and 300 DPI, with edges dilated and masked. The scores
+  are the fraction of differing pixels and the maximum CIEDE2000 ΔE. Per-page verdicts are
+  committed. The README headline is the percentage of corpus pages that match.
+- **Corpus.** It is fetched by sha256 into `.cache/corpus/` against a committed manifest. Malicious
+  samples are never committed.
+- **Validation.** Validation code is generated from the Arlington PDF Model, which eliminates a
+  hand-typed object grammar.
+
+## 9. Testing and the gate
+
+There is one command, `./check`, and it runs in Docker. The steps are:
+
+- structure checks
+- hidden-character scan
+- shellcheck
+- formatting
+- clippy with `-D warnings`
+- lint canary
+- cargo-deny, run on the main workspace and the fuzz workspaces
+- third-party notices
+- tests (nextest, with a minimum test count)
+- release build
+- install test
+
+The release-profile panic and overflow fixtures are also part of the gate.
+
+A passing gate stamps the tree hash, and the pre-push hook refuses any tree without a stamp.
+`tools/prove-checks` plants one bug per control and asserts the gate fails at that step.
+
+Fuzzing and mutation testing (cargo-mutants; its missed and timeout lists are read) are part of
+each milestone's definition of done.
+
+**The "laugh it off" gate (from M3).** For every malicious sample:
+
+- the helper finishes, or is killed within its fuel and deadline;
+- the viewer never crashes;
+- poisoned pages show a placeholder;
+- the fd and seccomp checks hold;
+- no network is used.
+
+## 10. Shipping
+
+- **No CI.** Release binaries are built on the workstation inside the pinned Docker image.
+- **Publishing.** `tools/publish` publishes a GitHub Release named by commit. It refuses a dirty
+  tree, a missing gate stamp, a HEAD that is not on `origin/main`, or a release that already
+  exists.
+- **Signing.** `SHA256SUMS` is signed, and `install.sh` embeds the public key. This protects the
+  release files on their own. Because `install.sh` is served from the same repository, it doesn't
+  protect against a compromised repository or account.
+- **Install.** `curl … | bash` installs into `~/.local`. The installer never makes Mainsheet the
+  default viewer; it prints the `xdg-mime` command instead.
+
+## 11. Milestones
+
+| | Milestone | Done when |
+|---|---|---|
+| M0 | Tooling | Dev and oracle images; `./check`, `prove-checks` and the pre-push stamp; release-tooling stubs; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the strict-seccomp spike proven; the TTFF baseline and probe; corpus fetch |
+| M1 | PDF syntax | Lexer, xref with repair, object streams, stream filters (flate, lzw, a85, ahx, rl); fuzzed, property-tested, mutation-tested |
+| M2 | Raster core | Paths, anti-aliasing, strokes, dashes, clipping, device colour, matched against the oracles on vector-only pages |
+| M3 | First photons | The viewer, the strict helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release |
+| M4 | Fonts | TrueType, CFF, Type1, Type3, encodings and CMaps, base-14 substitutes |
+| M5 | Images and colour | DCT, CCITT, JBIG2, JPX; ICC subset, Lab, Separation/DeviceN; function types 0, 2, 3 and 4; shading types 1–7 |
+| M6 | Transparency | Groups, soft masks, blend modes, knockout, overprint simulation |
+| M7 | Document features | Encryption (NIST test vectors), annotation appearances, links, outline, text selection and search |
+| M8 | Accuracy and performance | Push the corpus match rate and the TTFF numbers |
+| Next | Other formats | PS/EPS, then XPS, then EPUB |
+
+## 12. Red-team record
+
+Pass 1 (2026-12-18) was run by an independent reviewer. It produced 16 findings, and all of them
+are folded into this plan. The main ones:
+
+- inherited fds defeating seccomp
+- isolating the oracle container
+- strict-mode hazards with std
+- ambiguous SIGKILL
+- out-of-memory spilling into other processes
+- dispatcher TOCTOU
+- link-scheme injection
+- systematic disagreement between the oracles
+- release authenticity
