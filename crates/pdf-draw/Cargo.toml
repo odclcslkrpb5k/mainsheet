@@ -1,0 +1,15 @@
+[package]
+name = "mainsheet-pdf-draw"
+description = "Test tool: renders PDF pages to PPM with mainsheet-pdf-interp, and writes the raster fixtures."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+mainsheet-pdf-syntax.workspace = true
+mainsheet-pdf-interp.workspace = true
+
+[lints]
+workspace = true

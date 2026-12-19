@@ -20,6 +20,10 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   tools/docker-clean >&2 || true
 fi
 
+# Resolutions to render at, passed into the container (which otherwise uses 72 and 150).
+dpis=${ORACLE_DPIS:-72,150}
+[[ "$dpis" =~ ^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3})*$ ]] || { printf 'oracle-render: bad ORACLE_DPIS: %s\n' "$dpis" >&2; exit 2; }
+
 render() { # in out
   local in out
   in=$(realpath -- "$1")
@@ -30,7 +34,7 @@ render() { # in out
   docker run --rm --init \
     --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
     --pids-limit 64 --memory 2g --memory-swap 2g \
-    --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=256m \
+    --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=256m --env "ORACLE_DPIS=$dpis" \
     --mount "type=bind,source=$in,target=/in,readonly" \
     --mount "type=bind,source=$out,target=/out" \
     "$image"

@@ -1,0 +1,341 @@
+skip	alphatrans.pdf	1	text,image,shading,annotations
+skip	annotation-border-styles.pdf	1	text,annotations
+skip	annotation-freetext.pdf	1	text,annotations
+skip	annotation-ink-without-appearance.pdf	1	text,annotations
+skip	annotation-line.pdf	1	text,annotations
+skip	annotation-polyline-polygon.pdf	1	text,annotations
+skip	annotation-squiggly.pdf	1	text,annotations
+skip	annotation-text-widget.pdf	1	text,annotations
+skip	annotation_unbalanced_restore.pdf	1	annotations
+skip	arabic_rtl_logical_order.pdf	1	text
+skip	asciihexdecode.pdf	1	text
+skip	auth-event-ef-open.pdf	1	text,encrypted
+skip	axial_shading_pattern_matrix.pdf	1	pattern
+skip	bad-PageLabels.pdf	1	text
+skip	bitmap-composite-and-xnor.pdf	1	image
+skip	bitmap-composite-or-xor-replace-refine.pdf	1	image
+skip	bitmap-halftone-10bpp.pdf	1	image
+skip	bitmap-halftone-skip-dummy.pdf	1	image
+skip	bitmap-halftone-template1.pdf	1	image
+skip	bitmap-p32-eof.pdf	1	image
+skip	bitmap-refine-page.pdf	1	image
+skip	bitmap-refine-template1-tpgron.pdf	1	image
+skip	bitmap-stripe-single-no-end-of-stripe.pdf	1	image
+skip	bitmap-symbol-negative-sbdsoffset.pdf	1	image
+skip	bitmap-symbol-symbolrefineone-template1.pdf	1	image
+skip	bitmap-symbol-symhuffrefineone.pdf	1	image
+skip	bitmap-symbol-symhuffuncompressed-texthuff.pdf	1	image
+skip	bitmap-symbol-textcomposite.pdf	1	image
+skip	bitmap-symbol-texthuffrefinecustompos.pdf	1	image
+skip	bitmap-symbol-textrefine.pdf	1	image
+skip	bitmap-template1-customat-tpgdon.pdf	1	image
+skip	bitmap-template2.pdf	1	image
+skip	bitmap-template3-tpgdon.pdf	1	image
+skip	blendmode.pdf	1	text,image,blend-mode,annotations
+skip	bug1019475_1.pdf	1	text,pattern,soft-mask,annotations
+skip	bug1028735.pdf	1	text
+skip	bug1068432.pdf	1	text
+skip	bug1157493.pdf	1	text
+skip	bug1252420.pdf	1	text
+skip	bug1473809.pdf	1	text,annotations
+skip	bug1539074.pdf	1	text
+skip	bug1669099.pdf	1	text,image,annotations
+skip	bug1708041.pdf	1	text,annotations
+ok	bug1708041.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	bug1708041.pdf	3	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	bug1708041.pdf	4	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	bug1708041.pdf	5	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	bug1708041.pdf	6	text
+skip	bug1782564.pdf	1	annotations
+skip	bug1811510.pdf	1	annotations
+skip	bug1825002.pdf	1	annotations
+skip	bug1865341.pdf	1	annotations
+skip	bug1873345.pdf	1	text,blend-mode
+skip	bug1898053_minimal.pdf	1	text
+skip	bug1934157.pdf	1	annotations
+skip	bug1947248_forms.pdf	1	text,annotations
+ok	bug1980958.pdf	1	72: mupdf 0.0000/0.0; 150: mupdf 0.0000/0.0; 300: mupdf 0.0000/0.0
+skip	bug2013793.pdf	1	text
+skip	bug2035197_1.pdf	1	annotations
+skip	bug2086012.pdf	1	shading
+skip	bug766086.pdf	1	text,annotations
+skip	bug852992_reduced.pdf	1	soft-mask
+skip	bug866395.pdf	1	text
+skip	bug894572.pdf	1	text
+skip	bug921409.pdf	1	text
+skip	canvas.pdf	1	text,image
+skip	canvas.pdf	2	text
+triage	caps.pdf	1	72: mupdf 0.0034/100.0 pdfium 0.0000/0.0 oracles 0.0034/100.0 matches pdfium; 150: mupdf 0.0048/100.0 pdfium 0.0000/0.0 oracles 0.0048/100.0 matches pdfium; 300: mupdf 0.0058/100.0 pdfium 0.0000/0.0 oracles 0.0058/100.0 matches pdfium
+skip	ccitt_EndOfBlock_false.pdf	1	image
+ok	chart.pdf	1	72: mupdf 0.0000/0.3 pdfium 0.0000/0.6 oracles 0.0000/0.8; 150: mupdf 0.0000/0.3 pdfium 0.0000/0.6 oracles 0.0000/0.8; 300: mupdf 0.0000/0.3 pdfium 0.0000/0.6 oracles 0.0000/0.8
+skip	cid_cff.pdf	1	text,optional-content
+ok	clips.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
+ok	close-path-bug.pdf	1	72: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 150: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 300: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3
+skip	cmykjpeg.pdf	1	image,optional-content
+triage	cmyk.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.2615/27.3 oracles 0.2615/27.3 matches mupdf; 150: mupdf 0.0000/0.4 pdfium 0.2754/27.3 oracles 0.2754/27.3 matches mupdf; 300: mupdf 0.0000/0.4 pdfium 0.2875/27.3 oracles 0.2875/27.3 matches mupdf
+skip	colorspace_atan.pdf	1	image
+ok	colours.pdf	1	72: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 150: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 300: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7
+skip	ContentStreamCycleType3insideType3.pdf	1	text
+ok	crop-offset.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	curves.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	dashes.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0002/100.0 pdfium 0.0002/100.0 oracles 0.0000/0.0; 300: mupdf 0.0003/100.0 pdfium 0.0008/100.0 oracles 0.0005/100.0
+skip	dates.pdf	1	annotations
+ok	degenerate.pdf	1	72: pdfium 0.0000/0.0; 150: pdfium 0.0000/0.0; 300: pdfium 0.0000/0.0
+skip	devicen.pdf	1	special-colour
+skip	doc_1_3_pages.pdf	1	text
+skip	doc_1_3_pages.pdf	2	text
+skip	doc_1_3_pages.pdf	3	text
+skip	evaljs.pdf	1	annotations
+skip	evaljs.pdf	2	annotations
+ok	extgstate.pdf	1	72: mupdf 0.0000/0.3 pdfium 0.0000/0.3 oracles 0.0000/0.1; 150: mupdf 0.0000/0.3 pdfium 0.0000/0.3 oracles 0.0000/0.1; 300: mupdf 0.0000/0.3 pdfium 0.0000/0.3 oracles 0.0000/0.1
+skip	file_pdfjs_form.pdf	1	text,annotations
+ok	fill-rules.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
+skip	font_ascent_descent.pdf	1	text
+ok	forms.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
+skip	franz.pdf	1	text
+skip	function_based_shading.pdf	1	shading
+skip	helloworld-bad.pdf	1	text
+skip	highlight_popup.pdf	1	text,annotations
+skip	inks_basic.pdf	1	annotations
+skip	issue10301.pdf	1	text
+skip	issue1045.pdf	1	text
+skip	issue10572.pdf	1	pattern
+skip	issue11045.pdf	1	text
+skip	issue11242_reduced.pdf	1	text
+skip	issue11473.pdf	1	text,pattern
+skip	issue11578_reduced.pdf	1	text
+skip	issue11718_reduced.pdf	1	text
+skip	issue11913.pdf	1	text
+skip	issue12213.pdf	1	image
+skip	issue12705.pdf	1	text
+skip	issue1293r.pdf	1	text
+skip	issue13211.pdf	1	text
+skip	issue13316_reduced.pdf	1	text
+skip	issue1350.pdf	1	text,image
+skip	issue1350.pdf	2	text,image
+skip	issue1350.pdf	3	text,image
+skip	issue14048.pdf	1	text
+ok	issue14267.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	issue14497.pdf	1	too-large
+skip	issue14627.pdf	1	text,image
+skip	issue14862.pdf	1	text,annotations
+skip	issue15053.pdf	1	text,annotations
+skip	issue15340.pdf	1	text
+skip	issue15516_reduced.pdf	1	text
+skip	issue15629.pdf	1	text
+ok	issue15789.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	issue15977_reduced.pdf	1	text
+skip	issue16091.pdf	1	text,pattern
+ok	issue16278.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	issue16538.pdf	1	text
+skip	issue16754.pdf	1	text
+skip	issue17147.pdf	1	text,image
+ok	issue17554.pdf	1	72: pdfium 0.0000/0.0; 150: pdfium 0.0000/0.0; 300: pdfium 0.0000/0.0
+skip	issue17846.pdf	1	text,annotations
+skip	issue17929.pdf	1	text
+skip	issue18042.pdf	1	image
+skip	issue18042.pdf	2	image
+skip	issue18042.pdf	3	image
+skip	issue18042.pdf	4	image
+skip	issue18305.pdf	1	annotations
+skip	issue18305.pdf	2	annotations
+skip	issue18548_reduced.pdf	1	text
+skip	issue18768_initial_narrow_gap.pdf	1	text
+skip	issue18768_type3_wide_glyph.pdf	1	text
+skip	issue18956.pdf	1	shading,soft-mask,transfer-function
+skip	issue19182.pdf	1	text
+skip	issue19424.pdf	1	annotations
+skip	issue19532.pdf	1	text
+skip	issue19802.pdf	1	text
+skip	issue20065.pdf	1	text
+skip	issue20294_reduced.pdf	1	text
+skip	issue20453.pdf	1	text,transfer-function
+skip	issue2074.pdf	1	text,annotations
+skip	issue2128r.pdf	1	text
+skip	issue215.pdf	1	text
+skip	issue22011.pdf	1	text
+skip	issue22011.pdf	2	text
+skip	issue22011.pdf	3	text
+skip	issue22011.pdf	4	text
+skip	issue22011.pdf	5	text
+skip	issue22011.pdf	6	text
+skip	issue22011.pdf	7	text
+skip	issue22011.pdf	8	text
+skip	issue22011.pdf	9	text
+skip	issue22011.pdf	10	text
+skip	issue22011.pdf	11	text
+skip	issue22011.pdf	12	text
+skip	issue22011.pdf	13	text
+skip	issue22011.pdf	14	text
+skip	issue22011.pdf	15	text
+skip	issue22011.pdf	16	text
+skip	issue22011.pdf	17	text
+skip	issue22011.pdf	18	text
+skip	issue22011.pdf	19	text
+skip	issue22011.pdf	20	text
+skip	issue22011.pdf	21	text
+skip	issue22011.pdf	22	text
+skip	issue22011.pdf	23	text
+skip	issue22011.pdf	24	text
+skip	issue22011.pdf	25	text
+skip	issue22011.pdf	26	text
+skip	issue22011.pdf	27	text
+skip	issue22011.pdf	28	text
+skip	issue22011.pdf	29	text
+skip	issue22011.pdf	30	text
+skip	issue22011.pdf	31	text
+skip	issue22011.pdf	32	text
+skip	issue22011.pdf	33	text
+skip	issue22011.pdf	34	text
+skip	issue22011.pdf	35	text
+skip	issue22011.pdf	36	text
+skip	issue22011.pdf	37	text
+skip	issue22011.pdf	38	text
+skip	issue22011.pdf	39	text
+skip	issue22011.pdf	40	text
+skip	issue22011.pdf	41	text
+skip	issue22011.pdf	42	text
+skip	issue22011.pdf	43	text
+skip	issue22011.pdf	44	text
+skip	issue22011.pdf	45	text
+skip	issue22011.pdf	46	text
+skip	issue22011.pdf	47	text
+skip	issue22011.pdf	48	text
+skip	issue22011.pdf	49	text
+skip	issue22011.pdf	50	text
+skip	issue22011.pdf	51	text
+skip	issue22011.pdf	52	text
+skip	issue22011.pdf	53	text
+skip	issue22011.pdf	54	text
+skip	issue22011.pdf	55	text
+skip	issue22011.pdf	56	text
+skip	issue22011.pdf	57	text
+skip	issue22410.pdf	1	text
+skip	issue22616.pdf	1	shading,pattern
+ok	issue22708.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	issue2462.pdf	1	text,annotations
+skip	issue2840.pdf	1	text
+skip	issue3025.pdf	1	text
+skip	issue3263r.pdf	1	text
+skip	issue3263r.pdf	2	text
+skip	issue3458.pdf	1	pattern
+skip	issue3879r.pdf	1	text
+ok	issue4260_reduced.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	issue4436r.pdf	1	text,inline-image
+skip	issue4630.pdf	1	text
+skip	issue4706.pdf	1	text,inline-image
+skip	issue4909.pdf	1	text
+skip	issue5070.pdf	1	text
+skip	issue5244.pdf	1	text
+skip	issue5377.pdf	1	text
+skip	issue5540.pdf	1	text
+skip	issue5701.pdf	1	text
+skip	issue5801.pdf	1	text
+skip	issue5972.pdf	1	text
+skip	issue6069.pdf	1	text
+skip	issue6113.pdf	1	text,shading
+skip	issue6231_1.pdf	1	text,pattern
+skip	issue6387.pdf	1	text
+skip	issue6621.pdf	1	image
+skip	issue6782.pdf	1	text
+skip	issue7020.pdf	1	text
+skip	issue7200.pdf	1	image
+skip	issue7439.pdf	1	text
+skip	issue7544.pdf	1	text
+skip	issue7769.pdf	1	text,optional-content
+skip	issue7872.pdf	1	text
+skip	issue8061.pdf	1	text
+skip	issue8125.pdf	1	text
+skip	issue8372.pdf	1	text
+skip	issue8565.pdf	1	pattern
+skip	issue8798r.pdf	1	inline-image
+skip	issue9084.pdf	1	text
+skip	issue9252.pdf	1	text
+skip	issue9458.pdf	1	text
+skip	issue9972-1.pdf	1	annotations,encrypted,damaged
+skip	javauninstall-7r.pdf	1	text
+ok	joins.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	jpx_smaskindata.pdf	1	image
+skip	knockout_blend_multiply.pdf	1	transparency-group,blend-mode
+skip	knockout_nested.pdf	1	transparency-group
+skip	listbox_actions.pdf	1	annotations
+ok	many-shapes.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.5 pdfium 0.0000/0.0 oracles 0.0000/0.5; 300: mupdf 0.0000/0.5 pdfium 0.0000/0.0 oracles 0.0000/0.5
+skip	multiline_inferred_links.pdf	1	text
+skip	nested_outline.pdf	1	text
+skip	nested_outline.pdf	2	text
+skip	nested_outline.pdf	3	text
+skip	nested_outline.pdf	4	text
+skip	nested_outline.pdf	5	text
+skip	nested_outline.pdf	6	text
+skip	nested_outline.pdf	7	text
+skip	nested_outline.pdf	8	text
+skip	nested_outline.pdf	9	text
+skip	noembed-sjis.pdf	1	text
+skip	openoffice.pdf	1	text
+ok	outlines_for_editor.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	outlines_for_editor.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	outlines_for_editor.pdf	3	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	outlines_for_editor.pdf	4	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	outlines_for_editor.pdf	5	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+ok	painting.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	paragraph_and_link.pdf	1	text,annotations
+skip	paragraph_and_link.pdf	2	text
+skip	PDFBOX-4352-0.pdf	1	encrypted,damaged
+skip	perf_codecs_jbig2.pdf	1	image
+ok	perf_paths_clips.pdf	1	72: mupdf 0.0000/2.1 pdfium 0.0000/3.2 oracles 0.0000/4.2; 150: mupdf 0.0000/2.5 pdfium 0.0000/6.8 oracles 0.0000/7.2; 300: mupdf 0.0000/2.4 pdfium 0.0000/6.8 oracles 0.0000/7.2
+skip	perf_shadings_colorspaces.pdf	1	shading
+skip	perf_structure_content_array.pdf	1	text
+skip	perf_text_cjk_nonembedded.pdf	1	text
+skip	perf_text_truetype.pdf	1	text
+skip	perf_transparency_group_stacks.pdf	1	text,image,shading,transparency-group,soft-mask,blend-mode
+ok-refused	poppler-742-0-fuzzed.pdf	0	error: no document catalog
+skip	postscript_type4_many_outputs.pdf	1	shading
+skip	pr20043.pdf	1	text,annotations
+ok-refused	REDHAT-1531897-0.pdf	0	error: no document catalog
+ok	rotate-180.pdf	1	72: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2
+ok	rotate-270.pdf	1	72: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2
+ok	rotate-90.pdf	1	72: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2
+skip	rotated_ink.pdf	1	text,annotations
+ok	save-depth.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	sci-notation.pdf	1	text
+skip	ShowText-ShadingPattern.pdf	1	text,pattern
+skip	smask_alpha_bc.pdf	1	soft-mask
+skip	stamps.pdf	1	annotations
+ok	stroke-widths.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	tagged_stamp.pdf	1	annotations
+skip	text_field_own_canvas_calc.pdf	1	annotations
+ok	text_field_own_canvas_calc.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	text_field_own_canvas_calc.pdf	3	annotations
+skip	text_rise_eol_bug.pdf	1	text
+skip	tiling-pattern-fold-order.pdf	1	pattern
+skip	tiling_shading_ctm.pdf	1	shading,pattern
+skip	tracemonkey.pdf	1	text
+skip	tracemonkey.pdf	2	text,image
+skip	tracemonkey.pdf	3	text
+skip	tracemonkey.pdf	4	text
+skip	tracemonkey.pdf	5	text
+skip	tracemonkey.pdf	6	text
+skip	tracemonkey.pdf	7	text
+skip	tracemonkey.pdf	8	text
+skip	tracemonkey.pdf	9	text
+skip	tracemonkey.pdf	10	text
+skip	tracemonkey.pdf	11	text,image,shading
+skip	tracemonkey.pdf	12	text
+skip	tracemonkey.pdf	13	text,image,pattern
+skip	tracemonkey.pdf	14	text
+ok	transforms.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
+skip	two_pages.pdf	1	text,image
+skip	two_pages.pdf	2	text,image
+skip	type3_space_gap.pdf	1	text
+skip	type3_space_gap.pdf	2	text
+skip	type3_space_gap.pdf	3	text
+skip	type3_space_gap.pdf	4	text
+skip	type3_space_gap.pdf	5	text
+skip	type3_space_gap.pdf	6	text
+skip	type3_space_gap.pdf	7	text
+skip	type3_space_gap.pdf	8	text
+skip	type3_space_gap.pdf	9	text
+skip	type3_space_gap.pdf	10	text
+skip	vertical-text-selection.pdf	1	text
+ok	xfa_without_dr_fonts.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+skip	zero_descent.pdf	1	text

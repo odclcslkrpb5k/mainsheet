@@ -1,0 +1,33 @@
+#![deny(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
+#![forbid(unsafe_code)]
+//! PDF page content (docs/plan.md §4, M2): content streams interpreted into the raster core.
+//!
+//! M2 draws paths: construction, fills, strokes, dashes, clips, the graphics state, device
+//! colour, and form `XObject`s. Anything else a page uses is recorded as a [`Feature`]: it is
+//! skipped, and the accuracy check knows not to judge that page yet.
+//!
+//! A page's work is bounded twice over: the content lexer draws on a [`ContentMeter`] for every
+//! byte it reads, and every operator, segment, cell and pixel draws on a raster [`Budget`].
+//! When either runs out, rendering stops and the page so far is returned, marked
+//! [`Feature::Exhausted`].
+//!
+//! [`ContentMeter`]: mainsheet_pdf_syntax::ContentMeter
+//! [`Budget`]: mainsheet_raster::Budget
+
+mod colour;
+mod features;
+mod interp;
+mod resources;
+
+pub use features::{Feature, Features};
+pub use interp::{Options, RenderError, Rendered, render_page};

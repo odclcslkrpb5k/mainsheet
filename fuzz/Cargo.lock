@@ -98,8 +98,17 @@ dependencies = [
  "mainsheet-bytes",
  "mainsheet-filters",
  "mainsheet-flate",
+ "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
  "miniz_oxide",
+]
+
+[[package]]
+name = "mainsheet-pdf-interp"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-pdf-syntax",
+ "mainsheet-raster",
 ]
 
 [[package]]
@@ -108,6 +117,10 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-filters",
 ]
+
+[[package]]
+name = "mainsheet-raster"
+version = "0.1.0"
 
 [[package]]
 name = "miniz_oxide"

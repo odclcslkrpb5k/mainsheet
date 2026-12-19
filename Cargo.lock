@@ -106,6 +106,22 @@ name = "mainsheet-lint-canary"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-pdf-draw"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-pdf-interp",
+ "mainsheet-pdf-syntax",
+]
+
+[[package]]
+name = "mainsheet-pdf-interp"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-pdf-syntax",
+ "mainsheet-raster",
+]
+
+[[package]]
 name = "mainsheet-pdf-probe"
 version = "0.1.0"
 dependencies = [
@@ -119,6 +135,13 @@ dependencies = [
  "mainsheet-filters",
  "mainsheet-flate",
  "miniz_oxide",
+ "proptest",
+]
+
+[[package]]
+name = "mainsheet-raster"
+version = "0.1.0"
+dependencies = [
  "proptest",
 ]
 

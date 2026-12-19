@@ -133,9 +133,19 @@ access, no lasting effect, and no denial of service beyond the page being poison
   object-stream cache, has its own cap. Indirect lengths are read as one token, object-stream
   objects only within their own slots, repair in windows, and `endstream` from an index built
   once. `crates/pdf-syntax/tests/hostile.rs` holds an attack for each.
-- **Per-page fuel is deterministic.** It counts operators, Type 4 function operations, decoded
-  bytes, path segments and image pixels, so runaway work is testable and doesn't depend on the
-  clock.
+- **Per-page fuel is deterministic (M2).** A page's budget counts work in units of about a
+  nanosecond: each operator 32 plus the bytes read for it, each form drawn 64, each flattened
+  segment 1, each coverage cell 4, each stroke polygon 8, each dash 16, each pixel painted or
+  masked 1. The allowance is 2^27 units plus 64 per pixel of the page, so a Letter page at
+  150 dpi gets about 2.7e8. `crates/pdf-interp/tests/scaling.rs` runs 18 attack classes (page
+  fills, wide strokes, fine dashes, mask clips, form fan-out, comment floods, ...) until each
+  runs out, and fails if any spends a unit more than 16 times slower than the cheapest. In a
+  release build they cost 0.8 to 9 ns a unit, which bounds any page to a few seconds. Memory
+  has fixed caps on top: 1 Mi segments per path, 8 Mi cells per path, 32 dash entries, 256
+  saved states, 16 nested forms. Masks are paid for per pixel, and rectangle clips need no
+  mask. Colour spaces, graphics states and `XObject`s are read once per resource, never per
+  use. When the budget runs out the page stops, keeps what it drew, and says so. The count
+  doesn't depend on the clock, so runaway work is testable.
 - **Explicit depth limits.** These cover object nesting, Form XObject and Type3 nesting, CFF
   subroutines (at most 10) and Type1 othersubrs. The xref `/Prev` chain keeps a visited set.
 - **The viewer verifies the sandbox.** It checks that the helper runs in seccomp filter mode with
@@ -213,8 +223,10 @@ stretch goal.
 |---|---|---|
 | Syscall matrix | the filter on the real kernel (465 attempts per libc) | `tools/sandbox-proof`, gate |
 | Attack classes | 18 families cost the same per byte at n and 8n | `tests/scaling.rs`, gate |
+| Budget honesty (M2) | 18 rendering attack classes spend a budget unit at rates within 16x of each other | `crates/pdf-interp/tests/scaling.rs`, gate |
 | Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
+| `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
 | Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |
 | From M3 | a trapping diagnostic build; a "red helper" against the viewer; an outside-in harness (no files, network or processes); fixtures for every eliminated feature | |
@@ -271,6 +283,17 @@ listed for review, and the gate diffs that list against what is actually linked.
   (crop box, rotation, `/UserUnit`) against every oracle that rendered the document. The verdicts
   are `ok`, `ok-refused` (every reader refuses it), `triage` (the oracles disagree; we side with
   one), `no-verdict` and `FAIL`. `--record` commits them to `docs/accuracy/structure.txt`.
+- **Raster check (M2).** `tools/raster-check` renders every page with both oracles and with
+  `mainsheet-pdf-draw` at 72, 150 and 300 dpi, and compares pixels over the common area. Edges
+  (a step of more than 16 in any channel between neighbours, in any of the three renders) are
+  grown by a pixel and masked. Elsewhere a pixel differs when CIEDE2000 exceeds 3, and two
+  renders match when at most 0.1% of the unmasked pixels differ. A page that uses something
+  not drawn yet (text, images, shadings, patterns, special colour spaces, transparency groups,
+  soft masks, blend modes, optional content, annotations, encryption) is `skip`, named with
+  what it used. The other verdicts are as for the structure check; `--record` commits them to
+  `docs/accuracy/raster.txt`, and a strip image is left beside each page that is not `ok`.
+  The fixtures are `corpus/raster/`, generated from `crates/pdf-draw/src/fixtures.rs` (a test
+  fails if they drift).
 - **Validation.** Generating object validation from the Arlington PDF Model was planned for M1. It
   moves to M3–M4, where the interpreter reads typed dictionaries. The syntax layer is deliberately
   grammar-free and tolerant, so there is nothing for it to validate yet (decided 2026-12-18).
@@ -332,8 +355,8 @@ each milestone's definition of done.
 |---|---|---|
 | M0 | Tooling | **Done 2026-12-18.** Dev and oracle images; `./check` (18 steps), `prove-checks` (44 plants) and the pre-push stamp; signed-release tooling with its install test; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the sandbox proven (filter, not strict mode); the TTFF baseline; corpus fetch. The screen-grab probe moves to M3, where there is a viewer to measure |
 | M1 | PDF syntax | **Done 2026-12-18.** Lexer, xref (tables, streams, hybrids, `/Prev`) with repair, object streams, the page tree; inflate and the filters written from scratch. 211 corpus documents: 0 failures against the oracles. Fuzzed, property-tested, mutation-tested |
-| M2 | Raster core | Paths, anti-aliasing, strokes, dashes, clipping, device colour, matched against the oracles on vector-only pages |
-| M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release |
+| M2 | Raster core | **Done 2026-12-19.** `mainsheet-raster` (exact-area coverage, strokes, joins, caps, dashes, clip masks and mask-free rectangle clips) and `mainsheet-pdf-interp` (content streams, graphics state, device colour, Indexed, form `XObject`s), with a per-page budget proven honest. 21 vector fixtures: 19 match both oracles, 2 match one where the specification sides with us. 20 vector-only pages of the pdf.js corpus match both at 72, 150 and 300 dpi, 0 FAIL |
+| M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release. A per-render allowance for the document meter (re-rendering a page draws on it again) |
 | M4 | Fonts | TrueType, CFF, Type1, Type3, encodings and CMaps, base-14 substitutes |
 | M5 | Images and colour | DCT, CCITT, JBIG2, JPX; ICC subset, Lab, Separation/DeviceN; function types 0, 2, 3 and 4; shading types 1–7 |
 | M6 | Transparency | Groups, soft masks, blend modes, knockout, overprint simulation |

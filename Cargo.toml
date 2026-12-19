@@ -8,8 +8,11 @@ default-members = [
     "crates/cp3",
     "crates/filters",
     "crates/flate",
+    "crates/pdf-draw",
+    "crates/pdf-interp",
     "crates/pdf-probe",
     "crates/pdf-syntax",
+    "crates/raster",
     "crates/sandbox",
     "crates/sandbox-proof",
 ]
@@ -28,6 +31,8 @@ mainsheet-sandbox = { path = "crates/sandbox" }
 mainsheet-flate = { path = "crates/flate" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
+mainsheet-pdf-interp = { path = "crates/pdf-interp" }
+mainsheet-raster = { path = "crates/raster" }
 # Tests only: property tests for every parser (TS-16).
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # Tests only: the reference inflate/deflate for differential tests of mainsheet-flate.

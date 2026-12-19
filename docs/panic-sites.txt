@@ -17,10 +17,38 @@
 #   and split_at_checked; the two zero-size hazards, windows(needle.len()) and
 #   chunks_exact(row), are guarded (needle non-empty, row non-zero) and the optimizer uses the
 #   guards: neither appears here. The plant xref_row_zero_unguarded proves the second.
+#
+# Reviewed 2026-12-19, M2 (raster and pdf-interp, 17 sites):
+# - raster: none left. Three were removed rather than recorded: a clamp with variable bounds
+#   (clamp panics if they cross; now max then min), a sort of two cut points (now one swap),
+#   and a join in Features' Display (now written name by name).
+# - pdf-interp: std's BTreeMap internals (the resource index, the XObject cache, the caches
+#   of colour spaces and graphics states, inlined into Interp::run, Interp::state and
+#   Resources::new) and their drop glue.
+# - pdf-interp RefCell borrows in Interp::run and Interp::state: the caches in Resources are
+#   read and written by one statement each (borrow, clone out; borrow_mut, insert), and no
+#   borrow is held while a colour space or graphics state is read.
 bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
 filters: mainsheet_filters::decode -> core::panicking::panic_const::panic_const_add_overflow
+pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, (alloc::rc::Rc<mainsheet_pdf_interp::colour::Space>, mainsheet_pdf_interp::features::Features)>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, alloc::rc::Rc<mainsheet_pdf_interp::interp::StateParams>>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::interp::XObject>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_borrowed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_mutably_borrowed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::slice::index::slice_index_fail
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::cell::panic_already_borrowed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::cell::panic_already_mutably_borrowed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::slice::index::slice_index_fail
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::option::unwrap_failed
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::panicking::panic
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::option::unwrap_failed

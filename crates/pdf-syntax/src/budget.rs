@@ -36,6 +36,11 @@ impl Meter {
         }
     }
 
+    /// Work still allowed.
+    pub(crate) fn work_remaining(&self) -> usize {
+        self.work.get()
+    }
+
     /// Decoded bytes still allowed.
     pub(crate) fn decoded_remaining(&self) -> usize {
         self.decoded.get()

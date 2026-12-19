@@ -17,8 +17,24 @@ In priority order, it aims for:
 
 ## Status
 
-**Pre-alpha. Nothing to install yet.** M0 (tooling) and M1 (the PDF file structure) are done;
-drawing (M2) is next. The design is in [docs/plan.md](docs/plan.md).
+**Pre-alpha. Nothing to install yet.** M0 (tooling), M1 (the PDF file structure) and M2 (drawing
+vector graphics) are done; the first viewer and release (M3) are next. The design is in
+[docs/plan.md](docs/plan.md).
+
+What M2 established:
+- **Vector graphics draw like the reference readers.** Paths, curves, fills under both rules,
+  strokes with every cap, join and miter limit, dashes, clipping, transforms, page rotation,
+  form XObjects and device colour are drawn with exact-area anti-aliasing and compared with
+  MuPDF and PDFium pixel by pixel (edges masked, CIEDE2000 on the rest). On 21 test pages
+  written for this, 19 match both; on the other two the references disagree with each other,
+  and Mainsheet follows the PDF specification. Every vector-only page of the pdf.js corpus
+  (20) matches both; none fails ([verdicts](docs/accuracy/raster.txt)). Pages with text or
+  images are not judged yet: fonts are M4, images M5.
+- **A page's work is budgeted honestly.** Every operator, byte, segment, cell and pixel draws on
+  a per-page budget whose unit costs about a nanosecond whatever the page does: 18 attack
+  classes (form fan-out, comment floods, sub-pixel dashes, nested clips, ...) are run until
+  they run out, and the gate fails if any spends a unit more than 16 times slower than the
+  cheapest. A page that runs out stops, keeps what it drew, and says so.
 
 What M1 established:
 - **Mainsheet reads the structure of real PDFs as the reference readers do.** On 211 test
@@ -54,8 +70,8 @@ What M0 established:
 |---|---|---|
 | M0 | Tooling: Docker dev and oracle images, the `./check` gate, the sandbox proven, startup baseline | done |
 | M1 | PDF syntax: lexer, xref and repair, object streams, filters | done |
-| M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | next |
-| M3 | First photons: viewer, sandboxed helper, first release | |
+| M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
+| M3 | First photons: viewer, sandboxed helper, first release | next |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | |
 | M6 | Transparency and blend modes | |
@@ -114,6 +130,7 @@ tools/soak 8h                  # fuzz every target at once for hours: all cores 
 tools/malware-fetch 100        # add live samples from MalwareBazaar (needs a key; see the tool)
 ./dev tools/corpus-fetch       # fetch the accuracy corpus (by sha256) into .cache/corpus
 tools/oracle-render IN OUT     # render PDFs with MuPDF and PDFium in an isolated container
+tools/raster-check corpus/raster .cache/corpus   # judge our renders against both, pixel by pixel
 tools/host-settings            # check the GitHub settings against docs/host-settings.md
 tools/docker-clean             # remove this project's obsolete Docker images and build cache
 ```

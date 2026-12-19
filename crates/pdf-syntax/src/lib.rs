@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 //! PDF file structure for untrusted input (docs/plan.md §4, M1): the lexer, objects, the
 //! cross-reference chain (tables, streams, hybrids, `/Prev`), repair by scanning, object
-//! streams, stream filters, and the page tree.
+//! streams, stream filters, the page tree, and the tokens of content streams.
 //!
 //! Every limit in [`Limits`] is explicit: nesting depth, container sizes, object and page
 //! counts, cross-reference sections, and decoded stream bytes. Nothing here recurses without a
@@ -21,6 +21,7 @@
 use std::fmt;
 
 mod budget;
+mod content;
 mod document;
 mod lexer;
 mod object;
@@ -28,6 +29,7 @@ mod pages;
 mod parser;
 mod xref;
 
+pub use content::{Content, ContentMeter, Operation};
 pub use document::Document;
 pub use mainsheet_filters::Decoded;
 pub use object::{Dict, Name, Object, Ref, Stream, int_to_real, whole_real};

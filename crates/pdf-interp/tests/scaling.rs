@@ -1,0 +1,199 @@
+//! Attack classes for rendering: what a page can make the renderer do, and the proof that the
+//! budget, its only defence against time (it never reads a clock), means the same whatever the
+//! page does.
+//!
+//! Each class is a page family scaled by a repeat count, grown until it spends its budget. A
+//! budget unit must cost about the same in every class: each class's time per unit is measured
+//! against the cheapest class's, and must stay within a factor of 16. In a release build the
+//! classes cost 0.8 to 9 ns a unit, so the default budget for a Letter page at 150 dpi (about
+//! 2.7e8 units) bounds any page to a few seconds. The file runs on its own (a nextest test
+//! group).
+
+mod support;
+
+use std::time::Duration;
+
+use mainsheet_pdf_interp::{Feature, Options, Rendered};
+use support::{circle, document, render, stream};
+
+#[cfg(test)]
+mod clock {
+    #[expect(clippy::disallowed_types, reason = "a test measures its own duration")]
+    pub(crate) type Instant = std::time::Instant;
+}
+
+/// An attack class: a name, and a document for `n` repetitions.
+struct Class {
+    name: &'static str,
+    make: fn(usize) -> Vec<u8>,
+}
+
+fn repeat(unit: &str, n: usize) -> Vec<u8> {
+    unit.repeat(n).into_bytes()
+}
+
+/// A chain of `depth` forms, each drawing the next twice: 2^depth leaves from a few bytes.
+fn fan_out(depth: usize) -> Vec<Vec<u8>> {
+    (0..depth)
+        .map(|i| {
+            let body = if i + 1 == depth {
+                "0 0 1 1 re f".to_owned()
+            } else {
+                "/X Do /X Do".to_owned()
+            };
+            let next = 5 + i + 1;
+            stream(
+                &format!("/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /XObject << /X {next} 0 R >> >>"),
+                body.as_bytes(),
+            )
+        })
+        .collect()
+}
+
+const CLASSES: &[Class] = &[
+    Class { name: "operators", make: |n| document(&repeat("1 0 0 1 0 0 cm ", n), "<< >>", &[]) },
+    Class { name: "small fills", make: |n| document(&repeat("10 10 2 2 re f ", n), "<< >>", &[]) },
+    Class { name: "page fills", make: |n| document(&repeat("0 0 612 792 re f ", n), "<< >>", &[]) },
+    Class {
+        name: "wide strokes",
+        make: |n| document(&repeat("400 w 0 0 m 612 792 l S ", n), "<< >>", &[]),
+    },
+    Class {
+        name: "fine dashes",
+        make: |n| document(&repeat("[0.2 0.2] 0 d 0 0 m 612 792 l S ", n), "<< >>", &[]),
+    },
+    Class {
+        name: "rectangle clips",
+        make: |n| document(&repeat("q 0.5 0.5 611 791 re W n Q ", n), "<< >>", &[]),
+    },
+    Class {
+        name: "mask clips",
+        make: |n| {
+            document(&repeat(&format!("q {}W n Q ", circle(306.0, 396.0, 300.0)), n), "<< >>", &[])
+        },
+    },
+    Class {
+        name: "nested mask clips",
+        make: |n| {
+            document(&repeat(&format!("q {}W n ", circle(306.0, 396.0, 300.0)), n), "<< >>", &[])
+        },
+    },
+    Class {
+        name: "large curves",
+        make: |n| document(&repeat(&format!("{}f ", circle(306.0, 396.0, 1e5)), n), "<< >>", &[]),
+    },
+    Class {
+        name: "long paths",
+        make: |n| {
+            document(
+                &[b"0 0 m ".to_vec(), repeat("612 792 l 0 1 l ", n), b"f".to_vec()].concat(),
+                "<< >>",
+                &[],
+            )
+        },
+    },
+    Class {
+        name: "saves",
+        make: |n| document(&[repeat("q ", n), repeat("Q ", n)].concat(), "<< >>", &[]),
+    },
+    Class {
+        name: "text",
+        make: |n| document(&repeat("BT /F1 12 Tf 10 10 Td (abcdef) Tj ET ", n), "<< >>", &[]),
+    },
+    Class {
+        name: "comments",
+        make: |n| document(&repeat("% just a comment, read and thrown away\n", n), "<< >>", &[]),
+    },
+    Class {
+        name: "inline images",
+        make: |n| document(&repeat("BI /W 4 /H 1 /BPC 8 /CS /G ID abcd EI ", n), "<< >>", &[]),
+    },
+    Class {
+        name: "graphics states",
+        make: |n| {
+            document(
+                &repeat("/G gs ", n),
+                "<< /ExtGState << /G 5 0 R >> >>",
+                &[b"<< /LW 3 /D [[1 2] 0] /ca 0.5 >>".to_vec()],
+            )
+        },
+    },
+    Class {
+        name: "indexed colour",
+        make: |n| {
+            let lookup = stream("", &[7u8; 768]);
+            document(
+                &repeat("/C cs 3 sc ", n),
+                "<< /ColorSpace << /C [/Indexed /DeviceRGB 255 5 0 R] >> >>",
+                &[lookup],
+            )
+        },
+    },
+    Class {
+        name: "repeated forms",
+        make: |n| {
+            document(
+                &repeat("/X Do ", n),
+                "<< /XObject << /X 5 0 R >> >>",
+                &[stream("/Type /XObject /Subtype /Form /BBox [0 0 612 792]", b"0 0 100 100 re f")],
+            )
+        },
+    },
+    Class {
+        name: "form fan-out",
+        make: |n| document(&repeat("/X Do ", n), "<< /XObject << /X 5 0 R >> >>", &fan_out(14)),
+    },
+];
+
+fn timed(bytes: &[u8], options: &Options) -> (Duration, Rendered) {
+    let start = clock::Instant::now();
+    let r = render(bytes, options);
+    (start.elapsed(), r)
+}
+
+/// Grows `n` until the class spends `budget` (or the document reaches 4 MiB); returns the
+/// document and its time per budget unit spent.
+fn rate(class: &Class, options: &Options) -> (f64, bool, usize, u64) {
+    let mut n = 1usize;
+    loop {
+        let bytes = (class.make)(n);
+        let (took, r) = timed(&bytes, options);
+        let exhausted = r.features.contains(Feature::Exhausted);
+        if exhausted || bytes.len() >= 4 << 20 {
+            let units = r.work.max(1);
+            let mut best = took;
+            for _ in 0..2 {
+                best = best.min(timed(&bytes, options).0);
+            }
+            let per_unit =
+                best.as_secs_f64() * 1e9 / f64::from(u32::try_from(units).unwrap_or(u32::MAX));
+            return (per_unit, exhausted, bytes.len(), units);
+        }
+        n *= 2;
+    }
+}
+
+#[test]
+fn every_class_spends_its_budget_at_a_similar_rate() {
+    let options = Options { budget: 1 << 20, budget_per_pixel: 0, ..Options::default() };
+    let mut rates = Vec::new();
+    for class in CLASSES {
+        let (per_unit, exhausted, len, units) = rate(class, &options);
+        #[expect(clippy::print_stderr, reason = "the measurements, shown with --no-capture")]
+        {
+            eprintln!(
+                "{:20} {per_unit:8.2} ns/unit  {units:>9} units  exhausted {exhausted:5}  {len} B",
+                class.name
+            );
+        }
+        rates.push((class.name, per_unit, exhausted));
+    }
+    let cheapest = rates.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
+    for (name, per_unit, _) in &rates {
+        assert!(
+            per_unit / cheapest < 16.0,
+            "{name}: a budget unit costs {per_unit:.1} ns, {:.0}x the cheapest",
+            per_unit / cheapest
+        );
+    }
+}

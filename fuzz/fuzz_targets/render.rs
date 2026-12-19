@@ -1,0 +1,40 @@
+//! Every page rendered under a small budget: the interpreter and the raster core on any bytes.
+//!
+//! The budget is the renderer's only defence against time, so it is set small (about 4 M units,
+//! tens of milliseconds) and the soak gives this target a 2 s timeout: an input that still runs
+//! long is doing work the budget never charged, and libFuzzer saves it as a timeout artifact.
+#![no_main]
+
+use libfuzzer_sys::fuzz_target;
+use mainsheet_pdf_interp::{Options, render_page};
+use mainsheet_pdf_syntax::{Document, Limits};
+
+fuzz_target!(|data: &[u8]| {
+    let limits = Limits {
+        max_depth: 32,
+        max_container_len: 4096,
+        max_objects: 4096,
+        max_xref_sections: 32,
+        max_pages: 64,
+        max_stream_bytes: 1 << 20,
+        max_total_decoded: 1 << 22,
+        work_floor: 1 << 18,
+        work_per_byte: 64,
+    };
+    let Ok(doc) = Document::open(data, limits) else { return };
+    let Ok(pages) = doc.pages() else { return };
+    let options = Options {
+        dpi: 36.0,
+        budget: 1 << 22,
+        budget_per_pixel: 16,
+        content_work: 1 << 20,
+        max_pixels: 1 << 20,
+    };
+    for page in pages.iter().take(4) {
+        if let Ok(rendered) = render_page(&doc, page, &options) {
+            assert!(
+                u64::from(rendered.pixmap.width()) * u64::from(rendered.pixmap.height()) <= 1 << 20
+            );
+        }
+    }
+});

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# The raster check against the oracles (docs/plan.md §8, M2). Every page of every document is
+# rendered by both oracles and by us at 72, 150 and 300 dpi, and judged by pixels: edges masked,
+# the rest compared by CIEDE2000 (crates/pdf-draw/src/compare.rs). Verdicts per page:
+#
+#   ok          we match both oracles
+#   triage      we match one oracle only; settled against ISO 32000-2 in claude-notes/accuracy.md
+#   FAIL        we match neither
+#   skip        the page uses something not drawn yet (named on the line)
+#   no-verdict  no oracle rendered it
+#   ok-refused  no oracle could open the document, and neither could we
+#
+# Run on the host:  tools/raster-check [--record|--check] [DIR...]   (default corpus/raster)
+# Exits 1 on any FAIL. --record writes docs/accuracy/raster.txt, committed, so a change in any
+# page's verdict shows as a diff; --check fails when the verdicts differ from it. A strip image
+# (ours | MuPDF | PDFium | difference) is left beside each page that is not ok, under
+# .cache/raster/<dir>/<name>/.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+mode=print
+case "${1:-}" in
+  --record) mode=record; shift ;;
+  --check) mode=check; shift ;;
+esac
+dirs=("$@")
+((${#dirs[@]} > 0)) || dirs=(corpus/raster)
+dpis=72,150,300
+verdicts=.cache/raster/verdicts.txt
+mkdir -p .cache/raster
+: >"$verdicts"
+for dir in "${dirs[@]}"; do
+  [[ -d "$dir" ]] || { printf 'raster-check: no %s\n' "$dir" >&2; exit 2; }
+  out=.cache/raster/$(basename -- "$dir")
+  rm -rf -- "$out"
+  ORACLE_DPIS=$dpis tools/oracle-render "$dir" "$out" >/dev/null
+  mapfile -t files < <(find "$dir" -maxdepth 1 -name '*.pdf' | sort)
+  ((${#files[@]} > 0)) || { printf 'raster-check: no PDFs in %s\n' "$dir" >&2; exit 2; }
+  ./dev bash -c 'export CARGO_TARGET_DIR=/work/.cache/target
+    cargo build --release --locked --quiet -p mainsheet-pdf-draw &&
+    .cache/target/release/mainsheet-pdf-draw check "$@"' _ "$dpis" "$out" "${files[@]}" >>"$verdicts"
+done
+sort -t$'\t' -k2,2 -k3,3n "$verdicts" -o "$verdicts"
+awk -F'\t' '{ printf "%-10s %-28s %3s  %s\n", $1, $2, $3, $4 }' "$verdicts"
+summary=$(cut -f1 "$verdicts" | sort | uniq -c | awk '{ printf "%s %s, ", $1, $2 }' | sed 's/, $//')
+printf 'raster-check: %s pages: %s\n' "$(wc -l <"$verdicts")" "$summary"
+case "$mode" in
+  record) cp -- "$verdicts" docs/accuracy/raster.txt ;;
+  check)
+    diff -u docs/accuracy/raster.txt "$verdicts" || { printf 'raster-check: verdicts changed\n'; exit 1; } ;;
+esac
+! cut -f1 "$verdicts" | grep -qx FAIL

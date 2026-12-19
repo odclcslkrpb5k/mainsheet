@@ -212,6 +212,33 @@ plant_xref_row_zero_unguarded() {
   # Without the guard, /W [0 0 0] reaches chunks_exact(0), which panics: a new panic site.
   perl -0pi -e 's/    if row == 0 \{\n        return Err\(Error::BadXref\);\n    \}\n//' crates/pdf-syntax/src/xref.rs
 }
+# --- raster and interpreter (M2) --------------------------------------------------------------
+plant_path_default_not_finite() {
+  # The derived Default this replaced: a path taken with mem::take was never drawn again.
+  perl -0pi -e 's/#\[derive\(Debug, Clone, PartialEq\)\]\npub struct Path \{/#[derive(Debug, Clone, Default, PartialEq)]\npub struct Path {/; s/impl Default for Path \{\n    fn default\(\) -> Self \{\n        Self::new\(\)\n    \}\n\}\n\n//' \
+    crates/raster/src/path.rs
+}
+plant_join_on_the_inner_side() {
+  sed -i 's/^        let side = if turn > 0\.0 { -self\.half } else { self\.half };$/        let side = if turn > 0.0 { self.half } else { -self.half };/' crates/raster/src/stroke.rs
+}
+plant_rect_clip_hard_edged() {
+  sed -i 's/^            ((p + 1\.0)\.min(hi) - p\.max(lo))\.clamp(0\.0, 1\.0)$/            if p >= lo \&\& p < hi { 1.0 } else { 0.0 }/' crates/raster/src/canvas.rs
+}
+plant_raster_clamp_restored() {
+  sed -i 's/^                let clamp = |p: Point| Point::new(p\.x\.max(vx0)\.min(vx1), p\.y);$/                let clamp = |p: Point| Point::new(p.x.clamp(vx0, vx1), p.y);/' crates/raster/src/coverage.rs
+}
+plant_cmyk_multiplied() {
+  sed -i 's/^    let channel = |ink: f64| byte(1\.0 - (ink + k)\.min(1\.0));$/    let channel = |ink: f64| byte((1.0 - ink) * (1.0 - k));/' crates/pdf-interp/src/colour.rs
+}
+plant_inline_data_keeps_its_separator() {
+  sed -i 's/^                return Ok((candidate\.saturating_sub(1)\.max(start), candidate));$/                return Ok((candidate, candidate));/' crates/pdf-syntax/src/content.rs
+}
+plant_bytes_read_free() {
+  # Content read but never charged: a stream of comments costs time and no budget.
+  sed -i 's/^            self\.budget\.spend_usize(at\.saturating_sub(read)\.saturating_add(OPERATOR_COST))?;$/            self.budget.spend_usize(OPERATOR_COST)?;/; s/^        self\.budget\.spend_usize(content\.position()\.saturating_sub(read))$/        self.budget.spend_usize(read.saturating_sub(content.position()))/' \
+    crates/pdf-interp/src/interp.rs
+}
+
 plant_overflow_checks_off() {
   sed -i 's/^overflow-checks = true$/overflow-checks = false/' Cargo.toml
 }
@@ -301,6 +328,13 @@ plants=(
   "length_check_scans_comments|tests|wrong_lengths_find_endstream_without_rescanning"
   "dict_keys_deduplicated_quadratically|tests|wide dictionary: cost per byte grew"
   "xref_row_zero_unguarded|panic sites (reviewed inventory)|xref::stream_section -> core::panicking::panic_fmt"
+  "path_default_not_finite|tests|a_default_path_is_drawable"
+  "join_on_the_inner_side|tests|joins_differ_at_a_corner"
+  "rect_clip_hard_edged|tests|a_rectangle_clip_and_a_mask_clip_agree"
+  "raster_clamp_restored|panic sites \(reviewed inventory\)|raster: <f64>::clamp -> core::panicking::panic_fmt"
+  "cmyk_multiplied|tests|cmyk_converts_by_the_standard_formula"
+  "inline_data_keeps_its_separator|tests|an_inline_image_carries_its_dictionary_and_data"
+  "bytes_read_free|tests|a budget unit costs"
   "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
   "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
   "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"

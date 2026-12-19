@@ -20,6 +20,7 @@ mainsheet-bytes = { path = "../crates/bytes" }
 mainsheet-flate = { path = "../crates/flate" }
 mainsheet-filters = { path = "../crates/filters" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
+mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 [[bin]]
@@ -53,6 +54,13 @@ bench = false
 [[bin]]
 name = "pdf_tight"
 path = "fuzz_targets/pdf_tight.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render"
+path = "fuzz_targets/render.rs"
 test = false
 doc = false
 bench = false

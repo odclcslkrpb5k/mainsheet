@@ -1,0 +1,18 @@
+[package]
+name = "mainsheet-raster"
+description = "Paths, anti-aliased coverage, strokes, dashes, clip masks and painting into a pixmap."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

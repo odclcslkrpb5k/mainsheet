@@ -63,6 +63,11 @@ impl<'a> Parser<'a> {
         self.token_object(token, 0)
     }
 
+    /// The object that starts with `token`, already read.
+    pub(crate) fn direct(&mut self, token: Token<'a>) -> Result<Object, Error> {
+        self.token_object(token, 0)
+    }
+
     fn token_object(&mut self, token: Token<'a>, depth: usize) -> Result<Object, Error> {
         if depth > self.limits.max_depth {
             return Err(Error::TooDeep);

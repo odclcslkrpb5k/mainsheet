@@ -1,0 +1,862 @@
+//! The content-stream interpreter (ISO 32000-2 §8): the graphics state and its stack, path
+//! construction and painting, clipping, colour, and form `XObject`s.
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use mainsheet_pdf_syntax::{
+    Content, ContentMeter, Dict, Document, Error, Limits, Object, Operation, Page, Ref, Stream,
+};
+use mainsheet_raster::{
+    Budget, Cap, Clip, Dash, Exhausted, FillRule, Join, Paint, Path, Pixmap, Point, Rgb,
+    StrokeStyle, Transform,
+};
+
+use crate::colour::{Lookup, Space};
+use crate::features::{Feature, Features};
+use crate::resources::Resources;
+
+/// The budget charged for each operator, besides one unit per byte read for it: about what
+/// dispatching one costs in time, so that a budget unit means roughly a nanosecond whatever the
+/// page does (tests/hostile.rs measures it).
+const OPERATOR_COST: usize = 32;
+/// The budget charged for each form drawn, besides its operators.
+const FORM_COST: u64 = 64;
+
+/// Deepest nesting of `q` without `Q`; deeper saves are ignored (and their `Q`s with them).
+const MAX_SAVES: usize = 256;
+/// Deepest nesting of form `XObject`s.
+const MAX_FORM_DEPTH: usize = 16;
+/// Most entries in a dash array: more than any pattern needs (`MuPDF` keeps 32 as well), and
+/// the array is copied with every save.
+const MAX_DASH: usize = 32;
+/// Most segments in one path: a path is held whole until it is painted.
+const MAX_PATH_SEGMENTS: usize = 1 << 20;
+
+/// How to render a page, and how much it may cost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    /// Resolution in dots per inch (72 is one pixel per point).
+    pub dpi: f64,
+    /// Work allowed whatever the page's size, in units of about a nanosecond: operators,
+    /// bytes read, segments, cells and pixels.
+    pub budget: u64,
+    /// Work allowed per pixel of the page, on top of `budget`: a page drawn at a higher
+    /// resolution has more pixels to paint and may do more.
+    pub budget_per_pixel: u64,
+    /// Content lexer work: about one unit per byte read, forms included each time they run.
+    pub content_work: usize,
+    /// Most pixels in the rendered page.
+    pub max_pixels: u64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            dpi: 72.0,
+            budget: 1 << 27,
+            budget_per_pixel: 64,
+            content_work: 1 << 30,
+            max_pixels: 1 << 27,
+        }
+    }
+}
+
+/// A rendered page and what it used that was not drawn exactly.
+#[derive(Debug)]
+pub struct Rendered {
+    pub pixmap: Pixmap,
+    pub features: Features,
+    /// Raster budget spent.
+    pub work: u64,
+}
+
+/// Why a page could not be rendered at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderError {
+    /// The page would need more pixels than allowed, or its size is not a number.
+    TooLarge,
+    /// The pixmap could not be allocated.
+    OutOfMemory,
+}
+
+impl std::fmt::Display for RenderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "the page is larger than the pixel limit",
+            Self::OutOfMemory => "no memory for the page",
+        })
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+/// The page's device: the transform from default user space to pixels, and the pixel size.
+/// As in `MuPDF`: the crop box is scaled and rotated, its bounds rounded outward to whole
+/// pixels (with a thousandth of slack), and the result moved to the origin.
+fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
+    let s = dpi / 72.0 * page.user_unit;
+    let base = match page.rotate {
+        90 => Transform::new(0.0, s, s, 0.0, 0.0, 0.0),
+        180 => Transform::new(-s, 0.0, 0.0, s, 0.0, 0.0),
+        270 => Transform::new(0.0, -s, -s, 0.0, 0.0, 0.0),
+        _ => Transform::new(s, 0.0, 0.0, -s, 0.0, 0.0),
+    };
+    let b = page.crop_box;
+    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)]
+        .map(|(x, y)| base.apply(Point::new(x, y)));
+    let x0 = corners.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let y0 = corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let x1 = corners.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let y1 = corners.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    let (ix0, iy0) = ((x0 + 0.001).floor(), (y0 + 0.001).floor());
+    let (ix1, iy1) = ((x1 - 0.001).ceil(), (y1 - 0.001).ceil());
+    let w = to_u32(ix1 - ix0)?;
+    let h = to_u32(iy1 - iy0)?;
+    let ctm = base.then(&Transform::new(1.0, 0.0, 0.0, 1.0, -ix0, -iy0));
+    Some((ctm, w.max(1), h.max(1)))
+}
+
+/// `v` as a `u32` if it is a whole number in range.
+fn to_u32(v: f64) -> Option<u32> {
+    if !(v.is_finite() && v >= 0.0 && v <= f64::from(u32::MAX)) {
+        return None;
+    }
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "checked above to be finite and within u32"
+    )]
+    let u = v as u32;
+    Some(u)
+}
+
+/// Renders one page.
+///
+/// # Errors
+/// [`RenderError`] when the page cannot have a pixmap at all. Anything wrong inside the page
+/// only stops drawing, and shows in the features.
+pub fn render_page(
+    doc: &Document<'_>,
+    page: &Page,
+    options: &Options,
+) -> Result<Rendered, RenderError> {
+    let (ctm, width, height) = device(page, options.dpi).ok_or(RenderError::TooLarge)?;
+    if u64::from(width).saturating_mul(u64::from(height)) > options.max_pixels {
+        return Err(RenderError::TooLarge);
+    }
+    let pixmap = Pixmap::new(width, height, Rgb::WHITE).ok_or(RenderError::OutOfMemory)?;
+    let meter = ContentMeter::new(options.content_work);
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    let budget = options.budget.saturating_add(pixels.saturating_mul(options.budget_per_pixel));
+    let mut interp = Interp {
+        doc,
+        limits: doc.limits(),
+        pixmap,
+        budget: Budget::new(budget),
+        features: Features::default(),
+        gs: GState::new(ctm),
+        stack: Vec::new(),
+        path: Path::new(),
+        pending_clip: None,
+        forms: Vec::new(),
+        xobjects: BTreeMap::new(),
+        meter: &meter,
+    };
+    if doc.is_encrypted() {
+        interp.features.add(Feature::Encrypted);
+    }
+    if let Some(Object::Array(annots)) = page.dict.get(b"Annots").and_then(|a| doc.resolve(a).ok())
+        && !annots.is_empty()
+    {
+        interp.features.add(Feature::Annotations);
+    }
+    if interp.page(page).is_err() {
+        interp.features.add(Feature::Exhausted);
+    }
+    let work = budget.saturating_sub(interp.budget.remaining());
+    Ok(Rendered { pixmap: interp.pixmap, features: interp.features, work })
+}
+
+#[derive(Debug, Clone)]
+struct Colour {
+    space: Rc<Space>,
+    comps: Vec<f64>,
+}
+
+impl Colour {
+    fn rgb(&self) -> Rgb {
+        self.space.to_rgb(&self.comps)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct GState {
+    ctm: Transform,
+    clip: Clip,
+    style: StrokeStyle,
+    fill: Colour,
+    stroke: Colour,
+    fill_alpha: f64,
+    stroke_alpha: f64,
+}
+
+impl GState {
+    fn new(ctm: Transform) -> Self {
+        let black = Colour { space: Rc::new(Space::Gray), comps: vec![0.0] };
+        Self {
+            ctm,
+            clip: Clip::none(),
+            style: StrokeStyle::default(),
+            fill: black.clone(),
+            stroke: black,
+            fill_alpha: 1.0,
+            stroke_alpha: 1.0,
+        }
+    }
+}
+
+/// A form `XObject`, decoded once however often it is drawn.
+#[derive(Debug)]
+struct Form {
+    data: Vec<u8>,
+    matrix: Transform,
+    bbox: Option<[f64; 4]>,
+    /// The form's own resources; `None` uses the resources of whatever draws it.
+    resources: Option<Rc<Resources>>,
+    /// For a transparency group, whether it is knockout or isolated.
+    group: Option<bool>,
+    /// Whether it is optional content.
+    optional: bool,
+}
+
+/// What an `XObject` turned out to be, kept by reference so it is read once.
+#[derive(Debug, Clone)]
+enum XObject {
+    Form(Rc<Form>),
+    Image,
+    Other,
+}
+
+/// A dash setting from a graphics state dictionary: a pattern, or solid.
+#[derive(Debug, Clone)]
+struct DashSetting(Option<Dash>);
+
+/// A graphics state parameter dictionary, read once per resource name.
+#[derive(Debug, Default)]
+pub(crate) struct StateParams {
+    width: Option<f64>,
+    cap: Option<Cap>,
+    join: Option<Join>,
+    miter_limit: Option<f64>,
+    /// A new dash setting: a pattern, or solid (`None`).
+    dash: Option<DashSetting>,
+    stroke_alpha: Option<f64>,
+    fill_alpha: Option<f64>,
+    features: Features,
+}
+
+struct Interp<'d, 'a, 'm> {
+    doc: &'d Document<'a>,
+    limits: Limits,
+    pixmap: Pixmap,
+    budget: Budget,
+    features: Features,
+    gs: GState,
+    stack: Vec<GState>,
+    path: Path,
+    pending_clip: Option<FillRule>,
+    /// The forms being drawn, innermost last: a form that draws itself is not drawn again.
+    forms: Vec<Ref>,
+    xobjects: BTreeMap<Ref, XObject>,
+    meter: &'m ContentMeter,
+}
+
+/// The last `N` operands as numbers, if there are that many and they are numbers.
+fn numbers<const N: usize>(operands: &[Object]) -> Option<[f64; N]> {
+    let start = operands.len().checked_sub(N)?;
+    let mut out = [0.0; N];
+    for (slot, operand) in out.iter_mut().zip(operands.get(start..)?) {
+        *slot = operand.as_number()?;
+    }
+    Some(out)
+}
+
+fn last_name(operands: &[Object]) -> Option<&[u8]> {
+    operands.last().and_then(Object::as_name)
+}
+
+/// The numbers in an array, or `None` if anything in it is not one.
+fn number_array(object: &Object) -> Option<Vec<f64>> {
+    object.as_array()?.iter().map(Object::as_number).collect()
+}
+
+#[expect(clippy::many_single_char_names, reason = "the matrix entries' names in ISO 32000-2")]
+fn matrix(object: Option<&Object>) -> Option<Transform> {
+    let values = number_array(object?)?;
+    let [a, b, c, d, e, f] = <[f64; 6]>::try_from(values).ok()?;
+    Some(Transform::new(a, b, c, d, e, f))
+}
+
+impl Lookup for (&Document<'_>, &Resources) {
+    fn resolve(&mut self, object: &Object) -> Object {
+        self.0.resolve(object).unwrap_or(Object::Null)
+    }
+
+    fn stream_bytes(&mut self, object: &Object) -> Vec<u8> {
+        if let Object::Stream(s) = object { self.0.stream_data(s).data } else { Vec::new() }
+    }
+
+    fn named(&mut self, name: &[u8]) -> Option<Object> {
+        self.1.colour_space(name).cloned()
+    }
+}
+
+impl Interp<'_, '_, '_> {
+    fn page(&mut self, page: &Page) -> Result<(), Exhausted> {
+        let resources =
+            Rc::new(Resources::new(self.doc, page.resources.as_deref(), &mut self.budget)?);
+        let contents = page.dict.get(b"Contents").and_then(|c| self.doc.resolve(c).ok());
+        let streams: Vec<Object> = match contents {
+            Some(Object::Array(parts)) => parts,
+            Some(stream @ Object::Stream(_)) => vec![stream],
+            _ => Vec::new(),
+        };
+        // The parts form one stream: an operator may continue across them (§7.8.2).
+        let mut data = Vec::new();
+        for part in &streams {
+            self.budget.spend(1)?;
+            if let Ok(Object::Stream(s)) = self.doc.resolve(part) {
+                let decoded = self.doc.stream_data(&s);
+                if decoded.problem.is_some() {
+                    self.features.add(Feature::Damaged);
+                }
+                self.budget.spend_usize(decoded.data.len() / 64)?;
+                data.extend_from_slice(&decoded.data);
+                data.push(b'\n');
+            }
+        }
+        self.run(&data, &resources)
+    }
+
+    /// Runs one content stream with `resources`.
+    fn run(&mut self, data: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
+        let mut content = Content::new(data, self.limits, self.meter);
+        let mut read = 0usize;
+        while let Some(op) = content.next() {
+            let at = content.position();
+            self.budget.spend_usize(at.saturating_sub(read).saturating_add(OPERATOR_COST))?;
+            read = at;
+            match op {
+                Ok(op) => self.operator(&op, resources)?,
+                Err(Error::TooLarge) => return Err(Exhausted),
+                Err(_) => {
+                    self.features.add(Feature::Damaged);
+                    break;
+                }
+            }
+        }
+        // Whatever followed the last operator (comments, stray operands) was read too.
+        self.budget.spend_usize(content.position().saturating_sub(read))
+    }
+
+    fn operator(&mut self, op: &Operation<'_>, resources: &Rc<Resources>) -> Result<(), Exhausted> {
+        let o = op.operands.as_slice();
+        match op.operator {
+            b"q" | b"Q" | b"cm" | b"w" | b"J" | b"j" | b"M" | b"d" | b"gs" => {
+                self.state(op.operator, o, resources);
+            }
+            b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => {
+                if self.path.len() >= MAX_PATH_SEGMENTS {
+                    return Err(Exhausted);
+                }
+                self.construct(op.operator, o);
+            }
+            b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
+                self.painting(op.operator)?;
+            }
+            // Clipping (§8.5.4): applies when the path is next painted or ended.
+            b"W" => self.pending_clip = Some(FillRule::NonZero),
+            b"W*" => self.pending_clip = Some(FillRule::EvenOdd),
+            b"CS" | b"cs" | b"SC" | b"SCN" | b"sc" | b"scn" | b"G" | b"g" | b"RG" | b"rg"
+            | b"K" | b"k" => {
+                self.colour(op.operator, o, resources);
+            }
+            // XObjects, shadings, images (§8.8, §8.7.4.2, §8.9).
+            b"Do" => {
+                if let Some(name) = last_name(o) {
+                    self.xobject(name, resources)?;
+                }
+            }
+            b"sh" => self.features.add(Feature::Shading),
+            b"BI" => self.features.add(Feature::InlineImage),
+            // Text (M4): shown text is recorded, nothing drawn yet.
+            b"Tj" | b"TJ" | b"'" | b"\"" => self.features.add(Feature::Text),
+            // Marked content (§14.6): only optional content changes what is drawn.
+            b"BDC" if o.first().and_then(Object::as_name) == Some(b"OC") => {
+                self.features.add(Feature::OptionalContent);
+            }
+            // Everything else either changes nothing drawn in M2 (text state, marked content,
+            // compatibility sections, rendering intent, flatness, Type 3 metrics) or is unknown,
+            // which a reader ignores (§7.8.2).
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The graphics state operators (§8.4.4).
+    fn state(&mut self, operator: &[u8], o: &[Object], resources: &Resources) {
+        match operator {
+            b"q" => {
+                if self.stack.len() < MAX_SAVES {
+                    self.stack.push(self.gs.clone());
+                }
+            }
+            b"Q" => {
+                if let Some(saved) = self.stack.pop() {
+                    self.gs = saved;
+                }
+            }
+            b"cm" => {
+                if let Some([a, b, c, d, e, f]) = numbers(o) {
+                    self.gs.ctm = Transform::new(a, b, c, d, e, f).then(&self.gs.ctm);
+                }
+            }
+            b"w" => {
+                if let Some([w]) = numbers(o) {
+                    self.gs.style.width = w;
+                }
+            }
+            b"J" => {
+                if let Some([c]) = numbers(o) {
+                    self.gs.style.cap = cap(c);
+                }
+            }
+            b"j" => {
+                if let Some([j]) = numbers(o) {
+                    self.gs.style.join = join(j);
+                }
+            }
+            b"M" => {
+                if let Some([m]) = numbers(o) {
+                    self.gs.style.miter_limit = m;
+                }
+            }
+            b"d" => {
+                if let (Some(array), Some([phase])) =
+                    (o.len().checked_sub(2).and_then(|i| o.get(i)), numbers(o))
+                {
+                    self.gs.style.dash = dash(array, phase);
+                }
+            }
+            b"gs" => {
+                if let Some(name) = last_name(o) {
+                    self.apply_state(name, resources);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Path construction (§8.5.2).
+    fn construct(&mut self, operator: &[u8], o: &[Object]) {
+        match operator {
+            b"m" => {
+                if let Some([x, y]) = numbers(o) {
+                    self.path.move_to(Point::new(x, y));
+                }
+            }
+            b"l" => {
+                if let Some([x, y]) = numbers(o) {
+                    self.path.line_to(Point::new(x, y));
+                }
+            }
+            b"c" => {
+                if let Some([x1, y1, x2, y2, x3, y3]) = numbers(o) {
+                    self.path.curve_to(Point::new(x1, y1), Point::new(x2, y2), Point::new(x3, y3));
+                }
+            }
+            b"v" => {
+                if let (Some([x2, y2, x3, y3]), Some(current)) = (numbers(o), self.path.current()) {
+                    self.path.curve_to(current, Point::new(x2, y2), Point::new(x3, y3));
+                }
+            }
+            b"y" => {
+                if let Some([x1, y1, x3, y3]) = numbers(o) {
+                    let end = Point::new(x3, y3);
+                    self.path.curve_to(Point::new(x1, y1), end, end);
+                }
+            }
+            b"h" => self.path.close(),
+            b"re" => {
+                if let Some([x, y, w, h]) = numbers(o) {
+                    self.path.rect(x, y, w, h);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Path painting (§8.5.3).
+    fn painting(&mut self, operator: &[u8]) -> Result<(), Exhausted> {
+        if matches!(operator, b"s" | b"b" | b"b*") {
+            self.path.close();
+        }
+        let fill = match operator {
+            b"f" | b"F" | b"B" | b"b" => Some(FillRule::NonZero),
+            b"f*" | b"B*" | b"b*" => Some(FillRule::EvenOdd),
+            _ => None,
+        };
+        let stroke = matches!(operator, b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*");
+        self.paint(fill, stroke)
+    }
+
+    /// Colour operators (§8.6.8).
+    fn colour(&mut self, operator: &[u8], o: &[Object], resources: &Resources) {
+        match operator {
+            b"CS" | b"cs" => {
+                if let Some(name) = last_name(o) {
+                    let space = self.space_named(name, resources);
+                    let colour = Colour { comps: space.initial(), space };
+                    if operator == b"CS" {
+                        self.gs.stroke = colour;
+                    } else {
+                        self.gs.fill = colour;
+                    }
+                }
+            }
+            b"SC" | b"SCN" => {
+                let colour = Self::set_components(&self.gs.stroke, o, &mut self.features);
+                self.gs.stroke = colour;
+            }
+            b"sc" | b"scn" => {
+                let colour = Self::set_components(&self.gs.fill, o, &mut self.features);
+                self.gs.fill = colour;
+            }
+            _ => self.device_colour(operator, o),
+        }
+    }
+
+    /// Paints the current path, applies a pending clip, and ends the path.
+    fn paint(&mut self, fill: Option<FillRule>, stroke: bool) -> Result<(), Exhausted> {
+        let path = std::mem::take(&mut self.path);
+        let clip = self.pending_clip.take();
+        if path.is_empty() {
+            return Ok(());
+        }
+        let gs = &self.gs;
+        if let Some(rule) = fill {
+            if matches!(*gs.fill.space, Space::Pattern) {
+                self.features.add(Feature::Pattern);
+            } else {
+                let paint = Paint { colour: gs.fill.rgb(), alpha: gs.fill_alpha, clip: &gs.clip };
+                mainsheet_raster::fill(
+                    &mut self.pixmap,
+                    &path,
+                    &gs.ctm,
+                    rule,
+                    &paint,
+                    &mut self.budget,
+                )?;
+            }
+        }
+        if stroke {
+            if matches!(*gs.stroke.space, Space::Pattern) {
+                self.features.add(Feature::Pattern);
+            } else {
+                let paint =
+                    Paint { colour: gs.stroke.rgb(), alpha: gs.stroke_alpha, clip: &gs.clip };
+                mainsheet_raster::stroke(
+                    &mut self.pixmap,
+                    &path,
+                    &gs.ctm,
+                    &gs.style,
+                    &paint,
+                    &mut self.budget,
+                )?;
+            }
+        }
+        if let Some(rule) = clip {
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            self.gs.clip =
+                self.gs.clip.intersect_path(w, h, &path, &self.gs.ctm, rule, &mut self.budget)?;
+        }
+        Ok(())
+    }
+
+    /// The colour space `name` selects, read once per resource name.
+    fn space_named(&mut self, name: &[u8], resources: &Resources) -> Rc<Space> {
+        let (space, features) = if let Some(cached) = resources.cached_space(name) {
+            cached
+        } else {
+            let object = Object::Name(mainsheet_pdf_syntax::Name(name.to_vec()));
+            let mut features = Features::default();
+            let space = Rc::new(Space::parse(&object, &mut (self.doc, resources), &mut features));
+            resources.cache_space(name, Rc::clone(&space), features);
+            (space, features)
+        };
+        for f in features.iter() {
+            self.features.add(f);
+        }
+        space
+    }
+
+    /// `colour` with new components from `operands` (`sc`, `scn` and their stroking forms).
+    fn set_components(colour: &Colour, operands: &[Object], features: &mut Features) -> Colour {
+        if matches!(*colour.space, Space::Pattern)
+            || operands.last().and_then(Object::as_name).is_some()
+        {
+            features.add(Feature::Pattern);
+            return colour.clone();
+        }
+        let n = colour.space.components();
+        let start = operands.len().saturating_sub(n);
+        let comps: Vec<f64> = operands
+            .get(start..)
+            .unwrap_or_default()
+            .iter()
+            .map(|v| v.as_number().unwrap_or(0.0))
+            .collect();
+        if comps.len() == n {
+            Colour { space: Rc::clone(&colour.space), comps }
+        } else {
+            colour.clone()
+        }
+    }
+
+    fn device_colour(&mut self, operator: &[u8], operands: &[Object]) {
+        let (space, comps) = match operator {
+            b"G" | b"g" => (Space::Gray, numbers::<1>(operands).map(Vec::from)),
+            b"RG" | b"rg" => (Space::Rgb, numbers::<3>(operands).map(Vec::from)),
+            _ => (Space::Cmyk, numbers::<4>(operands).map(Vec::from)),
+        };
+        let Some(comps) = comps else { return };
+        let colour = Colour { space: Rc::new(space), comps };
+        if operator.first().is_some_and(u8::is_ascii_uppercase) {
+            self.gs.stroke = colour;
+        } else {
+            self.gs.fill = colour;
+        }
+    }
+
+    /// Applies a graphics state parameter dictionary (§8.4.5), read once per resource name.
+    fn apply_state(&mut self, name: &[u8], resources: &Resources) {
+        let params = if let Some(cached) = resources.cached_state(name) {
+            cached
+        } else {
+            let Some(object) = resources.ext_g_state(name).cloned() else { return };
+            let params = Rc::new(self.read_state(&object));
+            resources.cache_state(name, Rc::clone(&params));
+            params
+        };
+        let style = &mut self.gs.style;
+        if let Some(w) = params.width {
+            style.width = w;
+        }
+        if let Some(c) = params.cap {
+            style.cap = c;
+        }
+        if let Some(j) = params.join {
+            style.join = j;
+        }
+        if let Some(m) = params.miter_limit {
+            style.miter_limit = m;
+        }
+        if let Some(DashSetting(d)) = &params.dash {
+            style.dash.clone_from(d);
+        }
+        if let Some(a) = params.stroke_alpha {
+            self.gs.stroke_alpha = a;
+        }
+        if let Some(a) = params.fill_alpha {
+            self.gs.fill_alpha = a;
+        }
+        for f in params.features.iter() {
+            self.features.add(f);
+        }
+    }
+
+    fn read_state(&self, state: &Object) -> StateParams {
+        let mut params = StateParams::default();
+        let Ok(Object::Dict(dict)) = self.doc.resolve(state) else { return params };
+        let number = |key: &[u8]| {
+            dict.get(key).and_then(|v| self.doc.resolve(v).ok()).and_then(|v| v.as_number())
+        };
+        params.width = number(b"LW");
+        params.cap = number(b"LC").map(cap);
+        params.join = number(b"LJ").map(join);
+        params.miter_limit = number(b"ML");
+        if let Some(Object::Array(d)) = dict.get(b"D").and_then(|v| self.doc.resolve(v).ok())
+            && let (Some(array), Some(phase)) = (d.first(), d.get(1).and_then(Object::as_number))
+        {
+            params.dash = Some(DashSetting(dash(array, phase)));
+        }
+        params.stroke_alpha = number(b"CA");
+        params.fill_alpha = number(b"ca");
+        match dict.get(b"SMask").and_then(|v| self.doc.resolve(v).ok()) {
+            None | Some(Object::Null) => {}
+            Some(Object::Name(n)) if n.as_bytes() == b"None" => {}
+            Some(_) => params.features.add(Feature::SoftMask),
+        }
+        let blend = dict.get(b"BM").and_then(|v| self.doc.resolve(v).ok());
+        let normal = |o: &Object| matches!(o.as_name(), Some(b"Normal" | b"Compatible"));
+        match blend {
+            None => {}
+            Some(Object::Array(modes)) if modes.first().is_some_and(normal) => {}
+            Some(ref mode) if normal(mode) => {}
+            Some(_) => params.features.add(Feature::BlendMode),
+        }
+        if dict.get(b"TR").is_some()
+            || dict.get(b"TR2").is_some_and(|t| t.as_name() != Some(b"Default"))
+            || matches!(dict.get(b"AIS"), Some(Object::Bool(true)))
+        {
+            params.features.add(Feature::TransferFunction);
+        }
+        params
+    }
+
+    fn xobject(&mut self, name: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
+        let Some(object) = resources.xobject(name).cloned() else { return Ok(()) };
+        // Streams are always indirect; a direct one (a damaged file) is read but not cached.
+        let key =
+            if let Object::Ref(r) = object { r } else { Ref { num: 0, generation: u16::MAX } };
+        let kind = if let Some(kind) = self.xobjects.get(&key) {
+            kind.clone()
+        } else {
+            let kind = self.read_xobject(&object)?;
+            if key.generation != u16::MAX {
+                self.xobjects.insert(key, kind.clone());
+            }
+            kind
+        };
+        match kind {
+            XObject::Image => self.features.add(Feature::Image),
+            XObject::Other => {}
+            XObject::Form(form) => {
+                if form.optional {
+                    self.features.add(Feature::OptionalContent);
+                }
+                // A transparency group looks different from its content drawn directly when it
+                // knocks out, is isolated, or is composited with an opacity below one (§11.6.6).
+                if form.group.is_some_and(|special| {
+                    special || self.gs.fill_alpha < 1.0 || self.gs.stroke_alpha < 1.0
+                }) {
+                    self.features.add(Feature::TransparencyGroup);
+                }
+                if self.forms.len() >= MAX_FORM_DEPTH || self.forms.contains(&key) {
+                    self.features.add(Feature::Damaged);
+                    return Ok(());
+                }
+                self.draw_form(key, &form, resources)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// An `XObject` read once: a form decoded, with its attributes; an image only noted.
+    fn read_xobject(&mut self, object: &Object) -> Result<XObject, Exhausted> {
+        self.budget.spend(1)?;
+        let Ok(Object::Stream(stream)) = self.doc.resolve(object) else {
+            return Ok(XObject::Other);
+        };
+        match stream.dict.name(b"Subtype") {
+            Some(b"Image") => Ok(XObject::Image),
+            Some(b"Form") => Ok(XObject::Form(self.form(&stream)?)),
+            _ => Ok(XObject::Other),
+        }
+    }
+
+    fn form(&mut self, stream: &Stream) -> Result<Rc<Form>, Exhausted> {
+        let decoded = self.doc.stream_data(stream);
+        if decoded.problem.is_some() {
+            self.features.add(Feature::Damaged);
+        }
+        self.budget.spend_usize(decoded.data.len() / 64)?;
+        let dict: &Dict = &stream.dict;
+        let resolve = |key: &[u8]| dict.get(key).and_then(|v| self.doc.resolve(v).ok());
+        let bbox = resolve(b"BBox")
+            .and_then(|b| number_array(&b))
+            .and_then(|n| <[f64; 4]>::try_from(n).ok());
+        let matrix = matrix(resolve(b"Matrix").as_ref()).unwrap_or(Transform::IDENTITY);
+        let group = match resolve(b"Group") {
+            Some(Object::Dict(g)) if g.name(b"S") == Some(b"Transparency") => {
+                let flag = |key: &[u8]| matches!(g.get(key), Some(Object::Bool(true)));
+                Some(flag(b"K") || flag(b"I"))
+            }
+            _ => None,
+        };
+        let optional = dict.get(b"OC").is_some();
+        let resources = match dict.get(b"Resources") {
+            Some(r) => Some(Rc::new(Resources::new(self.doc, Some(r), &mut self.budget)?)),
+            None => None,
+        };
+        Ok(Rc::new(Form { data: decoded.data, matrix, bbox, resources, group, optional }))
+    }
+
+    /// Draws a form (§8.10.1): in its own graphics state, through its matrix, clipped to its
+    /// bounding box.
+    fn draw_form(&mut self, key: Ref, form: &Form, outer: &Rc<Resources>) -> Result<(), Exhausted> {
+        self.budget.spend(FORM_COST)?;
+        let saved = self.gs.clone();
+        let depth = self.stack.len();
+        let path = std::mem::take(&mut self.path);
+        let pending = self.pending_clip.take();
+        self.gs.ctm = form.matrix.then(&self.gs.ctm);
+        if let Some([x0, y0, x1, y1]) = form.bbox {
+            let mut bbox = Path::new();
+            bbox.rect(x0, y0, x1 - x0, y1 - y0);
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            self.gs.clip = self.gs.clip.intersect_path(
+                w,
+                h,
+                &bbox,
+                &self.gs.ctm,
+                FillRule::NonZero,
+                &mut self.budget,
+            )?;
+        }
+        self.forms.push(key);
+        let resources = form.resources.as_ref().unwrap_or(outer);
+        let result = if self.gs.clip.is_empty() {
+            Ok(())
+        } else {
+            self.run(&form.data, &Rc::clone(resources))
+        };
+        self.forms.pop();
+        self.stack.truncate(depth);
+        self.gs = saved;
+        self.path = path;
+        self.pending_clip = pending;
+        result
+    }
+}
+
+fn cap(v: f64) -> Cap {
+    match crate_round(v) {
+        1 => Cap::Round,
+        2 => Cap::Square,
+        _ => Cap::Butt,
+    }
+}
+
+fn join(v: f64) -> Join {
+    match crate_round(v) {
+        1 => Join::Round,
+        2 => Join::Bevel,
+        _ => Join::Miter,
+    }
+}
+
+fn crate_round(v: f64) -> i64 {
+    mainsheet_pdf_syntax::whole_real(v.round()).unwrap_or(0)
+}
+
+fn dash(array: &Object, phase: f64) -> Option<Dash> {
+    let mut array = number_array(array)?;
+    array.truncate(MAX_DASH);
+    if array.is_empty() {
+        return None;
+    }
+    Some(Dash { array, phase })
+}

@@ -1,0 +1,436 @@
+//! The raster fixtures (corpus/raster/): small vector-only PDFs, one feature of the raster core
+//! each, written from the content streams below so that no cross-reference offset is ever typed
+//! by hand. The oracles render them; `tools/raster-check` compares our renders with theirs.
+
+/// One fixture: its file name, page attributes (`/MediaBox` and anything else), content
+/// stream, and extra objects numbered from 5 (resources refer to them as `5 0 R` and on).
+pub(crate) struct Fixture {
+    pub(crate) name: &'static str,
+    pub(crate) page: String,
+    pub(crate) content: String,
+    pub(crate) objects: Vec<String>,
+}
+
+/// A PDF with one page.
+pub(crate) fn pdf(f: &Fixture) -> Vec<u8> {
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {} >>", f.page),
+        stream("", &f.content),
+    ];
+    objects.extend(f.objects.iter().cloned());
+    let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(
+            format!("{} 0 obj\n{body}\nendobj\n", i.saturating_add(1)).as_bytes(),
+        );
+    }
+    let xref = out.len();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len().saturating_add(1));
+    for offset in offsets {
+        put(&mut table, format_args!("{offset:010} 00000 n \n"));
+    }
+    put(
+        &mut table,
+        format_args!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len().saturating_add(1)
+        ),
+    );
+    out.extend_from_slice(table.as_bytes());
+    out
+}
+
+/// Appends formatted text (writing to a `String` cannot fail).
+fn put(out: &mut String, args: std::fmt::Arguments<'_>) {
+    use std::fmt::Write as _;
+    if out.write_fmt(args).is_err() {
+        out.clear();
+    }
+}
+
+/// A stream object with its length counted.
+fn stream(dict: &str, data: &str) -> String {
+    format!("<< {dict} /Length {} >>\nstream\n{data}\nendstream", data.len())
+}
+
+/// A circle as four Béziers, as a closed subpath.
+fn circle(cx: f64, cy: f64, r: f64) -> String {
+    let k = 0.552_284_749_8 * r;
+    format!(
+        "{} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c h\n",
+        cx + r,
+        cy,
+        cx + r,
+        cy + k,
+        cx + k,
+        cy + r,
+        cx,
+        cy + r,
+        cx - k,
+        cy + r,
+        cx - r,
+        cy + k,
+        cx - r,
+        cy,
+        cx - r,
+        cy - k,
+        cx - k,
+        cy - r,
+        cx,
+        cy - r,
+        cx + k,
+        cy - r,
+        cx + r,
+        cy - k,
+        cx + r,
+        cy,
+    )
+}
+
+fn page(w: u32, h: u32) -> String {
+    format!("/MediaBox [0 0 {w} {h}] /Resources << >>")
+}
+
+fn simple(name: &'static str, content: String) -> Fixture {
+    Fixture { name, page: page(200, 200), content, objects: Vec::new() }
+}
+
+#[expect(clippy::too_many_lines, reason = "a list of fixtures, one block each")]
+pub(crate) fn all() -> Vec<Fixture> {
+    let mut v = Vec::new();
+
+    // Fill rules: a star and nested squares, non-zero on the left, even-odd on the right.
+    let star = |cx: f64, cy: f64| {
+        let mut s = String::new();
+        for i in 0..5 {
+            let a = std::f64::consts::FRAC_PI_2 + f64::from(i) * 4.0 * std::f64::consts::PI / 5.0;
+            put(
+                &mut s,
+                format_args!(
+                    "{:.3} {:.3} {} ",
+                    cx + 45.0 * a.cos(),
+                    cy + 45.0 * a.sin(),
+                    if i == 0 { "m" } else { "l" }
+                ),
+            );
+        }
+        s.push_str("h\n");
+        s
+    };
+    v.push(simple(
+        "fill-rules.pdf",
+        format!(
+            "0 0 0.8 rg\n{}f\n{}f*\n0.8 0 0 rg 10 10 80 80 re 30 30 40 40 re f\n110 10 80 80 re 130 30 40 40 re f*\n\
+             0 0.5 0 rg 5 95 40 -40 re 25 75 -40 40 re f\n",
+            star(50.0, 145.0),
+            star(150.0, 145.0)
+        ),
+    ));
+
+    // Curves: circles from large to sub-pixel, and the v and y forms.
+    let mut c = String::from("0.2 0.2 0.2 rg\n");
+    for (r, x) in [40.0, 20.0, 9.5, 4.25, 2.0, 1.0, 0.5]
+        .iter()
+        .zip([55.0, 115.0, 150.0, 170.0, 185.0, 195.0, 202.0])
+    {
+        c.push_str(&circle(x - 10.0, 150.0, *r));
+        c.push_str("f\n");
+    }
+    c.push_str("0 0 0.6 rg 20 20 m 60 100 100 20 v f\n0.6 0 0 rg 110 20 m 130 100 190 20 y f\n");
+    c.push_str("0 0 0 RG 1.5 w 10 70 m 40 130 70 10 100 70 c 130 130 160 10 190 70 c S\n");
+    v.push(simple("curves.pdf", c));
+
+    // Stroke widths, from zero up, horizontal, vertical and diagonal.
+    let mut c = String::from("0 0 0 RG\n");
+    for (i, w) in [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.5, 6.0, 12.0].iter().enumerate() {
+        let y = 190.0 - 12.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        let x = 105.0 + 10.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        put(&mut c, format_args!("{w} w 10 {y} m 95 {y} l S {x} 10 m {x} 75 l S\n"));
+        put(
+            &mut c,
+            format_args!(
+                "{w} w {} 80 m {} 75 l S\n",
+                105.0 + 9.0 * f64::from(u32::try_from(i).unwrap_or(0)),
+                115.0 + 9.0 * f64::from(u32::try_from(i).unwrap_or(0)) + 3.0
+            ),
+        );
+    }
+    c.push_str("0.7 w 10 15 m 95 60 l S 10 10 m 95 12 l S\n");
+    v.push(simple("stroke-widths.pdf", c));
+
+    // Caps: butt, round and square, on lines and on a zero-length subpath.
+    let mut c = String::from("0 0 0 RG 14 w\n");
+    for (i, cap) in [0, 1, 2].iter().enumerate() {
+        let y = 160.0 - 50.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        put(&mut c, format_args!("{cap} J 30 {y} m 120 {y} l S 160 {y} m 160 {y} l S\n"));
+    }
+    c.push_str("0.8 0 0 RG 0.5 w 30 0 m 30 200 l 120 0 m 120 200 l S\n");
+    c.push_str("0 0.5 0 RG 1 J 10 w 175 20 m h S\n");
+    v.push(simple("caps.pdf", c));
+
+    // Joins: a zigzag in each style, and the miter limit at several angles.
+    let mut c = String::from("0 0 0 RG 10 w\n");
+    for (i, join) in [0, 1, 2].iter().enumerate() {
+        let y = 170.0 - 45.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        put(
+            &mut c,
+            format_args!("{join} j 15 {y} m 45 {} l 75 {y} l 105 {} l S\n", y + 20.0, y - 5.0),
+        );
+    }
+    for (i, limit) in [1.5, 4.0, 10.0].iter().enumerate() {
+        let x = 130.0 + 22.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        put(
+            &mut c,
+            format_args!(
+                "0 j {limit} M 4 w {x} 140 m {} 190 l {} 140 l S {x} 70 m {} 110 l {} 70 l S\n",
+                x + 8.0,
+                x + 16.0,
+                x + 3.0,
+                x + 6.0
+            ),
+        );
+    }
+    c.push_str("0 0 0.6 RG 8 w 0 j 10 M 20 30 m 100 30 l 100 50 l 20 50 l h S 2 j 120 30 m 180 30 l 180 50 l 120 50 l h S\n");
+    v.push(simple("joins.pdf", c));
+
+    // Dashes: patterns, phases, odd arrays, on curves and closed paths, dots.
+    let mut c = String::from("0 0 0 RG 3 w\n");
+    for (i, d) in ["[6 3] 0", "[6 3] 4", "[10 2 2 2] 0", "[5] 0", "[2 1 4] 1", "[0.5 0.5] 0"]
+        .iter()
+        .enumerate()
+    {
+        let y = 190.0 - 12.0 * f64::from(u32::try_from(i).unwrap_or(0));
+        put(&mut c, format_args!("{d} d 10 {y} m 190 {y} l S\n"));
+    }
+    put(&mut c, format_args!("[8 4] 0 d 1 J 4 w {}S\n", circle(55.0, 70.0, 35.0)));
+    c.push_str("[12 6] 3 d 0 J 2 w 110 35 80 70 re S\n");
+    c.push_str("[0 9] 0 d 1 J 5 w 10 10 m 190 10 l S\n");
+    v.push(simple("dashes.pdf", c));
+
+    // Transforms: rotation, skew, non-uniform scale (an elliptical pen), mirroring.
+    let mut c = String::new();
+    c.push_str("q 0.866 0.5 -0.5 0.866 60 120 cm 0 0 0.7 rg -30 -15 60 30 re f Q\n");
+    c.push_str("q 1 0 0.5 1 120 120 cm 0.7 0 0 rg 0 0 40 40 re f Q\n");
+    c.push_str("q 4 0 0 1 20 40 cm 0 0 0 RG 3 w 0 0 m 10 30 l 20 0 l S Q\n");
+    c.push_str("q 1 0 0 0.25 110 20 cm 0 0.5 0 RG 6 w 1 J ");
+    c.push_str(&circle(40.0, 120.0, 30.0));
+    c.push_str("S Q\nq -1 0 0 1 200 0 cm 0.3 0.3 0.3 rg 10 170 m 50 190 l 50 150 l f Q\n");
+    v.push(simple("transforms.pdf", c));
+
+    // Clipping: rectangle, circle, even-odd, nested, restored by Q, clip with no paint.
+    let mut c = String::new();
+    c.push_str("q 20 120 60 60 re W n 0 0 0.8 rg 0 100 100 100 re f Q\n");
+    put(
+        &mut c,
+        format_args!("q {}W n 0.8 0 0 rg 100 100 100 100 re f Q\n", circle(150.0, 150.0, 35.0)),
+    );
+    c.push_str("q 10 10 80 80 re 30 30 40 40 re W* n 0 0.6 0 rg 0 0 100 100 re f Q\n");
+    put(
+        &mut c,
+        format_args!(
+            "q 110 10 80 80 re W n q {}W n 0 0 0 rg 100 0 100 100 re f Q 0.5 g 110 80 80 10 re f Q\n",
+            circle(150.0, 50.0, 30.0)
+        ),
+    );
+    c.push_str("0.9 0.5 0 rg 0 95 200 10 re f\n");
+    v.push(simple("clips.pdf", c));
+
+    // Device colour: grey levels and RGB patches.
+    let mut c = String::new();
+    for i in 0..10 {
+        let g = f64::from(i) / 9.0;
+        put(&mut c, format_args!("{g:.3} g {} 150 20 40 re f\n", f64::from(i) * 20.0));
+    }
+    for (i, rgb) in [
+        "1 0 0",
+        "0 1 0",
+        "0 0 1",
+        "1 1 0",
+        "0 1 1",
+        "1 0 1",
+        "0.5 0.25 0.75",
+        "0.1 0.2 0.3",
+        "0.9 0.8 0.7",
+        "0.333 0.666 0.999",
+    ]
+    .iter()
+    .enumerate()
+    {
+        put(
+            &mut c,
+            format_args!(
+                "{rgb} rg {} 90 20 40 re f\n",
+                20.0 * f64::from(u32::try_from(i).unwrap_or(0))
+            ),
+        );
+    }
+    c.push_str("/DeviceRGB cs 0.2 0.6 0.4 sc 10 20 50 50 re f /DeviceGray CS 0.5 SC 6 w 80 20 m 190 70 l S\n");
+    v.push(simple("colours.pdf", c));
+
+    // CMYK: converted by the formula of ISO 32000-2 §10.4.2.4 until profiles arrive in M5.
+    let mut c = String::new();
+    for (i, k) in [
+        "1 0 0 0",
+        "0 1 0 0",
+        "0 0 1 0",
+        "0 0 0 1",
+        "0.5 0.5 0 0",
+        "0 0.3 0.8 0.1",
+        "0.2 0.2 0.2 0.2",
+        "0 0 0 0.5",
+    ]
+    .iter()
+    .enumerate()
+    {
+        put(
+            &mut c,
+            format_args!(
+                "{k} k {} 100 25 60 re f\n",
+                25.0 * f64::from(u32::try_from(i).unwrap_or(0))
+            ),
+        );
+    }
+    v.push(simple("cmyk.pdf", c));
+
+    // Rectangles and the combined painting operators.
+    let mut c = String::new();
+    c.push_str("0 0 0 RG 4 w 0.6 0.8 1 rg\n");
+    c.push_str("20 140 50 40 re B\n130 180 -50 -40 re b\n");
+    c.push_str("110 110 m 190 110 l 150 190 l h 120 120 m 180 120 l 150 175 l h B*\n");
+    c.push_str("20 20 m 80 20 l 80 80 l 20 80 l b*\n100 20 m 180 20 l 140 90 l s\n");
+    v.push(simple("painting.pdf", c));
+
+    // Form XObjects: a matrix, a bounding box that clips, nesting, and reuse.
+    v.push(Fixture {
+        name: "forms.pdf",
+        page: "/MediaBox [0 0 200 200] /Resources << /XObject << /F1 5 0 R /F2 6 0 R >> >>".to_owned(),
+        content: "/F1 Do q 1 0 0 1 100 0 cm /F1 Do Q q 0.5 0 0 0.5 0 100 cm /F2 Do Q q 1 0 0 1 100 100 cm 0.5 0 0 0.5 0 0 cm /F2 Do Q".to_owned(),
+        objects: vec![
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [10 10 80 80] /Matrix [1 0 0 1 5 5]",
+                "0 0.5 0 rg 0 0 100 100 re f 0 0 0 RG 4 w 10 10 m 80 80 l S",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /F1 5 0 R >> >>",
+                "0.8 0 0 rg 0 0 200 200 re f q 1 0 0 1 50 50 cm /F1 Do Q",
+            ),
+        ],
+    });
+
+    // Graphics state dictionaries: line parameters, and constant opacity.
+    v.push(Fixture {
+        name: "extgstate.pdf",
+        page: "/MediaBox [0 0 200 200] /Resources << /ExtGState << /A 5 0 R /B 6 0 R >> >>".to_owned(),
+        content: "/A gs 0 0 0 RG 20 150 m 100 190 l 180 150 l S\n/B gs 1 0 0 rg 20 20 100 100 re f 0 0 1 rg 80 60 100 100 re f 0 0 0 RG 20 10 m 180 10 l S".to_owned(),
+        objects: vec![
+            "<< /Type /ExtGState /LW 8 /LC 1 /LJ 1 /D [[12 6] 0] >>".to_owned(),
+            "<< /Type /ExtGState /ca 0.5 /CA 0.4 /LW 6 /D [[] 0] >>".to_owned(),
+        ],
+    });
+
+    // Degenerate geometry: zero-length lines, closed points, singular transforms, huge and
+    // far-away coordinates, enormous widths.
+    let mut c = String::new();
+    c.push_str(
+        "0 0 0 RG 10 w 1 J 20 180 m 20 180 l S 2 J 50 180 m 50 180 l S 0 J 80 180 m 80 180 l S\n",
+    );
+    c.push_str("1 J 110 180 m h S\n");
+    c.push_str("q 0 0 0 0 100 100 cm 0 0 1 rg 0 0 50 50 re f Q\n");
+    c.push_str("q 1 0 0 0 0 100 cm 0 0 0 RG 2 w 0 0 m 50 50 l S Q\n");
+    c.push_str("0.5 0 0 rg -1e6 -1e6 m 1e6 -1e6 l 100 120 l f\n");
+    c.push_str("0 0.5 0 RG 1 w 1e9 50 m -1e9 60 l S\n");
+    c.push_str("0 0 0.5 rg 1e30 1e30 m 1e30 1e31 l 1e31 1e30 l f\n");
+    c.push_str("q 150 20 40 40 re W n 0.2 g 1e4 w 170 40 m 171 40 l S Q\n");
+    v.push(simple("degenerate.pdf", c));
+
+    // Page rotation and an offset crop box.
+    let arrow = "0 0 0.7 rg 20 20 160 40 re f 0.7 0 0 rg 20 80 m 100 180 l 180 80 l f 0 0 0 RG 3 w 10 10 m 10 190 l S\n";
+    for (name, rotate) in [("rotate-90.pdf", 90), ("rotate-180.pdf", 180), ("rotate-270.pdf", 270)]
+    {
+        v.push(Fixture {
+            name,
+            page: format!("/MediaBox [0 0 200 150] /Rotate {rotate} /Resources << >>"),
+            content: arrow.to_owned(),
+            objects: Vec::new(),
+        });
+    }
+    v.push(Fixture {
+        name: "crop-offset.pdf",
+        page: "/MediaBox [0 0 300 300] /CropBox [37.3 41.7 237.3 241.7] /Resources << >>"
+            .to_owned(),
+        content: format!(
+            "0 0 0 RG 1 w 37.3 41.7 200 200 re S 0.4 0.6 0.2 rg {}f 0 0 0 rg 60 60 10.5 10.5 re f",
+            circle(137.3, 141.7, 60.0)
+        ),
+        objects: Vec::new(),
+    });
+
+    // A chart: axes, a dashed grid of hairlines, a data series, a translucent area.
+    let mut c = String::from("1 1 1 rg 0 0 300 200 re f 0.8 g 0.25 w [2 2] 0 d\n");
+    for i in 1..10 {
+        let x = 30.0 + 26.0 * f64::from(i);
+        put(&mut c, format_args!("{x} 20 m {x} 190 l S\n"));
+    }
+    for i in 1..8 {
+        let y = 20.0 + 21.0 * f64::from(i);
+        put(&mut c, format_args!("30 {y} m 290 {y} l S\n"));
+    }
+    c.push_str(
+        "[] 0 d 0 G 1 w 30 20 m 290 20 l S 30 20 m 30 190 l S\n0 0.3 0.7 RG 1.5 w 1 j 30 40 m\n",
+    );
+    let data = [40.0, 60.0, 55.0, 90.0, 120.0, 100.0, 140.0, 150.0, 130.0, 170.0, 160.0];
+    for (i, y) in data.iter().enumerate().skip(1) {
+        put(
+            &mut c,
+            format_args!("{} {y} l ", 30.0 + 26.0 * f64::from(u32::try_from(i).unwrap_or(0))),
+        );
+    }
+    c.push_str("S\n");
+    v.push(Fixture {
+        name: "chart.pdf",
+        page: "/MediaBox [0 0 300 200] /Resources << /ExtGState << /T 5 0 R >> >>".to_owned(),
+        content: format!(
+            "{c}q /T gs 0.9 0.4 0.1 rg 30 20 m 30 30 l 82 50 l 134 45 l 186 80 l 238 70 l 290 110 l 290 20 l f Q"
+        ),
+        objects: vec!["<< /Type /ExtGState /ca 0.4 >>".to_owned()],
+    });
+
+    // Many small shapes, as in a map: triangles in a grid, alternately filled and stroked.
+    let mut c = String::from("0.3 w\n");
+    for i in 0..20 {
+        for j in 0..20 {
+            let (x, y) = (5.0 + 9.5 * f64::from(i), 5.0 + 9.5 * f64::from(j));
+            let shade = f64::from((i * 7 + j * 13) % 10) / 10.0;
+            let op = if (i + j) % 3 == 0 { "s" } else { "f" };
+            put(
+                &mut c,
+                format_args!(
+                    "{shade:.1} 0.4 {:.1} rg {shade:.1} 0.2 0.5 RG {x} {y} m {} {y} l {} {} l h {op}\n",
+                    1.0 - shade,
+                    x + 8.0,
+                    x + 3.0,
+                    y + 7.5
+                ),
+            );
+        }
+    }
+    v.push(simple("many-shapes.pdf", c));
+
+    // Saves nested deeper than the limit, and more restores than saves.
+    let mut c = String::new();
+    for _ in 0..300 {
+        c.push_str("q ");
+    }
+    c.push_str("1 0 0 rg 20 20 160 160 re f\n");
+    for _ in 0..310 {
+        c.push_str("Q ");
+    }
+    c.push_str("\n0 0 1 rg 60 60 80 80 re f\n");
+    v.push(simple("save-depth.pdf", c));
+
+    v
+}

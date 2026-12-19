@@ -31,3 +31,7 @@ disallowed-methods = [
     { path = "std::fs::File::open", reason = "documents arrive as sealed memfds" },
     { path = "std::fs::OpenOptions::open", reason = "documents arrive as sealed memfds" },
 ]
+
+# Point's operators are f64 arithmetic, which cannot overflow or panic; the lint still covers every
+# integer operation.
+arithmetic-side-effects-allowed = ["geom::Point"]
