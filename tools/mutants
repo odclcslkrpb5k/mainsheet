@@ -26,7 +26,7 @@ rm -rf .cache/mutants
 # cargo-mutants exits non-zero when it finds missed mutants; that is a result to read, not a
 # failure of the run. A run that produced no outcomes is a failure.
 # --gitignore: each of the -j copies would otherwise carry .cache (corpora, renders, build
-# output: tens of GB), which filled the disk on 2026-12-19.
+# output: tens of GB), enough to fill the disk.
 cargo mutants "${args[@]}" --gitignore=true -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
 out=.cache/mutants/mutants.out
 [[ -s "$out/outcomes.json" ]] || { printf 'mutants: the run produced no outcomes\n' >&2; exit 1; }

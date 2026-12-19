@@ -136,6 +136,7 @@ pub fn zlib(input: &[u8], limit: usize) -> Decoded {
 /// Adler-32 (RFC 1950) of `data`.
 #[must_use]
 pub fn adler32(data: &[u8]) -> u32 {
+    // Adler-32's modulus, fixed by RFC 1950: the largest prime below 2^16.
     const MOD: u32 = 65521;
     // 5552 bytes is the most that can be summed before the 32-bit sums could overflow.
     let (mut a, mut b) = (1u32, 0u32);
@@ -235,8 +236,11 @@ struct Table {
     symbols: Vec<u16>,
 }
 
+// Codes of up to 9 bits decode in one table step (zlib uses the same root size): the commonest
+// literal and length codes are the short ones, and 512 two-byte entries stay in L1 cache.
 const FAST_BITS: u32 = 9;
 const FAST_SIZE: usize = 1 << FAST_BITS;
+// The longest Huffman code DEFLATE allows (RFC 1951 §3.2.7).
 const MAX_BITS: u32 = 15;
 
 impl Table {

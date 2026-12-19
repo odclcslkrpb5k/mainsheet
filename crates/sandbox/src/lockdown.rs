@@ -18,6 +18,7 @@ use std::fmt;
 
 use crate::sys::{self, Errno, Kind, Rlimit};
 
+// Resource numbers from `<asm-generic/resource.h>`, which x86-64 uses.
 const RLIMIT_CPU: i32 = 0;
 const RLIMIT_CORE: i32 = 4;
 const RLIMIT_AS: i32 = 9;

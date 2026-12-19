@@ -4,7 +4,8 @@ This project follows **Paranoid TypeScript**, the house standard, in its languag
 and its Rust appendix:
 https://github.com/odclcslkrpb5k/paranoid-typescript
 
-- **Last conformed to:** commit `c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d` (2026-12-13).
+- **Last conformed to:** commit `75d570293cfc7d8f8085e6d7da69307ab7dbc2c0` (2026-12-19; CD-9
+  added since `c88777f`).
 - **Chapters that apply:** 01–09, 10 (shipping), 11 (data protection) and 17 (agents), plus
   `appendices/rust.md`.
 
@@ -22,6 +23,7 @@ Rules are linked, not copied (RP-6).
 | [ER-1..3](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/04-errors.md) | `Result` everywhere. Error types are written by hand, with no `thiserror`, so the document-side crates have no dependencies. `anyhow` is banned. `unsafe` appears only in `mainsheet-sandbox` | M0 |
 | [BD-1](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/05-boundaries.md) | Document bytes are parsed once, in the render helper; the viewer only parses fixed-size IPC frames | M3 |
 | [CD-7](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/06-code.md) | Gate scans for hidden and bidi characters | M0 |
+| [CD-9](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/75d570293cfc7d8f8085e6d7da69307ab7dbc2c0/standards/06-code.md) | Engineer, beyond the rule's own Administer: `tools/check-structure` rule 8 fails the gate on any Rust constant initialised from a literal with no comment above it (or above its run of constants); whether the comment explains stays review's. Plant `constant_unexplained` | M2 |
 | [TS-16](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/07-testing.md) | proptest for every parser; cargo-fuzz for every decoder | M1 onward |
 | [TS-5](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/07-testing.md) | cargo-mutants on decoder crates (`missed.txt` and `timeout.txt` are read) | M1 onward |
 | [DP-7](https://github.com/odclcslkrpb5k/paranoid-typescript/blob/c88777f5bac3fb8ffba71b3bc28bdacbde1cd53d/standards/11-data-protection.md) | The render helper's seccomp filter has no socket syscall; the sandbox proof's `socket` case attempts a connection and is killed (gate step) | M0 (proof); M3 (the real helper) |

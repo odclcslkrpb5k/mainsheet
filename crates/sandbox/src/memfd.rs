@@ -6,6 +6,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
 use crate::sys::{self, Errno, Mapping};
 
+// `memfd_create` flags from `<linux/memfd.h>`, and seals from `<linux/fcntl.h>`.
 const MFD_CLOEXEC: u32 = 0x1;
 const MFD_ALLOW_SEALING: u32 = 0x2;
 pub const F_SEAL_SEAL: usize = 0x1;

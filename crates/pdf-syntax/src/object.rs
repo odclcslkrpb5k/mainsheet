@@ -144,6 +144,8 @@ impl Object {
 /// `r` as an integer if it is whole and within ±2^53, where every integer is exact.
 #[must_use]
 pub fn whole_real(r: f64) -> Option<i64> {
+    // 2^53: beyond it f64 cannot hold every integer, so a "whole" real may not be the integer
+    // its text said.
     const EXACT: f64 = 9_007_199_254_740_992.0;
     if r.is_finite() && r.fract() == 0.0 && r.abs() <= EXACT {
         #[expect(

@@ -128,5 +128,24 @@ order=$(grep -noE '(sys|lockdown)::(close_inherited|prepare|check_descriptors|se
 [[ "$order" == "close_inherited prepare check_descriptors set_not_dumpable prepare_panics confine" ]] ||
   bad "crates/sandbox-proof: lockdown steps out of order: $order"
 
+# 8. CD-9: a constant initialised from a literal says what the value is and why, in a comment
+#    above it; one comment may cover a run of consecutive constants (a header's flags). Only
+#    the comment's presence is checked: whether it explains is review's (CD-9).
+# shellcheck disable=SC2016 # $0 is awk's, inside its program
+undocumented=$(git ls-files -z 'crates/*.rs' 'fuzz/*.rs' | grep -zv '^crates/lint-canary/' | xargs -0 awk '
+  FNR == 1 { prev = ""; prevconst = 0; covered = 0 }
+  {
+    isconst = ($0 ~ /^[[:space:]]*(pub(\([a-z]+\))? )?(const|static) [A-Z_0-9]+ *:/)
+    if (isconst) {
+      if (prev ~ /^[[:space:]]*(\/\/|#\[)/) covered = 1
+      else if (!prevconst) covered = 0
+      if (!covered && $0 ~ /= *[-0-9."b]/) print FILENAME ":" FNR ": " $0
+    }
+    prevconst = isconst
+    if ($0 !~ /^[[:space:]]*$/) prev = $0
+  }')
+[[ -z "$undocumented" ]] || bad "a constant from a literal with no comment saying what it is and why (CD-9):
+$undocumented"
+
 if ((fail)); then exit 1; fi
 printf 'structure: ok (%s product crates, no third-party run-time dependencies)\n' "${#product_crates[@]}"

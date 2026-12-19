@@ -5,6 +5,7 @@ use mainsheet_flate::{Error, adler32, inflate, zlib};
 use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
 use proptest::prelude::*;
 
+// An output limit (16 MiB) no test input comes near: the tests here are not about limits.
 const BIG: usize = 1 << 24;
 
 #[test]

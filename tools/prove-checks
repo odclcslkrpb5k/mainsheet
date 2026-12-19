@@ -25,6 +25,9 @@ plant_unsafe_call() {
   printf '\n/// # Safety\n/// None.\npub unsafe fn raw() {}\npub fn planted() {\n    // SAFETY: none needed.\n    unsafe { raw() }\n}\n' \
     >> crates/sandbox/src/memfd.rs
 }
+plant_constant_unexplained() {
+  printf '\npub const PLANTED_SEED: u64 = 0x9e37_79b9_7f4a_7c15;\n' >> crates/bytes/src/lib.rs
+}
 plant_unsafe_exception() {
   printf '\n#[expect(unsafe_code, reason = "planted")]\npub fn planted() {}\n' >> crates/sandbox/src/lockdown.rs
 }
@@ -335,6 +338,7 @@ plants=(
   "cmyk_multiplied|tests|cmyk_converts_by_the_standard_formula"
   "inline_data_keeps_its_separator|tests|an_inline_image_carries_its_dictionary_and_data"
   "bytes_read_free|tests|a budget unit costs"
+  "constant_unexplained|structure|PLANTED_SEED"
   "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
   "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
   "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"

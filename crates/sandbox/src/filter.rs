@@ -30,6 +30,9 @@ pub const JGT: u16 = 0x25;
 /// `BPF_RET | BPF_K`.
 pub const RET: u16 = 0x06;
 
+/// Filter verdicts from `<linux/seccomp.h>` (`SECCOMP_RET_KILL_PROCESS`, `SECCOMP_RET_ALLOW`),
+/// and x86-64's audit architecture from `<linux/audit.h>`: `EM_X86_64` (62) with the 64-bit and
+/// little-endian flags (`0x8000_0000 | 0x4000_0000`).
 pub const RET_KILL_PROCESS: u32 = 0x8000_0000;
 pub const RET_ALLOW: u32 = 0x7fff_0000;
 pub const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
@@ -40,6 +43,8 @@ pub const OFFSET_ARCH: u32 = 4;
 pub const OFFSET_ARG0_LOW: u32 = 16;
 pub const OFFSET_ARG0_HIGH: u32 = 20;
 
+/// x86-64 system call numbers (`arch/x86/entry/syscalls/syscall_64.tbl`): the five the render
+/// helper keeps.
 pub const NR_READ: u32 = 0;
 pub const NR_WRITE: u32 = 1;
 pub const NR_RT_SIGRETURN: u32 = 15;
@@ -146,6 +151,7 @@ mod tests {
 
     #[test]
     fn kills_other_architectures_even_for_allowed_numbers() {
+        // `EM_386` (3) with the little-endian flag, from `<linux/audit.h>`: 32-bit x86.
         const AUDIT_ARCH_I386: u32 = 0x4000_0003;
         for nr in [NR_READ, NR_WRITE, NR_EXIT] {
             assert_eq!(verdict(AUDIT_ARCH_I386, nr, 1), RET_KILL_PROCESS);

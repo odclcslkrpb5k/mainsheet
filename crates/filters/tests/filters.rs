@@ -4,6 +4,7 @@
 use mainsheet_filters::{Decoded, Error, Filter, Params, Predictor, decode};
 use proptest::prelude::*;
 
+// An output limit (16 MiB) no test input comes near: the tests here are not about limits.
 const BIG: usize = 1 << 24;
 
 fn run(filter: Filter, input: &[u8]) -> Decoded {

@@ -24,8 +24,12 @@ use mainsheet_sandbox::{Arena, sys};
 #[global_allocator]
 static ARENA: Arena = Arena::new();
 
+// The heap the proof's helper reserves before lockdown. The out-of-memory cases ask for twice
+// this, which must fail inside the arena, never reach the kernel.
 const ARENA_BYTES: usize = 256 << 20;
+// SIGSYS's number on x86-64 (`<asm/signal.h>`): how the seccomp filter kills.
 const SIGSYS: i32 = 31;
+// A stand-in document: the proof checks that it arrives sealed, not what it says.
 const DOCUMENT: &[u8] = b"%PDF-1.7\n% mainsheet sandbox proof\n%%EOF\n";
 
 /// What a case must end in.
@@ -231,6 +235,7 @@ fn attempt(spec: &str) -> String {
     format!("syscall {spec} returned {returned}\n")
 }
 
+// SIGILL's number on x86-64 (`<asm/signal.h>`): what `uretprobe` raises outside a trampoline.
 const SIGILL: i32 = 4;
 
 /// The syscall matrix: every x86-64 number `0..=460` but the five allowed, the x32 forms of the

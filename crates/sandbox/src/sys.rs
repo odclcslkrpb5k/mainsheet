@@ -210,6 +210,7 @@ fn prctl(option: i32, arg2: usize, arg3: usize) -> Result<usize, Errno> {
     check(ret)
 }
 
+// `prctl` options from `<linux/prctl.h>`; SIGKILL's number on x86-64 (`<asm/signal.h>`).
 const PR_SET_PDEATHSIG: i32 = 1;
 const PR_SET_DUMPABLE: i32 = 4;
 const PR_SET_NO_NEW_PRIVS: i32 = 38;
@@ -253,6 +254,7 @@ pub fn parent_pid() -> u32 {
 /// # Errors
 /// The kernel's error; [`Errno::EINVAL`] for a program longer than BPF allows.
 pub fn install_seccomp_filter(program: &[crate::filter::Instruction]) -> Result<(), Errno> {
+    // From `<linux/prctl.h>` and `<linux/seccomp.h>`.
     const PR_SET_SECCOMP: usize = 22;
     const SECCOMP_MODE_FILTER: usize = 2;
     #[repr(C)]
@@ -366,6 +368,8 @@ fn fcntl(fd: i32, cmd: i32, arg: usize) -> Result<usize, Errno> {
     check(ret)
 }
 
+// `fcntl` commands from `<asm-generic/fcntl.h>`, and the seal commands from `<linux/fcntl.h>`
+// (`F_LINUX_SPECIFIC_BASE`, 1024, plus 9 and 10).
 const F_GETFD: i32 = 1;
 const F_SETFD: i32 = 2;
 const F_ADD_SEALS: i32 = 1033;
@@ -442,6 +446,7 @@ pub(crate) fn ftruncate(fd: i32, len: usize) -> Result<(), Errno> {
 /// # Errors
 /// The kernel's error.
 pub(crate) fn size_by_seek(fd: i32) -> Result<usize, Errno> {
+    // `whence` for "from the end" (`<linux/fs.h>`).
     const SEEK_END: usize = 2;
     // SAFETY: integers only.
     let ret = unsafe { syscall6(SYS_LSEEK, [int(fd), 0, SEEK_END, 0, 0, 0]) };
@@ -455,6 +460,8 @@ pub(crate) fn owned(fd: i32) -> std::os::fd::OwnedFd {
     unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }
 }
 
+/// `mmap` protections and flags as x86-64 defines them: `<asm-generic/mman-common.h>`,
+/// `<asm-generic/mman.h>` (`MAP_NORESERVE`) and `<linux/mman.h>` (`MAP_SHARED`, `MAP_PRIVATE`).
 pub const PROT_READ: usize = 1;
 pub const PROT_WRITE: usize = 2;
 pub const MAP_SHARED: usize = 0x01;

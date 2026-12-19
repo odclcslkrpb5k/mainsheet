@@ -3,6 +3,8 @@
 
 use crate::{Decoded, Error, Output};
 
+// The code values ISO 32000-2 §7.4.4.2 fixes: 0..=255 stand for themselves, 256 clears the
+// table, 257 ends the data, and new strings take codes from 258 up to the 12-bit limit, 4096.
 const CLEAR: u16 = 256;
 const END: u16 = 257;
 const FIRST_FREE: u16 = 258;

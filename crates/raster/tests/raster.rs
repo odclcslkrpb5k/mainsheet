@@ -6,6 +6,7 @@ use mainsheet_raster::{
     StrokeStyle, Transform, fill, stroke,
 };
 
+// A budget no test here can spend: these tests are about pixels, not the budget.
 const BIG: u64 = 1 << 40;
 
 #[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
