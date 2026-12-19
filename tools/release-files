@@ -5,19 +5,24 @@
 #
 #   tools/release-files DIR
 #
-# Until the first viewer exists (M3) the programs are a placeholder `mainsheet` that reports its
-# version; MAINSHEET_PREBUILT=<dir> takes the programs from <dir> instead.
+# The programs: the dispatcher (bin/mainsheet, with the version written in), the viewer as built
+# by the gate (glibc), and the render helper as static musl (docs/plan.md §7: no dynamic loader,
+# and 0.35 ms faster to ready). MAINSHEET_BUILT=<dir> takes the two binaries from <dir> instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=${1:?usage: tools/release-files DIR}
 mkdir -p "$dir"
-if [[ -n ${MAINSHEET_PREBUILT:-} ]]; then
-  cp -- "$MAINSHEET_PREBUILT"/mainsheet* "$dir/"
-else
-  version=${MAINSHEET_VERSION:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)}
-  printf '#!/bin/sh\n# Placeholder until M3: Mainsheet has no viewer yet.\necho "mainsheet %s (no viewer yet)"\n' \
-    "$version" >"$dir/mainsheet"
-fi
+target_dir=${CARGO_TARGET_DIR:-target}
+version=${MAINSHEET_VERSION:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)}
+viewer=${MAINSHEET_BUILT:-$target_dir/release}/mainsheet-pdf
+helper=${MAINSHEET_BUILT:-$target_dir/x86_64-unknown-linux-musl/release}/mainsheet-pdf-render
+for program in "$viewer" "$helper"; do
+  [[ -x $program ]] || { printf 'release-files: no %s; run ./check first\n' "$program" >&2; exit 1; }
+done
+sed "s/@VERSION@/$version/" bin/mainsheet >"$dir/mainsheet"
+chmod 755 "$dir/mainsheet"
+cp "$viewer" "$helper" "$dir/"
+cp data/mainsheet.thumbnailer.in "$dir/"
 cp data/mainsheet.desktop.in "$dir/"
 cp svg/mainsheet.svg LICENSE THIRD-PARTY-NOTICES.md "$dir/"
 (cd "$dir" && sha256sum -- * >SHA256SUMS)

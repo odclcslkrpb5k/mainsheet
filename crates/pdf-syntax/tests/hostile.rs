@@ -488,3 +488,24 @@ fn an_object_streams_own_length_never_comes_from_another_object_stream() {
     );
     assert!(doc.get(Ref { num: 20, generation: 0 }).is_err(), "10 was not read through 31");
 }
+
+#[test]
+fn each_render_gets_the_allowance_afresh() {
+    // A viewer renders the same page again and again: each render decodes its content once
+    // more. The decoded allowance covers three decodes; begin_render restores it.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
+        .object(2, "<</Type /Pages /Kids [] /Count 0>>")
+        .stream(3, "", &[b' '; 1000]);
+    pdf.classic_xref("<</Size 4 /Root 1 0 R>>", 0);
+    let limits = Limits { max_total_decoded: 3000, ..Limits::default() };
+    let doc = Document::open(&pdf.bytes, limits).unwrap();
+    let Object::Stream(stream) = doc.get(Ref { num: 3, generation: 0 }).unwrap() else {
+        panic!("object 3 is a stream")
+    };
+    let decode = || doc.stream_data(&stream).problem.is_none();
+    assert!((0..3).all(|_| decode()));
+    assert!(!decode(), "the fourth decode is over the allowance");
+    doc.begin_render();
+    assert!(decode());
+}

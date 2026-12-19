@@ -145,3 +145,24 @@ pub fn prepare_panics(fd: i32) {
 pub fn confine() -> Result<(), Error> {
     sys::install_seccomp_filter(&crate::filter::PROGRAM).map_err(Error::Seccomp)
 }
+
+/// The `Seccomp:` mode and `Seccomp_filters:` count in a process's status (`pid` or "self").
+fn seccomp_of(pid: &str) -> Option<(String, u32)> {
+    #[expect(clippy::disallowed_methods, reason = "the trusted viewer reads /proc, not a document")]
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let field =
+        |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(|v| v.trim().to_owned());
+    Some((field("Seccomp:")?, field("Seccomp_filters:")?.parse().ok()?))
+}
+
+/// What the viewer checks before it lets a helper read the document: the helper `pid` runs in
+/// seccomp filter mode (2) with exactly one filter more than the calling process, its own.
+#[must_use]
+pub fn is_confined(pid: u32) -> bool {
+    match (seccomp_of("self"), seccomp_of(&pid.to_string())) {
+        (Some((_, parent)), Some((mode, child))) => {
+            mode == "2" && Some(child) == parent.checked_add(1)
+        }
+        _ => false,
+    }
+}

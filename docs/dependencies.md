@@ -10,28 +10,42 @@ add one. Each entry names:
 
 ## Runtime crates
 
-**None.** The product crates (`mainsheet-bytes`, `mainsheet-sandbox`, `mainsheet-flate`,
-`mainsheet-filters`, `mainsheet-pdf-syntax`) depend on nothing outside the workspace. `tools/check-structure` rule 5 enforces this on their normal dependency tree.
+The crates that touch document bytes (`mainsheet-bytes`, `-flate`, `-filters`, `-pdf-syntax`,
+`-pdf-interp`, `-raster`, `-ipc`, `-pdf-render`) and the sandbox depend on nothing outside the
+workspace. The render helper links no third-party code at all. `tools/check-structure` rule 5
+enforces this; rule 5b keeps x11rb inside `mainsheet-display` and out of every helper.
 
 Raw syscalls are made with inline `asm!` in `crates/sandbox/src/sys.rs`, not through `libc` or
-`rustix`. That code covers the handful of calls the helper needs: read, write, exit, prctl,
-close_range, prlimit64, memfd_create, fcntl, ftruncate, lseek, mmap.
+`rustix`. That code covers the calls the helper and the viewer's supervision need: read, write,
+exit, prctl, close_range, prlimit64, memfd_create, fcntl, ftruncate, lseek, mmap, poll and dup2.
 
-The display layer (x11rb, from M3) will be the first runtime crate and will be justified here
-before it lands.
+The viewer side has one dependency: the X11 protocol.
 
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
+| `x11rb` | =0.14.0 | `mainsheet-display` only (and the `mainsheet-probe` test tool) | The X11 protocol in pure Rust, with MIT-SHM: the family's display layer (Cartouche measured 70 ms to first frame against GTK4's 221 ms). `default-features = false`, `features = ["shm"]`. Its `unsafe` (the libxcb binding) is behind its `allow-unsafe-code` feature, which is off; it never sees a document byte. It brings x11rb-protocol (generated protocol code, no `unsafe`), rustix (sockets and fd passing), linux-raw-sys, bitflags and gethostname. Licence MIT OR Apache-2.0. | Writing the X11 protocol ourselves: the owner's scope excludes windowing, and the layer sees no document bytes. libxcb through FFI: C, and `unsafe` in our code. GTK: 221 ms and about 111 shared libraries |
+| `x11rb-protocol` | =0.14.0 | through `x11rb` | Request and reply (de)serialisation, generated from the XML protocol descriptions. | — |
+| `rustix` | =1.1.6 | through `x11rb` | The socket, `sendmsg` with descriptors (MIT-SHM `AttachFd`), and poll, with its `linux_raw` backend: raw syscalls, no libc. Widely reviewed (it underpins much of the ecosystem). A build script picks the backend from the target; it reads only Cargo's environment. Licence Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT. | — |
+| `linux-raw-sys` | =0.12.1 | through `rustix` | Generated Linux kernel constants and structures. | — |
+| `bitflags` | =2.13.2 | through `rustix` | Flag types. Its `unsafe` is only the optional `bytemuck` impls, not enabled. | — |
+| `gethostname` | =1.1.0 | through `x11rb` | The host name for X authority lookup (through rustix on Linux). | — |
 
 ## Crates containing `unsafe`, or running code at build time (reviewed)
 
-Shipped crates only. There are none yet. From M3, `tools/check-structure` compares these lists
-with what is linked.
+Shipped crates only: what `mainsheet-pdf` and `mainsheet-pdf-render` link.
+`tools/check-structure` rule 5c compares these lists with the crates actually linked, so a new
+one cannot slip in unreviewed.
 
 <!-- reviewed-unsafe: begin -->
+| `bitflags` | unsafe impls for `bytemuck`, behind a feature that is off |
+| `gethostname` | Windows API calls, compiled out on Linux |
+| `linux-raw-sys` | generated FFI type definitions (unions, raw pointers in structs) |
+| `rustix` | the raw syscall layer itself (inline asm, pointer arguments); reviewed upstream, used by the X socket only |
+| `x11rb` | the libxcb binding, behind `allow-unsafe-code`, which is off |
 <!-- reviewed-unsafe: end -->
 
 <!-- reviewed-build: begin -->
+| `rustix` | `build.rs` reads Cargo's target variables to choose the backend; no network, no files beyond its own source |
 <!-- reviewed-build: end -->
 
 ## Test-only crates
@@ -51,7 +65,7 @@ never shipped.
 
 | Crate | Version | Spike | Note |
 |---|---|---|---|
-| `x11rb` | =0.14.0 | `spikes/ttff-x11` | The candidate display crate (Cartouche's choice). It pulls in x11rb-protocol, rustix 1.1.6 (+ linux-raw-sys, bitflags) and gethostname. Re-justified in full when it enters the product at M3. |
+| `x11rb` | =0.14.0 | `spikes/ttff-x11` | The candidate display crate, now in the product (above). |
 
 ## Tools in the dev image (`Dockerfile`)
 

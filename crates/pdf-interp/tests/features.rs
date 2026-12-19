@@ -1,10 +1,11 @@
 //! What the interpreter reads correctly but does not show in pixels alone: colour spaces, the
 //! features it reports, the page's device, and the work it charges.
 
-#[expect(dead_code, reason = "this file uses only part of the shared test writer")]
 mod support;
 
-use mainsheet_pdf_interp::{Feature, Features, Options, RenderError, Rendered, render_page};
+use mainsheet_pdf_interp::{
+    Feature, Features, Options, RenderError, Rendered, Viewport, page_extent, render_page,
+};
 use mainsheet_pdf_syntax::{Document, Limits};
 use support::{document, document_from, render, stream};
 
@@ -264,4 +265,45 @@ fn a_colour_space_is_read_once_per_name() {
     let each_once = page("/I0 cs /I1 cs", &resources, &[lookup(), lookup()]).work;
     // The second read: one unit, and one per 64 bytes of lookup decoded.
     assert_eq!(each_once - twice, 1 + 768 / 64);
+}
+
+#[test]
+fn a_viewport_is_exactly_that_part_of_the_whole_page() {
+    // A circle and a diagonal stroke across the viewport's edges, at 150 dpi.
+    let content = format!(
+        "1 0 0 rg {} f 0 0 1 RG 9 w 0 0 m 612 792 l S",
+        support::circle(300.0, 400.0, 120.0)
+    );
+    let bytes = document(content.as_bytes(), "<< >>", &[]);
+    let at = |viewport| Options { dpi: 150.0, viewport, ..Options::default() };
+    let whole = render(&bytes, &at(None)).pixmap;
+    let v = Viewport { x: 401, y: 517, width: 300, height: 200 };
+    let part = render(&bytes, &at(Some(v))).pixmap;
+    assert_eq!((part.width(), part.height()), (300, 200));
+    let mut differ = 0;
+    for y in 0..200 {
+        for x in 0..300 {
+            let (a, b) = (part.pixel(x, y).unwrap().0, whole.pixel(x + 401, y + 517).unwrap().0);
+            if a.iter().zip(b).any(|(p, q)| p.abs_diff(q) > 1) {
+                differ += 1;
+            }
+        }
+    }
+    assert_eq!(differ, 0);
+    // Past the page's edge, the viewport is cut to it.
+    let beyond =
+        render(&bytes, &at(Some(Viewport { x: 1200, y: 0, width: 500, height: 10 }))).pixmap;
+    assert_eq!((beyond.width(), beyond.height()), (1275 - 1200, 10));
+}
+
+#[test]
+fn the_extent_is_the_page_as_shown() {
+    let extent = |keys: &str| {
+        let bytes = document_from(&format!("{keys} /Contents 4 0 R"), &[stream("", b"")]);
+        let doc = Document::open(&bytes, Limits::default()).unwrap();
+        page_extent(&doc.pages().unwrap()[0])
+    };
+    assert_eq!(extent("/MediaBox [0 0 612 792]"), Some((612.0, 792.0)));
+    assert_eq!(extent("/MediaBox [0 0 612 792] /Rotate 90"), Some((792.0, 612.0)));
+    assert_eq!(extent("/MediaBox [0 0 100 50] /UserUnit 2"), Some((200.0, 100.0)));
 }

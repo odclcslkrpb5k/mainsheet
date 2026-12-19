@@ -1,0 +1,524 @@
+#![deny(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
+#![forbid(unsafe_code)]
+//! The window (docs/plan.md §4, §7): an X11 connection through x11rb, a framebuffer shown with
+//! MIT-SHM straight from the memfd the render helper draws into, the viewer's own chrome, and
+//! input. This is the only crate that may use x11rb (`tools/check-structure`); it never sees a
+//! document byte, only pixels and the viewer's titles.
+//!
+//! For time to first frame it counts what costs: round trips to the server before the window
+//! is mapped (one, for the atoms and the SHM version together) and frames presented. Geometry
+//! changes after the window is mapped are not counted because they cannot happen: the window
+//! is created at its final size, and this crate has no call that moves or resizes it.
+
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+
+use x11rb::connection::Connection;
+use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
+use x11rb::protocol::Event as XEvent;
+use x11rb::protocol::shm::{self, ConnectionExt as _};
+use x11rb::protocol::xproto::{
+    Atom, AtomEnum, ChangeGCAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
+    ImageFormat, PropMode, Rectangle, Window, WindowClass,
+};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+/// The only depth this display draws at: 24-bit colour in 32-bit pixels, BGRX in memory, which
+/// is what the helper writes. Every X server of the platform offers it.
+const DEPTH: u8 = 24;
+
+/// Bits per pixel of the image format at [`DEPTH`] that the framebuffer layout assumes.
+const BITS_PER_PIXEL: u8 = 32;
+
+/// The window's background and the frame around a page: a dark grey that sets the page off.
+pub const BACKGROUND: u32 = 0x003a_3a3a;
+
+/// MIT-SHM 1.2 is the first version that takes a memfd (`AttachFd`).
+const SHM_FD_VERSION: (u16, u16) = (1, 2);
+
+/// Why the display could not start or went away.
+#[derive(Debug)]
+pub enum Error {
+    Connect(ConnectError),
+    Connection(ConnectionError),
+    Reply(String),
+    /// The server has no 24-bit, 32-bits-per-pixel format, or no MIT-SHM 1.2.
+    Unsupported(&'static str),
+    /// A size beyond what X can express (65535 pixels a side).
+    TooLarge,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Connect(e) => write!(f, "cannot connect to the X server: {e}"),
+            Self::Connection(e) => write!(f, "the X connection failed: {e}"),
+            Self::Reply(e) => write!(f, "the X server refused a request: {e}"),
+            Self::Unsupported(what) => write!(f, "the X server lacks {what}"),
+            Self::TooLarge => f.write_str("a size beyond what X can express"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<ConnectError> for Error {
+    fn from(e: ConnectError) -> Self {
+        Self::Connect(e)
+    }
+}
+
+impl From<ConnectionError> for Error {
+    fn from(e: ConnectionError) -> Self {
+        Self::Connection(e)
+    }
+}
+
+impl From<ReplyError> for Error {
+    fn from(e: ReplyError) -> Self {
+        Self::Reply(e.to_string())
+    }
+}
+
+impl From<ReplyOrIdError> for Error {
+    fn from(e: ReplyOrIdError) -> Self {
+        Self::Reply(e.to_string())
+    }
+}
+
+/// What the user did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Key(Key),
+    /// The window's contents must be drawn again.
+    Expose,
+    /// The window has a new size.
+    Resized {
+        width: u16,
+        height: u16,
+    },
+    /// The window manager asked the window to close.
+    Close,
+}
+
+/// The keys the viewer acts on; everything else is ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    NextPage,
+    PreviousPage,
+    FirstPage,
+    LastPage,
+    Up,
+    Down,
+    Left,
+    Right,
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
+    Quit,
+}
+
+/// The counters that time to first frame is gated on (docs/plan.md §7).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counters {
+    /// Waits for a server reply before the window was mapped.
+    pub round_trips_before_map: u32,
+    /// Framebuffer images presented.
+    pub frames: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Atoms {
+    wm_protocols: Atom,
+    wm_delete_window: Atom,
+    net_wm_name: Atom,
+    utf8_string: Atom,
+}
+
+/// Keysyms (X11 `keysymdef.h`) of the keys the viewer uses.
+mod keysym {
+    // Values from X11's keysymdef.h: Latin-1 keys are their code points, the rest 0xff__.
+    pub(super) const SPACE: u32 = 0x20;
+    pub(super) const PLUS: u32 = 0x2b;
+    pub(super) const MINUS: u32 = 0x2d;
+    pub(super) const ZERO: u32 = 0x30;
+    pub(super) const EQUAL: u32 = 0x3d;
+    pub(super) const Q: u32 = 0x71;
+    pub(super) const BACKSPACE: u32 = 0xff08;
+    pub(super) const ESCAPE: u32 = 0xff1b;
+    pub(super) const HOME: u32 = 0xff50;
+    pub(super) const LEFT: u32 = 0xff51;
+    pub(super) const UP: u32 = 0xff52;
+    pub(super) const RIGHT: u32 = 0xff53;
+    pub(super) const DOWN: u32 = 0xff54;
+    pub(super) const PAGE_UP: u32 = 0xff55;
+    pub(super) const PAGE_DOWN: u32 = 0xff56;
+    pub(super) const END: u32 = 0xff57;
+    pub(super) const KP_ADD: u32 = 0xffab;
+    pub(super) const KP_SUBTRACT: u32 = 0xffad;
+}
+
+fn key_of(sym: u32) -> Option<Key> {
+    use keysym::{
+        BACKSPACE, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, PAGE_DOWN,
+        PAGE_UP, PLUS, Q, RIGHT, SPACE, UP, ZERO,
+    };
+    Some(match sym {
+        PAGE_DOWN | SPACE => Key::NextPage,
+        PAGE_UP | BACKSPACE => Key::PreviousPage,
+        HOME => Key::FirstPage,
+        END => Key::LastPage,
+        UP => Key::Up,
+        DOWN => Key::Down,
+        LEFT => Key::Left,
+        RIGHT => Key::Right,
+        PLUS | EQUAL | KP_ADD => Key::ZoomIn,
+        MINUS | KP_SUBTRACT => Key::ZoomOut,
+        ZERO => Key::ZoomFit,
+        Q | ESCAPE => Key::Quit,
+        _ => return None,
+    })
+}
+
+/// The keyboard map, fetched when the first key is pressed (not before the first frame).
+#[derive(Debug)]
+struct Keymap {
+    first: u8,
+    per_code: usize,
+    syms: Vec<u32>,
+}
+
+impl Keymap {
+    /// The keysym of `code` in the column for `shifted`, falling back to the first column.
+    fn sym(&self, code: u8, shifted: bool) -> Option<u32> {
+        let row = usize::from(code.checked_sub(self.first)?).checked_mul(self.per_code)?;
+        let column = |c: usize| self.syms.get(row.checked_add(c)?).copied().filter(|s| *s != 0);
+        if shifted { column(1).or_else(|| column(0)) } else { column(0) }
+    }
+}
+
+/// An open window.
+#[derive(Debug)]
+pub struct Display {
+    conn: RustConnection,
+    root: Window,
+    screen: (u16, u16),
+    window: Window,
+    gc: u32,
+    segment: Option<shm::Seg>,
+    atoms: Atoms,
+    keymap: Option<Keymap>,
+    width: u16,
+    height: u16,
+    mapped: bool,
+    counters: Counters,
+}
+
+impl Display {
+    /// Connects and checks the server can show the framebuffer: one round trip, for the atoms
+    /// and the MIT-SHM version together.
+    ///
+    /// # Errors
+    /// [`Error`] if there is no server, or it lacks the format or MIT-SHM 1.2.
+    pub fn connect() -> Result<Self, Error> {
+        let (conn, screen_num) = RustConnection::connect(None)?;
+        let screen = conn.setup().roots.get(screen_num).ok_or(Error::Unsupported("a screen"))?;
+        let root = screen.root;
+        let screen_size = (screen.width_in_pixels, screen.height_in_pixels);
+        let format_ok = conn
+            .setup()
+            .pixmap_formats
+            .iter()
+            .any(|f| f.depth == DEPTH && f.bits_per_pixel == BITS_PER_PIXEL);
+        let visual_ok = screen.allowed_depths.iter().any(|d| d.depth == DEPTH);
+        if !format_ok || !visual_ok {
+            return Err(Error::Unsupported("24-bit colour in 32-bit pixels"));
+        }
+        let names: [&[u8]; 4] =
+            [b"WM_PROTOCOLS", b"WM_DELETE_WINDOW", b"_NET_WM_NAME", b"UTF8_STRING"];
+        let cookies = names.map(|n| conn.intern_atom(false, n));
+        let shm_version = conn.shm_query_version()?;
+        let mut atoms = [0; 4];
+        for (atom, cookie) in atoms.iter_mut().zip(cookies) {
+            *atom = cookie?.reply()?.atom;
+        }
+        let version = shm_version.reply().map_err(|_e| Error::Unsupported("MIT-SHM"))?;
+        if (version.major_version, version.minor_version) < SHM_FD_VERSION {
+            return Err(Error::Unsupported("MIT-SHM 1.2"));
+        }
+        let [wm_protocols, wm_delete_window, net_wm_name, utf8_string] = atoms;
+        let window = conn.generate_id()?;
+        let gc = conn.generate_id()?;
+        Ok(Self {
+            conn,
+            root,
+            screen: screen_size,
+            window,
+            gc,
+            segment: None,
+            atoms: Atoms { wm_protocols, wm_delete_window, net_wm_name, utf8_string },
+            keymap: None,
+            width: 0,
+            height: 0,
+            mapped: false,
+            counters: Counters { round_trips_before_map: 1, ..Counters::default() },
+        })
+    }
+
+    /// Creates and maps the window at its final size, with its title. Nothing waits for the
+    /// server here.
+    ///
+    /// # Errors
+    /// [`Error::Connection`] if the connection fails.
+    pub fn open_window(&mut self, width: u16, height: u16, title: &str) -> Result<(), Error> {
+        let events = EventMask::EXPOSURE
+            | EventMask::KEY_PRESS
+            | EventMask::BUTTON_PRESS
+            | EventMask::STRUCTURE_NOTIFY;
+        self.conn.create_window(
+            DEPTH,
+            self.window,
+            self.root,
+            0,
+            0,
+            width.max(1),
+            height.max(1),
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &CreateWindowAux::new().background_pixel(BACKGROUND).event_mask(events),
+        )?;
+        self.conn.create_gc(self.gc, self.window, &CreateGCAux::new().graphics_exposures(0))?;
+        self.conn.change_property32(
+            PropMode::REPLACE,
+            self.window,
+            self.atoms.wm_protocols,
+            AtomEnum::ATOM,
+            &[self.atoms.wm_delete_window],
+        )?;
+        self.conn.change_property8(
+            PropMode::REPLACE,
+            self.window,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            b"mainsheet\0Mainsheet\0",
+        )?;
+        self.set_title(title)?;
+        self.conn.map_window(self.window)?;
+        self.conn.flush()?;
+        self.width = width;
+        self.height = height;
+        self.mapped = true;
+        Ok(())
+    }
+
+    /// Shares the framebuffer memfd with the server (it maps it read-only).
+    ///
+    /// # Errors
+    /// [`Error::Connection`] if the connection fails.
+    pub fn attach_framebuffer(&mut self, fd: OwnedFd) -> Result<(), Error> {
+        let segment = self.conn.generate_id()?;
+        self.conn.shm_attach_fd(segment, fd, true)?;
+        self.segment = Some(segment);
+        Ok(())
+    }
+
+    /// Sets the window title (`_NET_WM_NAME` as UTF-8, and `WM_NAME`). The caller sanitizes it.
+    ///
+    /// # Errors
+    /// [`Error::Connection`] if the connection fails.
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        let a = self.atoms;
+        self.conn.change_property8(
+            PropMode::REPLACE,
+            self.window,
+            a.net_wm_name,
+            a.utf8_string,
+            title.as_bytes(),
+        )?;
+        self.conn.change_property8(
+            PropMode::REPLACE,
+            self.window,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            title.as_bytes(),
+        )?;
+        Ok(())
+    }
+
+    /// Shows the framebuffer's first `width × height` pixels (rows of `width × 4` bytes) with
+    /// their top left at `(x, y)` in the window.
+    ///
+    /// # Errors
+    /// [`Error::TooLarge`] for sizes X cannot express, [`Error::Connection`] if the connection
+    /// fails.
+    pub fn present(&mut self, width: u32, height: u32, x: i32, y: i32) -> Result<(), Error> {
+        let Some(segment) = self.segment else { return Ok(()) };
+        let w = u16::try_from(width).map_err(|_e| Error::TooLarge)?;
+        let h = u16::try_from(height).map_err(|_e| Error::TooLarge)?;
+        let x = i16::try_from(x).map_err(|_e| Error::TooLarge)?;
+        let y = i16::try_from(y).map_err(|_e| Error::TooLarge)?;
+        self.conn.shm_put_image(
+            self.window,
+            self.gc,
+            w,
+            h,
+            0,
+            0,
+            w,
+            h,
+            x,
+            y,
+            DEPTH,
+            ImageFormat::Z_PIXMAP.into(),
+            false,
+            segment,
+            0,
+        )?;
+        self.counters.frames = self.counters.frames.saturating_add(1);
+        Ok(())
+    }
+
+    /// Fills rectangles `(x, y, width, height)` with `colour` (0xRRGGBB): the viewer's chrome.
+    ///
+    /// # Errors
+    /// [`Error::Connection`] if the connection fails.
+    pub fn fill(&mut self, colour: u32, rects: &[(i32, i32, u32, u32)]) -> Result<(), Error> {
+        let clamp_pos =
+            |v: i32| i16::try_from(v).unwrap_or(if v < 0 { i16::MIN } else { i16::MAX });
+        let clamp_len = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
+        let rects: Vec<Rectangle> = rects
+            .iter()
+            .map(|&(x, y, w, h)| Rectangle {
+                x: clamp_pos(x),
+                y: clamp_pos(y),
+                width: clamp_len(w),
+                height: clamp_len(h),
+            })
+            .collect();
+        self.conn.change_gc(self.gc, &ChangeGCAux::new().foreground(colour))?;
+        self.conn.poly_fill_rectangle(self.window, self.gc, &rects)?;
+        Ok(())
+    }
+
+    /// Sends what is buffered to the server.
+    ///
+    /// # Errors
+    /// [`Error::Connection`] if the connection fails.
+    pub fn flush(&mut self) -> Result<(), Error> {
+        self.conn.flush()?;
+        Ok(())
+    }
+
+    /// Waits until the server has handled everything sent so far.
+    ///
+    /// # Errors
+    /// [`Error`] if the connection fails.
+    pub fn sync(&mut self) -> Result<(), Error> {
+        if !self.mapped {
+            self.counters.round_trips_before_map =
+                self.counters.round_trips_before_map.saturating_add(1);
+        }
+        self.conn.get_input_focus()?.reply()?;
+        Ok(())
+    }
+
+    /// The screen's size, from the connection setup (no round trip).
+    #[must_use]
+    pub fn screen_size(&self) -> (u16, u16) {
+        self.screen
+    }
+
+    /// The window's size.
+    #[must_use]
+    pub fn size(&self) -> (u16, u16) {
+        (self.width, self.height)
+    }
+
+    #[must_use]
+    pub fn counters(&self) -> Counters {
+        self.counters
+    }
+
+    /// The connection's descriptor, to wait on with the helper's.
+    #[must_use]
+    pub fn fd(&self) -> RawFd {
+        self.conn.stream().as_fd().as_raw_fd()
+    }
+
+    /// The next event already received, if any. Call until `None` before waiting on
+    /// [`Display::fd`]: events may already sit in the connection's buffer.
+    ///
+    /// # Errors
+    /// [`Error`] if the connection fails.
+    pub fn next_event(&mut self) -> Result<Option<Event>, Error> {
+        while let Some(event) = self.conn.poll_for_event()? {
+            if let Some(e) = self.translate(&event)? {
+                return Ok(Some(e));
+            }
+        }
+        Ok(None)
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the viewer acts on a handful of the protocol's many events"
+    )]
+    fn translate(&mut self, event: &XEvent) -> Result<Option<Event>, Error> {
+        Ok(match event {
+            XEvent::Expose(e) if e.count == 0 => Some(Event::Expose),
+            XEvent::ConfigureNotify(e) if (e.width, e.height) != (self.width, self.height) => {
+                self.width = e.width;
+                self.height = e.height;
+                Some(Event::Resized { width: e.width, height: e.height })
+            }
+            XEvent::ClientMessage(e)
+                if e.type_ == self.atoms.wm_protocols
+                    && e.data.as_data32().first() == Some(&self.atoms.wm_delete_window) =>
+            {
+                Some(Event::Close)
+            }
+            XEvent::ButtonPress(e) => match e.detail {
+                // Buttons 4 and 5 are the wheel's up and down.
+                4 => Some(Event::Key(Key::Up)),
+                5 => Some(Event::Key(Key::Down)),
+                _ => None,
+            },
+            XEvent::KeyPress(e) => {
+                let shifted =
+                    u16::from(e.state) & u16::from(x11rb::protocol::xproto::KeyButMask::SHIFT) != 0;
+                self.keysym(e.detail, shifted)?.and_then(key_of).map(Event::Key)
+            }
+            XEvent::MappingNotify(_) => {
+                self.keymap = None;
+                None
+            }
+            _ => None,
+        })
+    }
+
+    fn keysym(&mut self, code: u8, shifted: bool) -> Result<Option<u32>, Error> {
+        if self.keymap.is_none() {
+            let setup = self.conn.setup();
+            let (first, last) = (setup.min_keycode, setup.max_keycode);
+            let count = last.saturating_sub(first).saturating_add(1);
+            let reply = self.conn.get_keyboard_mapping(first, count)?.reply()?;
+            self.keymap = Some(Keymap {
+                first,
+                per_code: usize::from(reply.keysyms_per_keycode),
+                syms: reply.keysyms,
+            });
+        }
+        Ok(self.keymap.as_ref().and_then(|k| k.sym(code, shifted)))
+    }
+}

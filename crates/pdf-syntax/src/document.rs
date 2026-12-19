@@ -40,6 +40,11 @@ impl std::fmt::Debug for ObjectStreamCache {
     }
 }
 
+/// The work a document of `data` may do: linear in its size.
+fn work_allowance(data: &[u8], limits: Limits) -> usize {
+    limits.work_floor.saturating_add(limits.work_per_byte.saturating_mul(data.len()))
+}
+
 /// An opened PDF. Borrows the file's bytes; objects are parsed when asked for.
 #[derive(Debug)]
 pub struct Document<'a> {
@@ -65,8 +70,6 @@ impl<'a> Document<'a> {
     /// # Errors
     /// [`Error::NoCatalog`] if even the scan finds no document catalog.
     pub fn open(data: &'a [u8], limits: Limits) -> Result<Self, Error> {
-        let work =
-            limits.work_floor.saturating_add(limits.work_per_byte.saturating_mul(data.len()));
         let document = Self {
             data,
             xref: RefCell::new(Xref::default()),
@@ -75,7 +78,7 @@ impl<'a> Document<'a> {
             epoch: Cell::new(0),
             object_streams: RefCell::new(BTreeMap::new()),
             in_progress: RefCell::new(BTreeSet::new()),
-            meter: Meter::new(work, limits.max_total_decoded),
+            meter: Meter::new(work_allowance(data, limits), limits.max_total_decoded),
             endstreams: OnceCell::new(),
         };
         let loaded = xref::find_startxref(data, &document.meter)
@@ -100,6 +103,19 @@ impl<'a> Document<'a> {
         self.repaired.set(true);
         self.epoch.set(self.epoch.get().wrapping_add(1));
         self.object_streams.borrow_mut().clear();
+    }
+
+    /// Starts a new render: the meter's allowances are set back to what opening the document
+    /// had, and cached object streams are dropped, so each render may do as much work as the
+    /// file's size allows and holds no memory from the one before. (Opening and the page walk
+    /// draw on the first render's allowance; a render that finds it empty stops early.)
+    pub fn begin_render(&self) {
+        // Never busy here (renders do not nest), and not worth a panic if it were: the cache
+        // would only be kept one render longer.
+        if let Ok(mut cache) = self.object_streams.try_borrow_mut() {
+            cache.clear();
+        }
+        self.meter.renew(work_allowance(self.data, self.limits), self.limits.max_total_decoded);
     }
 
     /// The limits this document was opened with.

@@ -1,0 +1,287 @@
+//! A document as the viewer holds it: its sealed bytes, the framebuffer, and the helper that
+//! renders it, started again after a fault, a few times at most. A page whose render ended a
+//! helper is poisoned: it is never asked for again, and shows a placeholder.
+
+use std::collections::BTreeMap;
+use std::os::fd::{AsFd, OwnedFd};
+use std::time::Duration;
+
+use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_names};
+use mainsheet_sandbox::memfd;
+
+use crate::clock;
+use crate::helper::{Fault, Helper, Spec, Started};
+use crate::view::FRAMEBUFFER_SIDE;
+
+/// Helpers started after the first, per document. Each fault poisons the page that caused it,
+/// so a document gets this many before every page left is shown as a placeholder.
+const MAX_RESPAWNS: u32 = 3;
+
+/// Bytes per framebuffer pixel (BGRX).
+const BYTES_PER_PIXEL: usize = 4;
+
+/// A Letter page in points: the size shown for a page whose size cannot be had.
+const FALLBACK_PAGE: (f64, f64) = (612.0, 792.0);
+
+/// Why the document could not be shown at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// The helper ran as it should and refused the document.
+    Refused(Refusal),
+    /// The helper failed while opening it.
+    Fault(Fault),
+    /// The viewer could not set up (memory files).
+    Setup(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(Refusal::NotThisFormat) => f.write_str("this is not a PDF file"),
+            Self::Refused(Refusal::Unreadable) => f.write_str("the file is damaged beyond repair"),
+            Self::Refused(Refusal::NoPages) => f.write_str("the document has no pages"),
+            Self::Fault(fault) => write!(f, "{fault}"),
+            Self::Setup(e) => write!(f, "cannot set up: {e}"),
+        }
+    }
+}
+
+/// How a page render ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// In the framebuffer: `width × height` pixels; `features` names what is not drawn yet.
+    Rendered { width: u32, height: u32, features: Vec<&'static str> },
+    /// The helper answered that it cannot render this.
+    Failed(Failure),
+    /// The page ended a helper (now or before); the reason.
+    Poisoned(String),
+}
+
+/// A helper on its way up, while the viewer connects to the display.
+#[derive(Debug)]
+pub(crate) struct Pending {
+    spec: Spec,
+    sealed: OwnedFd,
+    framebuffer: OwnedFd,
+    helper: Helper,
+}
+
+/// An open document.
+#[derive(Debug)]
+pub struct Document {
+    spec: Spec,
+    sealed: OwnedFd,
+    framebuffer: OwnedFd,
+    helper: Option<Helper>,
+    respawns: u32,
+    pages: u32,
+    pub repaired: bool,
+    pub encrypted: bool,
+    poisoned: BTreeMap<u32, String>,
+    sizes: BTreeMap<u32, (f64, f64)>,
+    next_id: u32,
+}
+
+/// The framebuffer's size in bytes.
+#[must_use]
+pub(crate) fn framebuffer_len() -> usize {
+    let side = usize::try_from(FRAMEBUFFER_SIDE).unwrap_or(0);
+    side.saturating_mul(side).saturating_mul(BYTES_PER_PIXEL)
+}
+
+/// Seals `bytes` into a memfd, makes the framebuffer, and starts a helper.
+///
+/// # Errors
+/// [`OpenError::Setup`] or [`OpenError::Fault`].
+pub(crate) fn start(spec: Spec, bytes: &[u8]) -> Result<Pending, OpenError> {
+    let setup = |e: memfd::Error| OpenError::Setup(e.to_string());
+    let document = memfd::create_sealed(b"mainsheet-document\0", bytes).map_err(setup)?;
+    let framebuffer =
+        memfd::create_framebuffer(b"mainsheet-framebuffer\0", framebuffer_len()).map_err(setup)?;
+    let helper =
+        Helper::spawn(&spec, document.as_fd(), framebuffer.as_fd()).map_err(OpenError::Fault)?;
+    Ok(Pending { spec, sealed: document, framebuffer, helper })
+}
+
+impl Pending {
+    /// Waits for the helper to lock down and open the document.
+    ///
+    /// # Errors
+    /// [`OpenError::Refused`] or [`OpenError::Fault`].
+    pub(crate) fn finish(self) -> Result<Document, OpenError> {
+        let Self { spec, sealed, framebuffer, helper } = self;
+        match helper.open(clock::after(spec.deadlines.ready), clock::after(spec.deadlines.open)) {
+            Ok(Started::Opened { helper, pages, repaired, encrypted }) => Ok(Document {
+                spec,
+                sealed,
+                framebuffer,
+                helper: Some(helper),
+                respawns: 0,
+                pages,
+                repaired,
+                encrypted,
+                poisoned: BTreeMap::new(),
+                sizes: BTreeMap::new(),
+                next_id: 0,
+            }),
+            Ok(Started::Refused(why)) => Err(OpenError::Refused(why)),
+            Err(fault) => Err(OpenError::Fault(fault)),
+        }
+    }
+}
+
+impl Document {
+    #[must_use]
+    pub fn pages(&self) -> u32 {
+        self.pages
+    }
+
+    #[must_use]
+    pub fn respawns(&self) -> u32 {
+        self.respawns
+    }
+
+    /// A duplicate of the framebuffer's descriptor, for the display.
+    ///
+    /// # Errors
+    /// The kernel's error.
+    pub fn framebuffer(&self) -> std::io::Result<OwnedFd> {
+        self.framebuffer.try_clone()
+    }
+
+    /// A helper to ask, starting one if the last ended; `None` once the respawns are spent or
+    /// a new one fails to start (the reason is returned).
+    fn helper(&mut self) -> Result<&mut Helper, String> {
+        if self.helper.is_none() {
+            if self.respawns >= MAX_RESPAWNS {
+                return Err("the render helper failed too often".to_owned());
+            }
+            self.respawns = self.respawns.saturating_add(1);
+            let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
+                .and_then(|h| {
+                    let d = self.spec.deadlines;
+                    h.open(clock::after(d.ready), clock::after(d.open))
+                });
+            match started {
+                Ok(Started::Opened { helper, pages, .. }) if pages == self.pages => {
+                    self.helper = Some(helper);
+                }
+                Ok(Started::Opened { helper, .. }) => {
+                    helper.quit();
+                    return Err(
+                        "the render helper changed its mind about the page count".to_owned()
+                    );
+                }
+                Ok(Started::Refused(_)) => {
+                    return Err("the render helper refused the document".to_owned());
+                }
+                Err(fault) => return Err(fault.to_string()),
+            }
+        }
+        self.helper.as_mut().ok_or_else(|| "no render helper".to_owned())
+    }
+
+    /// Asks the helper, or poisons `page` with the reason.
+    fn ask(&mut self, page: u32, request: Request, by: Duration) -> Result<Reply, String> {
+        let helper = self.helper()?;
+        match helper.ask(request, clock::after(by)) {
+            Ok(reply) => Ok(reply),
+            Err(fault) => {
+                self.helper = None;
+                let why = fault.to_string();
+                self.poisoned.insert(page, why.clone());
+                Err(why)
+            }
+        }
+    }
+
+    /// Page `page`'s size in points; Letter if it cannot be had.
+    pub fn size(&mut self, page: u32) -> (f64, f64) {
+        if let Some(&size) = self.sizes.get(&page) {
+            return size;
+        }
+        if self.poisoned.contains_key(&page) {
+            return FALLBACK_PAGE;
+        }
+        let size = match self.ask(page, Request::Geometry { page }, self.spec.deadlines.geometry) {
+            Ok(Reply::Geometry { page: p, width_milli, height_milli })
+                if p == page && width_milli > 0 && height_milli > 0 =>
+            {
+                (f64::from(width_milli) / 1000.0, f64::from(height_milli) / 1000.0)
+            }
+            Ok(Reply::Failed { id, .. }) if id == page => FALLBACK_PAGE,
+            Ok(other) => {
+                self.protocol_fault(page, &format!("{other:?} for a size"));
+                FALLBACK_PAGE
+            }
+            Err(_) => FALLBACK_PAGE,
+        };
+        self.sizes.insert(page, size);
+        size
+    }
+
+    fn protocol_fault(&mut self, page: u32, what: &str) {
+        if let Some(helper) = self.helper.take() {
+            helper.quit();
+        }
+        self.poisoned.insert(page, Fault::Protocol(what.to_owned()).to_string());
+    }
+
+    /// Renders `viewport` (x, y, width, height) of `page` at `dpi_milli` into the framebuffer.
+    pub fn render(&mut self, page: u32, dpi_milli: u32, viewport: (u32, u32, u32, u32)) -> Outcome {
+        if let Some(why) = self.poisoned.get(&page) {
+            return Outcome::Poisoned(why.clone());
+        }
+        let (x, y, width, height) = viewport;
+        let side = FRAMEBUFFER_SIDE;
+        let (width, height) = (width.clamp(1, side), height.clamp(1, side));
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        let request = Request::Render { id, page, dpi_milli, x, y, width, height };
+        match self.ask(page, request, self.spec.deadlines.render) {
+            // The helper may cut the viewport to the page, never grow it.
+            Ok(Reply::Rendered { id: got, width: w, height: h, features, .. })
+                if got == id && (1..=width).contains(&w) && (1..=height).contains(&h) =>
+            {
+                Outcome::Rendered {
+                    width: w,
+                    height: h,
+                    features: feature_names(features).collect(),
+                }
+            }
+            Ok(Reply::Failed { id: got, why }) if got == id => Outcome::Failed(why),
+            Ok(other) => {
+                self.protocol_fault(page, &format!("{other:?} for render {id}"));
+                Outcome::Poisoned(self.poisoned.get(&page).cloned().unwrap_or_default())
+            }
+            Err(why) => Outcome::Poisoned(why),
+        }
+    }
+
+    /// The first `width × height` pixels of the framebuffer (BGRX), copied out with `pread`:
+    /// the viewer never maps memory the helper can still write.
+    ///
+    /// # Errors
+    /// The kernel's error, or a size past the framebuffer.
+    pub(crate) fn read_pixels(&self, width: u32, height: u32) -> std::io::Result<Vec<u8>> {
+        use std::os::unix::fs::FileExt;
+        let len = usize::try_from(width)
+            .ok()
+            .and_then(|w| {
+                w.checked_mul(usize::try_from(height).ok()?)?.checked_mul(BYTES_PER_PIXEL)
+            })
+            .filter(|&n| n <= framebuffer_len())
+            .ok_or_else(|| std::io::Error::other("a size past the framebuffer"))?;
+        let file = std::fs::File::from(self.framebuffer.try_clone()?);
+        let mut pixels = vec![0u8; len];
+        file.read_exact_at(&mut pixels, 0)?;
+        Ok(pixels)
+    }
+
+    /// Ends the helper.
+    pub fn close(mut self) {
+        if let Some(helper) = self.helper.take() {
+            helper.quit();
+        }
+    }
+}

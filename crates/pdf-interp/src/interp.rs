@@ -46,8 +46,20 @@ pub struct Options {
     pub budget_per_pixel: u64,
     /// Content lexer work: about one unit per byte read, forms included each time they run.
     pub content_work: usize,
-    /// Most pixels in the rendered page.
+    /// Most pixels in the rendered page (or viewport).
     pub max_pixels: u64,
+    /// Only this part of the page, when it is zoomed beyond what shows.
+    pub viewport: Option<Viewport>,
+}
+
+/// A rectangle of the page as rendered at the options' resolution, in its device pixels from
+/// the top left. Rendering a viewport gives exactly those pixels of the whole page's render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Viewport {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 impl Default for Options {
@@ -58,6 +70,7 @@ impl Default for Options {
             budget_per_pixel: 64,
             content_work: 1 << 30,
             max_pixels: 1 << 27,
+            viewport: None,
         }
     }
 }
@@ -117,6 +130,16 @@ fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
     Some((ctm, w.max(1), h.max(1)))
 }
 
+/// The page's size in points as shown: the crop box, scaled by its user unit, turned by its
+/// rotation. `None` if that is not a finite, positive size.
+#[must_use]
+pub fn page_extent(page: &Page) -> Option<(f64, f64)> {
+    let b = page.crop_box;
+    let (w, h) = ((b.x1 - b.x0).abs() * page.user_unit, (b.y1 - b.y0).abs() * page.user_unit);
+    let (w, h) = if page.rotate % 180 == 90 { (h, w) } else { (w, h) };
+    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then_some((w, h))
+}
+
 /// `v` as a `u32` if it is a whole number in range.
 fn to_u32(v: f64) -> Option<u32> {
     if !(v.is_finite() && v >= 0.0 && v <= f64::from(u32::MAX)) {
@@ -142,7 +165,21 @@ pub fn render_page(
     page: &Page,
     options: &Options,
 ) -> Result<Rendered, RenderError> {
-    let (ctm, width, height) = device(page, options.dpi).ok_or(RenderError::TooLarge)?;
+    let (page_ctm, page_width, page_height) =
+        device(page, options.dpi).ok_or(RenderError::TooLarge)?;
+    // The viewport, cut to the page: at least one pixel, so every render has a pixmap.
+    let (x, y, width, height) = match options.viewport {
+        None => (0, 0, page_width, page_height),
+        Some(v) => {
+            let x = v.x.min(page_width.saturating_sub(1));
+            let y = v.y.min(page_height.saturating_sub(1));
+            let width = v.width.min(page_width.saturating_sub(x)).max(1);
+            let height = v.height.min(page_height.saturating_sub(y)).max(1);
+            (x, y, width, height)
+        }
+    };
+    let ctm = page_ctm.then(&Transform::new(1.0, 0.0, 0.0, 1.0, -f64::from(x), -f64::from(y)));
+    doc.begin_render();
     if u64::from(width).saturating_mul(u64::from(height)) > options.max_pixels {
         return Err(RenderError::TooLarge);
     }

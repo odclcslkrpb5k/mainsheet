@@ -53,6 +53,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -71,6 +91,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "mainsheet-bytes"
 version = "0.1.0"
 dependencies = [
@@ -82,6 +108,13 @@ name = "mainsheet-cp3"
 version = "0.1.0"
 dependencies = [
  "mainsheet-sandbox",
+]
+
+[[package]]
+name = "mainsheet-display"
+version = "0.1.0"
+dependencies = [
+ "x11rb",
 ]
 
 [[package]]
@@ -102,8 +135,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-ipc"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-lint-canary"
 version = "0.1.0"
+
+[[package]]
+name = "mainsheet-pdf"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-viewer",
+]
 
 [[package]]
 name = "mainsheet-pdf-draw"
@@ -129,6 +176,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-pdf-render"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-pdf-interp",
+ "mainsheet-pdf-syntax",
+ "mainsheet-sandbox",
+ "mainsheet-viewer",
+ "miniz_oxide",
+]
+
+[[package]]
 name = "mainsheet-pdf-syntax"
 version = "0.1.0"
 dependencies = [
@@ -139,10 +198,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-probe"
+version = "0.1.0"
+dependencies = [
+ "x11rb",
+]
+
+[[package]]
 name = "mainsheet-raster"
 version = "0.1.0"
 dependencies = [
  "proptest",
+]
+
+[[package]]
+name = "mainsheet-red-helper"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-sandbox",
+ "mainsheet-viewer",
 ]
 
 [[package]]
@@ -153,6 +228,15 @@ version = "0.1.0"
 name = "mainsheet-sandbox-proof"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-sandbox",
+]
+
+[[package]]
+name = "mainsheet-viewer"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-display",
+ "mainsheet-ipc",
  "mainsheet-sandbox",
 ]
 
@@ -228,7 +312,52 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rustix"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys",
+]
+
+[[package]]
 name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
+
+[[package]]
+name = "x11rb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
+dependencies = [
+ "gethostname",
+ "rustix",
+ "x11rb-protocol",
+]
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"

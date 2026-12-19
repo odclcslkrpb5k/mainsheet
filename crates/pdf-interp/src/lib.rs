@@ -30,4 +30,4 @@ mod interp;
 mod resources;
 
 pub use features::{Feature, Features};
-pub use interp::{Options, RenderError, Rendered, render_page};
+pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};

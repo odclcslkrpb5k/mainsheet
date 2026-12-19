@@ -41,11 +41,19 @@ install 0 "a good release"
 "$prefix/bin/mainsheet" --version | grep -q '^mainsheet ' || fail "the installed program does not run"
 desktop=$prefix/share/applications/mainsheet.desktop
 desktop-file-validate "$desktop" || fail "the installed desktop file is not valid"
-grep -qxF "Exec=$prefix/bin/mainsheet %F" "$desktop" || fail "the desktop file does not name the program by its full path"
+grep -qxF "Exec=$prefix/bin/mainsheet -- %f" "$desktop" || fail "the desktop file does not name the program by its full path"
 cmp -s svg/mainsheet.svg "$prefix/share/icons/hicolor/scalable/apps/mainsheet.svg" || fail "the icon was not installed"
 [[ -f $prefix/share/doc/mainsheet/LICENSE ]] || fail "the licence was not installed"
 grep -q 'xdg-mime default mainsheet.desktop application/pdf' "$work/said" || fail "no default-viewer suggestion"
 [[ ! -e $HOME/.config/mimeapps.list ]] || fail "the install changed the default applications (it may only suggest)"
+thumbnailer=$prefix/share/mainsheet/mainsheet.thumbnailer
+grep -qxF "Exec=$prefix/bin/mainsheet --render --size %s --format png --output %o -- %i" "$thumbnailer" ||
+  fail "the thumbnailer does not name the program by its full path"
+[[ ! -e $HOME/.local/share/thumbnailers ]] || fail "the install enabled the thumbnailer (it may only suggest)"
+grep -q 'share/thumbnailers' "$work/said" || fail "no thumbnailer suggestion"
+"$prefix/bin/mainsheet" --render --size 64 --output "$work/thumb.png" -- corpus/raster/caps.pdf ||
+  fail "the installed programs cannot render a thumbnail"
+[[ $(head -c 4 "$work/thumb.png" | od -An -tx1 | tr -d ' ') == 89504e47 ]] || fail "the thumbnail is not a PNG"
 
 cp "$release/mainsheet" "$work/good"
 printf '\n# tampered\n' >>"$release/mainsheet"

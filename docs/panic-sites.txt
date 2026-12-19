@@ -28,6 +28,12 @@
 # - pdf-interp RefCell borrows in Interp::run and Interp::state: the caches in Resources are
 #   read and written by one statement each (borrow, clone out; borrow_mut, insert), and no
 #   borrow is held while a colour space or graphics state is read.
+#
+# Reviewed 2026-12-19, M3 (ipc and the render helper, 3 sites):
+# - ipc: none.
+# - pdf-render: std's BTreeMap drop internals, instantiated where the helper drops the Document
+#   (its object-stream cache and in-progress set). One more was removed rather than recorded:
+#   Document::begin_render's borrow_mut of the cache is now a try_borrow_mut.
 bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
@@ -49,6 +55,9 @@ pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::slice::index:
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail
+pdf-render: <alloc::collections::btree::map::IntoIter<u32, alloc::rc::Rc<mainsheet_pdf_syntax::document::ObjectStreamCache>>>::dying_next -> core::option::unwrap_failed
+pdf-render: core::ptr::drop_glue::<core::cell::RefCell<alloc::collections::btree::set::BTreeSet<u32>>> -> core::option::unwrap_failed
+pdf-render: core::ptr::drop_glue::<mainsheet_pdf_syntax::document::Document> -> core::option::unwrap_failed
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::option::unwrap_failed
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::panicking::panic
 pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::option::unwrap_failed

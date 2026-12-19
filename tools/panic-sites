@@ -20,7 +20,8 @@ cd "$(dirname "$0")/.."
 mode=${1:-print}
 record=docs/panic-sites.txt
 target=.cache/panic-sites-target
-crates=(mainsheet-bytes mainsheet-flate mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp)
+crates=(mainsheet-bytes mainsheet-flate mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp
+  mainsheet-ipc mainsheet-pdf-render)
 
 # Panic entry points: core's panicking module, and the std and alloc functions that end in one.
 entries='core::panicking::|core::option::unwrap_failed|core::option::expect_failed|core::result::unwrap_failed|core::cell::panic_already|core::slice::index::slice_|core::str::slice_error_fail|alloc::raw_vec::capacity_overflow|alloc::raw_vec::handle_error|alloc::alloc::handle_alloc_error|core::panic::|std::panicking::begin_panic'

@@ -1,0 +1,154 @@
+//! A render helper gone bad (docs/plan.md §5, "viewer integrity"): what a compromised helper
+//! could do, one behaviour at a time, so tests can prove the viewer survives each. Started as the
+//! real helper is; the document it is handed, `%PDF-red:MODE`, names the behaviour.
+//!
+//! It locks itself down as the real helper does (so the viewer's check passes and the misdeed
+//! comes after the go-ahead), except in `unconfined`. It "renders" by filling the viewport with
+//! grey, and reports three pages.
+
+use std::os::fd::AsFd;
+
+use mainsheet_ipc::{FRAME, Frame, Refusal, Reply, Request};
+use mainsheet_sandbox::lockdown::{self, Limits};
+use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
+use mainsheet_sandbox::sys;
+
+// The pages it claims (more in `crash-always`, to outlast the viewer's respawns), and the page
+// whose render it sabotages in the `-on-page-2` modes (the second).
+const PAGES: u32 = 3;
+const MANY_PAGES: u32 = 6;
+const BAD_PAGE: u32 = 1;
+// The framebuffer descriptor, as the real helper takes it.
+const FRAMEBUFFER_FD: i32 = 3;
+
+fn read_frame() -> Option<Frame> {
+    let mut frame = [0u8; FRAME];
+    let mut filled = 0;
+    while let Some(rest) = frame.get_mut(filled..).filter(|r| !r.is_empty()) {
+        match sys::read(1, rest) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => filled += n,
+        }
+    }
+    Some(frame)
+}
+
+fn send(reply: &Reply) {
+    let _ignored = sys::write_all(1, &reply.encode());
+}
+
+/// Makes the filter kill this process, as a crash under it would.
+fn crash() -> ! {
+    let _ignored = sys::write(9, b"x");
+    sys::exit(99)
+}
+
+/// Waits for ever (until the viewer kills it).
+fn hang() -> ! {
+    let mut sink = [0u8; 1];
+    loop {
+        let _ignored = sys::read(0, &mut sink);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let parent: u32 = args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0);
+    let Ok(mut framebuffer) = Framebuffer::map(FRAMEBUFFER_FD) else { sys::exit(3) };
+    let Ok(document) = SealedDocument::map(std::io::stdin().as_fd()) else { sys::exit(3) };
+    let mode = String::from_utf8_lossy(document.bytes())
+        .trim()
+        .strip_prefix("%PDF-red:")
+        .unwrap_or("")
+        .to_owned();
+    if mode != "unconfined" {
+        let limits = Limits { address_space: 8 << 30, cpu_seconds: 60 };
+        if lockdown::prepare(parent, limits).is_err() {
+            sys::exit(3);
+        }
+        lockdown::prepare_panics(2);
+        if lockdown::confine().is_err() {
+            sys::exit(3);
+        }
+    }
+    match mode.as_str() {
+        "silent" => hang(),
+        "spam" => {
+            // Far more than a pipe holds: the write blocks once the viewer stops reading.
+            let line = [b'x'; 4096];
+            loop {
+                let _ignored = sys::write_all(2, &line);
+            }
+        }
+        "wrong-fds" => send(&Reply::Ready { fds: 0b1111 }),
+        _ => send(&Reply::Ready { fds: 0b111 }),
+    }
+    if !matches!(read_frame().map(|f| Request::decode(&f)), Some(Ok(Request::Go))) {
+        sys::exit(0);
+    }
+    match mode.as_str() {
+        "refuse" => {
+            send(&Reply::Refused(Refusal::Unreadable));
+            sys::exit(0);
+        }
+        "garbage" => {
+            let _ignored = sys::write_all(1, &[0xEE; FRAME]);
+            hang();
+        }
+        "crash-on-open" => crash(),
+        "flood" => {
+            send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false });
+            for id in 0..64 {
+                send(&Reply::Rendered { id, width: 1, height: 1, features: 0, work: 0 });
+            }
+        }
+        "crash-always" => {
+            send(&Reply::Opened { pages: MANY_PAGES, repaired: false, encrypted: false });
+        }
+        _ => send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false }),
+    }
+    while let Some(frame) = read_frame() {
+        let request = match Request::decode(&frame) {
+            Ok(Request::Quit) | Err(_) => sys::exit(0),
+            Ok(r) => r,
+        };
+        match request {
+            Request::Geometry { page } => {
+                send(&Reply::Geometry { page, width_milli: 612_000, height_milli: 792_000 });
+            }
+            Request::Render { id, page, width, height, .. } => {
+                match mode.as_str() {
+                    "crash-on-page-2" if page == BAD_PAGE => crash(),
+                    "crash-always" => crash(),
+                    "hang-on-page-2" if page == BAD_PAGE => hang(),
+                    "trickle" if page == BAD_PAGE => {
+                        let _ignored = sys::write_all(1, &[5, 0, 0, 0]);
+                        hang();
+                    }
+                    "oversize" => {
+                        send(&Reply::Rendered {
+                            id,
+                            width: width + 1,
+                            height,
+                            features: 0,
+                            work: 0,
+                        });
+                        continue;
+                    }
+                    "wrong-id" => {
+                        send(&Reply::Rendered { id: id + 1, width, height, features: 0, work: 0 });
+                        continue;
+                    }
+                    _ => {}
+                }
+                let bytes = framebuffer.bytes_mut();
+                let pixels = u64::from(width) * u64::from(height) * 4;
+                let n = usize::try_from(pixels).unwrap_or(usize::MAX).min(bytes.len());
+                bytes.iter_mut().take(n).for_each(|b| *b = 0x80);
+                send(&Reply::Rendered { id, width, height, features: 0, work: 1 });
+            }
+            Request::Go | Request::Quit => {}
+        }
+    }
+    sys::exit(0)
+}

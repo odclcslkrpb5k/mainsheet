@@ -40,7 +40,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    const ALL: [Self; 15] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,

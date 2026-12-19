@@ -5,7 +5,7 @@
 #   tools/install [--prefix DIR]               install
 #   tools/install [--prefix DIR] --uninstall   remove what it installed
 #
-# The files are what tools/release-files gathers from the gate's build (or MAINSHEET_PREBUILT).
+# The files are what tools/release-files gathers from the gate's build (or MAINSHEET_BUILT).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 prefix=$HOME/.local

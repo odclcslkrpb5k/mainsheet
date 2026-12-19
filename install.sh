@@ -121,6 +121,8 @@ Or build from source: see https://github.com/$repo#development"
     case $name in
       mainsheet | mainsheet-[a-z0-9]*) dest=$bindir/$name ;;
       mainsheet.desktop.in) dest=$appdir/mainsheet.desktop ;;
+      # Kept beside the install, not where desktops look: enabling it is the user's choice.
+      mainsheet.thumbnailer.in) dest=$prefix/share/mainsheet/mainsheet.thumbnailer ;;
       mainsheet.svg) dest=$icondir/mainsheet.svg ;;
       LICENSE | THIRD-PARTY-NOTICES.md) dest=$docdir/$name ;;
       *) die "unexpected file in the release: $name" ;;
@@ -135,7 +137,7 @@ Or build from source: see https://github.com/$repo#development"
     name=${names[$i]} dest=${dests[$i]}
     # Copy beside the target, then rename over it: atomic, and running instances keep the old
     # file instead of seeing a half-written one.
-    if [[ $name == mainsheet.desktop.in ]]; then
+    if [[ $name == mainsheet.desktop.in || $name == mainsheet.thumbnailer.in ]]; then
       sed "s|@BIN@|$bindir/mainsheet|g" "$src/$name" >"$dest.new"
     else
       cp -- "$src/$name" "$dest.new"
@@ -156,6 +158,12 @@ Or build from source: see https://github.com/$repo#development"
   if [[ -n $types ]]; then
     say "To make it the default viewer:"
     say "  xdg-mime default mainsheet.desktop $types"
+  fi
+  # Suggested, never done: a thumbnailer is run by file managers on every PDF they list, so
+  # turning it on is the user's decision too.
+  if [[ -f $prefix/share/mainsheet/mainsheet.thumbnailer ]]; then
+    say "To let file managers make PDF thumbnails with Mainsheet's confined renderer:"
+    say "  mkdir -p ~/.local/share/thumbnailers && cp $prefix/share/mainsheet/mainsheet.thumbnailer ~/.local/share/thumbnailers/"
   fi
 }
 

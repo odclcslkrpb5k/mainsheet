@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Gate step: the time-to-first-frame counters (docs/plan.md §7), which are deterministic and so
+# gated, unlike wall-clock times (tools/ttff reports those). Runs the release viewer with the
+# shipped static-musl helper under Xvfb on several fixtures; each must show its first frame after
+# exactly one round trip to the X server before the window is mapped, and present exactly one
+# frame (no frame is sent before the window can show it).
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+target_dir=${CARGO_TARGET_DIR:-target}
+viewer=$target_dir/release/mainsheet-pdf
+helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+fail() { printf 'ttff-check: %s\n' "$*" >&2; exit 1; }
+[[ -x $viewer && -x $helper ]] || fail "build the release first (the gate's release build step)"
+for doc in corpus/raster/caps.pdf corpus/raster/many-shapes.pdf corpus/raster/rotate-90.pdf; do
+  [[ -f $doc ]] || fail "no fixture $doc"
+  out=$(timeout 60 tools/xrun "$viewer" --helper "$helper" --trace --exit-after-first-frame "$doc" 2>&1) ||
+    fail "$doc: the viewer failed: $out"
+  line=$(grep '^trace: ' <<<"$out") || fail "$doc: no trace line in: $out"
+  [[ $line =~ round-trips-before-map\ ([0-9]+)\ frames\ ([0-9]+)$ ]] || fail "$doc: unreadable trace: $line"
+  ((BASH_REMATCH[1] == 1)) || fail "$doc: ${BASH_REMATCH[1]} round trips before map, not 1: $line"
+  ((BASH_REMATCH[2] == 1)) || fail "$doc: ${BASH_REMATCH[2]} frames presented, not 1: $line"
+  printf '%s: %s\n' "$doc" "${line#trace: }"
+done

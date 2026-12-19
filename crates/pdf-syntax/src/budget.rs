@@ -36,6 +36,12 @@ impl Meter {
         }
     }
 
+    /// Sets both allowances afresh.
+    pub(crate) fn renew(&self, work: usize, decoded: usize) {
+        self.work.set(work);
+        self.decoded.set(decoded);
+    }
+
     /// Work still allowed.
     pub(crate) fn work_remaining(&self) -> usize {
         self.work.get()

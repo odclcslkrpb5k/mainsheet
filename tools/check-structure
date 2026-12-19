@@ -18,7 +18,7 @@ code_grep() { # pattern, paths...
 }
 
 # Crates that are test fixtures or tooling, not product code: exempt from the no-panic block.
-fixtures=(crates/cp3 crates/sandbox-proof crates/lint-canary crates/pdf-probe crates/pdf-draw)
+fixtures=(crates/cp3 crates/sandbox-proof crates/lint-canary crates/pdf-probe crates/pdf-draw crates/probe crates/red-helper)
 is_fixture() { local f; for f in "${fixtures[@]}"; do [[ "$1" == "$f" ]] && return 0; done; return 1; }
 
 # 1. [workspace.lints] reaches only members that opt in; one that does not is silently unlinted
@@ -78,9 +78,11 @@ done
 # 4. unsafe: `unsafe_code` is deny, so each exception needs an #[expect]; there are exactly as many
 #    as listed here, all in these files, and no unsafe code anywhere else (docs/plan.md §4).
 # The proof's one `unsafe` is its call of sys::close_inherited, whose contract only main can vouch for.
-unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox-proof/src/main.rs)
-# One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts.
-expected_exceptions=4
+unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox-proof/src/main.rs
+  crates/pdf-render/src/main.rs)
+# One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts. The
+# render helper's one is its close_inherited, around mapping the framebuffer.
+expected_exceptions=5
 exceptions=$(code_grep '\bunsafe_code\b' crates/*/src crates/*/tests | grep -v '^crates/lint-canary/' |
   grep -v 'forbid(unsafe_code)' || true)
 count=$(grep -c . <<<"$exceptions" || true)
@@ -97,15 +99,62 @@ while IFS= read -r line; do
 done <<<"$uses"
 
 # 5. Product crates use no third-party crate at run time (docs/plan.md §3, §6): their normal
-#    dependency tree holds workspace crates only. The display layer (x11rb, from M3) will be the
-#    one listed exception.
+#    dependency tree holds workspace crates only, except the reviewed X11 stack, which only
+#    crates built on mainsheet-display may reach (docs/dependencies.md).
+x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
 cargo fetch --locked --quiet
 for dir in "${product_crates[@]}"; do
   name=$(sed -nE 's/^name = "([^"]+)"/\1/p' "$dir/Cargo.toml" | head -n1)
-  foreign=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
-    --prefix none --format '{p}' | sed -E 's/ \(\*\)$//' | grep -v -e ' (/' -e '^$' || true)
+  tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
+    --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
+  foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
+  if grep -q '^mainsheet-display ' <<<"$tree"; then
+    for stack in "${x11_stack[@]}"; do foreign=$(grep -v "^$stack v" <<<"$foreign" || true); done
+  fi
   [[ -z "$foreign" ]] || bad "$name depends on third-party crates at run time: $(paste -sd ' ' <<<"$foreign")"
 done
+
+# 5b. The graphs stay apart (docs/plan.md §4): a viewer links no parser or renderer, a render
+#     helper no display code; x11rb is named only by the display crate and the probe tool.
+graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
+viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
+for viewer in "${viewers[@]}"; do
+  leaked=$(graph "$viewer" | grep -oE '^mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|flate|bytes) ' | sort -u || true)
+  [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
+done
+for helper in "${helpers[@]}"; do
+  leaked=$(graph "$helper" | grep -oE '^(mainsheet-display|mainsheet-viewer|x11rb[a-z-]*) ' | sort -u || true)
+  [[ -z "$leaked" ]] || bad "$helper links display code: $(paste -sd ' ' <<<"$leaked")"
+done
+for manifest in crates/*/Cargo.toml; do
+  case "$manifest" in crates/display/Cargo.toml | crates/probe/Cargo.toml) continue ;; esac
+  if grep -qE '^x11rb' "$manifest"; then bad "$manifest: only crates/display may use x11rb"; fi
+done
+
+# 5c. The reviewed lists in docs/dependencies.md name exactly the third-party crates the shipped
+#     programs link that contain `unsafe`, and those with a build script (TC-7).
+shipped=$(for p in "${viewers[@]}" "${helpers[@]}"; do
+  cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu -p "$p" --prefix none --format '{p}'
+done | grep -v -e ' (/' -e '^$' | sed -E 's/ \(\*\)$//' | sort -u)
+src_roots=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/)
+src_root=${src_roots[0]}
+with_unsafe=() with_build=()
+while IFS= read -r crate; do
+  [[ -n "$crate" ]] || continue
+  dir=$src_root$(sed -E 's/ v/-/' <<<"$crate")
+  [[ -d "$dir" ]] || { bad "cannot find the source of $crate at $dir"; continue; }
+  name=${crate%% v*}
+  if grep -rqE '\bunsafe\b' "$dir/src" 2>/dev/null; then with_unsafe+=("$name"); fi
+  if [[ -e "$dir/build.rs" ]]; then with_build+=("$name"); fi
+done <<<"$shipped"
+# shellcheck disable=SC2016 # the backticks are literal: the table's code spans
+listed() { sed -n "/<!-- $1: begin -->/,/<!-- $1: end -->/p" docs/dependencies.md | grep -oE '^\| `[a-z0-9_-]+`' | tr -d '|` ' | sort; }
+found_unsafe=$(printf '%s\n' "${with_unsafe[@]}" | grep . | sort || true)
+found_build=$(printf '%s\n' "${with_build[@]}" | grep . | sort || true)
+[[ "$(listed reviewed-unsafe)" == "$found_unsafe" ]] ||
+  bad "docs/dependencies.md reviewed-unsafe lists $(listed reviewed-unsafe | paste -sd ' '), linked with unsafe: $(paste -sd ' ' <<<"$found_unsafe")"
+[[ "$(listed reviewed-build)" == "$found_build" ]] ||
+  bad "docs/dependencies.md reviewed-build lists $(listed reviewed-build | paste -sd ' '), linked with build scripts: $(paste -sd ' ' <<<"$found_build")"
 
 # 6. Advisory waivers expire within 90 days (TC-10): each is
 #    { id = "RUSTSEC-...", reason = "expires YYYY-MM-DD: why" }
@@ -120,13 +169,18 @@ while IFS= read -r waiver; do
   fi
 done <<<"$(sed -n '/^ignore = \[/,/^\]/p' deny.toml | grep -E '^[[:space:]]*\{' || true)"
 
-# 7. The render helper's lockdown runs its steps in order: a reordering that confines before the
-#    unwinder is warmed up, or reads the document before confinement, fails the sandbox proof at
-#    run time; this names the order statically for the proof binary, the one caller so far.
-order=$(grep -noE '(sys|lockdown)::(close_inherited|prepare|check_descriptors|set_not_dumpable|prepare_panics|confine)\(' \
-  crates/sandbox-proof/src/main.rs | sed -E 's/^[0-9]+:[a-z]+::([a-z_]+)\(/\1/' | paste -sd ' ')
-[[ "$order" == "close_inherited prepare check_descriptors set_not_dumpable prepare_panics confine" ]] ||
-  bad "crates/sandbox-proof: lockdown steps out of order: $order"
+# 7. The lockdown runs its steps in order: a reordering that confines before the unwinder is
+#    warmed up, or reads the document before confinement, fails the sandbox proof at run time;
+#    this names the order statically for each program that locks down.
+lockdown_order() {
+  grep -noE '(sys|lockdown)::(close_inherited|prepare|check_descriptors|set_not_dumpable|prepare_panics|confine)\(' "$1" |
+    sed -E 's/^[0-9]+:[a-z]+::([a-z_]+)\(/\1/' | paste -sd ' '
+}
+steps="prepare check_descriptors set_not_dumpable prepare_panics confine"
+[[ "$(lockdown_order crates/sandbox-proof/src/main.rs)" == "close_inherited $steps" ]] ||
+  bad "crates/sandbox-proof: lockdown steps out of order: $(lockdown_order crates/sandbox-proof/src/main.rs)"
+[[ "$(lockdown_order crates/pdf-render/src/main.rs)" == "close_inherited close_inherited $steps" ]] ||
+  bad "crates/pdf-render: lockdown steps out of order: $(lockdown_order crates/pdf-render/src/main.rs)"
 
 # 8. CD-9: a constant initialised from a literal says what the value is and why, in a comment
 #    above it; one comment may cover a run of consecutive constants (a header's flags). Only

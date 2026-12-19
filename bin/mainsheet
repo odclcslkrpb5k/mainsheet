@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# mainsheet: opens a document with the viewer for its format (docs/plan.md §4).
+#
+#   mainsheet FILE                       view FILE
+#   mainsheet --render --output OUT [--page N] [--dpi N | --size PX] [--format png|ppm] [--] FILE
+#                                        one page as an image (OUT - for stdout); for thumbnails
+#   mainsheet --check [--dpi N] [--] FILE render every page without a window, and report
+#   mainsheet --version
+#
+# The file is opened once, on descriptor 3, and that open file is what the viewer reads (as its
+# stdin): it cannot be swapped for another between choosing the viewer and reading. The first KiB
+# is read as hexadecimal through /dev/fd/3 (a fresh read of the same open file, from its start)
+# and only ever compared, never interpreted; there is no libmagic. Each viewer checks the format
+# again itself.
+set -euo pipefail
+IFS=$'\n\t'
+version=@VERSION@
+
+die() { printf 'mainsheet: %s\n' "$*" >&2; exit 1; }
+usage() {
+  printf 'usage: mainsheet [--render --output OUT [--page N] [--dpi N | --size PX] [--format png|ppm] | --check [--dpi N]] [--] FILE\n       mainsheet --version\n' >&2
+  exit 2
+}
+
+[[ ${1-} == --version ]] && { printf 'mainsheet %s\n' "$version"; exit 0; }
+# Options go to the viewer, which checks them itself; only these names, each with its value.
+options=() ended=0
+while (($# > 1)); do
+  case $1 in
+    --) ended=1; shift; break ;;
+    --render | --check) options+=("$1"); shift ;;
+    --output | --page | --dpi | --size | --format)
+      (($# > 2)) || usage
+      options+=("$1" "$2"); shift 2 ;;
+    *) usage ;;
+  esac
+done
+(($# == 1)) || usage
+file=$1
+# A file whose name starts with - must come after --, so it is never read as an option.
+[[ $file != -* || $ended == 1 ]] || usage
+[[ -f $file ]] || die "not a file: $file"
+exec 3<"$file" || die "cannot open $file"
+
+# The first KiB as " xx xx ...": the leading space of each byte keeps a match on byte boundaries.
+head=$(od -An -v -tx1 -N1024 /dev/fd/3 | tr -d '\n')
+format=""
+# %PDF- (25 50 44 46 2d) anywhere in the first KiB, as Acrobat, PDFium and MuPDF accept.
+if [[ " $head " == *" 25 50 44 46 2d "* ]]; then
+  format=pdf
+fi
+[[ -n $format ]] || die "$(basename -- "$file") is not a document Mainsheet can show"
+
+here=$(dirname -- "$(readlink -f -- "$0")")
+exec "$here/mainsheet-$format" --stdin --name "$(basename -- "$file")" ${options[@]+"${options[@]}"} <&3 3<&-

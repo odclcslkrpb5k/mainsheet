@@ -1,0 +1,19 @@
+[package]
+name = "mainsheet-pdf"
+description = "The PDF viewer: the shared viewer core with the PDF render helper. Links no parser code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mainsheet-pdf"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+mainsheet-viewer.workspace = true
+
+[lints]
+workspace = true

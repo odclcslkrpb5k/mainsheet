@@ -16,6 +16,7 @@ use std::fmt;
 pub struct Errno(pub i32);
 
 impl Errno {
+    pub const EINTR: Self = Self(4);
     pub const EBADF: Self = Self(9);
     pub const ENOMEM: Self = Self(12);
     pub const EINVAL: Self = Self(22);
@@ -32,12 +33,14 @@ impl std::error::Error for Errno {}
 // Syscall numbers, x86-64 (arch/x86/entry/syscalls/syscall_64.tbl).
 const SYS_READ: usize = 0;
 const SYS_WRITE: usize = 1;
+const SYS_POLL: usize = 7;
 const SYS_LSEEK: usize = 8;
 const SYS_MMAP: usize = 9;
 const SYS_EXIT_GROUP: usize = 231;
 const SYS_FSTAT: usize = 5;
 const SYS_GETPPID: usize = 110;
 const SYS_FCNTL: usize = 72;
+const SYS_DUP2: usize = 33;
 const SYS_FTRUNCATE: usize = 77;
 const SYS_PRCTL: usize = 157;
 const SYS_PRLIMIT64: usize = 302;
@@ -521,4 +524,90 @@ pub(crate) fn sealed_bytes(mapping: &Mapping) -> &[u8] {
     // in this crate unmaps anything. Its memfd is sealed against writes, so no
     // process can change the bytes while this slice exists.
     unsafe { std::slice::from_raw_parts(ptr, mapping.len) }
+}
+
+/// A writable view of a shared mapping. Taking `&mut Mapping` makes it the only view in this
+/// process while it lives; other processes (the X server reading a framebuffer) may read the
+/// same pages, which is no concern of Rust's aliasing rules for this process.
+pub(crate) fn shared_bytes_mut(mapping: &mut Mapping) -> &mut [u8] {
+    let ptr = std::ptr::with_exposed_provenance_mut::<u8>(mapping.addr);
+    // SAFETY: `mapping` is a live read-write mapping of exactly `len` bytes made by `mmap`, and
+    // nothing in this crate unmaps anything; the `&mut` borrow of the mapping makes this the
+    // only reference to its bytes in this process.
+    unsafe { std::slice::from_raw_parts_mut(ptr, mapping.len) }
+}
+
+/// One descriptor for [`poll`]: `struct pollfd` of `<poll.h>`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PollFd {
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
+}
+
+/// `poll` events (`<asm-generic/poll.h>`): data to read, an error, the other end hung up.
+pub const POLLIN: i16 = 0x1;
+pub const POLLERR: i16 = 0x8;
+pub const POLLHUP: i16 = 0x10;
+
+/// `poll(2)`: waits until one of `fds` is ready or `timeout_ms` passes (negative: no limit);
+/// returns how many are ready, each with its `revents` set. The viewer's one wait: for the X
+/// server, the helper and the clock together.
+///
+/// # Errors
+/// The kernel's error; [`Errno::EINTR`] when a signal interrupted the wait (call again).
+pub fn poll(fds: &mut [PollFd], timeout_ms: i32) -> Result<usize, Errno> {
+    // SAFETY: the kernel reads and writes `fds.len()` `struct pollfd`s at `fds`, whose layout
+    // `PollFd` matches (`repr(C)`: i32, i16, i16), borrowed mutably for the call.
+    let ret = unsafe {
+        syscall6(SYS_POLL, [fds.as_mut_ptr().addr(), fds.len(), int(timeout_ms), 0, 0, 0])
+    };
+    check(ret)
+}
+
+/// Arranges for `command`'s child to receive `fd` as descriptor `target`, after its standard
+/// descriptors are set up and just before it runs the program: the child's `dup2(fd, target)`,
+/// whose copy does not close on exec. `fd` must stay open until the spawn; if it is closed or
+/// its number reused by then, the child gets the wrong file or none, and the spawn fails or the
+/// child's own checks (seals) refuse it, but nothing unsound happens.
+pub fn give_descriptor(
+    command: &mut std::process::Command,
+    fd: std::os::fd::BorrowedFd<'_>,
+    target: i32,
+) {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let source = fd.as_raw_fd();
+    let hook = move || {
+        // SAFETY: integers only; dup2 is async-signal-safe, as code between fork and exec must be.
+        let ret = unsafe { syscall6(SYS_DUP2, [int(source), int(target), 0, 0, 0, 0]) };
+        check(ret).map(|_| ()).map_err(|e| std::io::Error::from_raw_os_error(e.0))
+    };
+    // SAFETY: the hook runs in the forked child before exec and only makes one raw syscall: it
+    // allocates nothing, takes no lock, and touches no memory shared with the parent.
+    unsafe { command.pre_exec(hook) };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    use super::{POLLHUP, POLLIN, PollFd, poll};
+
+    #[test]
+    fn poll_reports_data_and_hang_ups_and_times_out() {
+        let (mut a, b) = UnixStream::pair().unwrap();
+        let mut fds = [PollFd { fd: b.as_raw_fd(), events: POLLIN, revents: 0 }];
+        assert_eq!(poll(&mut fds, 0), Ok(0), "nothing yet");
+        a.write_all(b"x").unwrap();
+        assert_eq!(poll(&mut fds, 1000), Ok(1));
+        assert_eq!(fds[0].revents & POLLIN, POLLIN);
+        drop(a);
+        let mut fds = [PollFd { fd: b.as_raw_fd(), events: POLLIN, revents: 0 }];
+        assert_eq!(poll(&mut fds, 1000), Ok(1));
+        assert_eq!(fds[0].revents & POLLHUP, POLLHUP);
+    }
 }

@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use mainsheet_pdf_interp::{Options, render_page};
+use mainsheet_pdf_interp::{Options, Viewport, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 fuzz_target!(|data: &[u8]| {
@@ -29,8 +29,14 @@ fuzz_target!(|data: &[u8]| {
         budget_per_pixel: 16,
         content_work: 1 << 20,
         max_pixels: 1 << 20,
+        viewport: None,
     };
-    for page in pages.iter().take(4) {
+    // The file's last bytes choose a viewport for every other page, as a zoomed viewer asks.
+    let tail = |i: usize| u32::from(data.get(data.len().wrapping_sub(i)).copied().unwrap_or(0));
+    let zoomed =
+        Viewport { x: tail(1) * 7, y: tail(2) * 7, width: tail(3) + 1, height: tail(4) + 1 };
+    for (i, page) in pages.iter().take(4).enumerate() {
+        let options = Options { viewport: (i % 2 == 1).then_some(zoomed), ..options };
         if let Ok(rendered) = render_page(&doc, page, &options) {
             assert!(
                 u64::from(rendered.pixmap.width()) * u64::from(rendered.pixmap.height()) <= 1 << 20

@@ -335,7 +335,7 @@ fn spawn(case: &str) -> Result<Run, String> {
         }
     }
     let spawn_to_ready_us = started.elapsed().as_micros();
-    let confined = is_confined(child.id());
+    let confined = lockdown::is_confined(child.id());
     if confined {
         let _ignored = ours.write_all(b"G");
     } else {
@@ -369,25 +369,6 @@ fn spawn(case: &str) -> Result<Run, String> {
         spawn_to_ready_us,
         total_us: started.elapsed().as_micros(),
     })
-}
-
-/// The `Seccomp:` mode and `Seccomp_filters:` count of a process's status (mode 2 is filter).
-fn seccomp_of(pid: &str) -> Option<(String, u32)> {
-    #[expect(clippy::disallowed_methods, reason = "the trusted parent reads /proc, not a document")]
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let field =
-        |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(|v| v.trim().to_owned());
-    Some((field("Seccomp:")?, field("Seccomp_filters:")?.parse().ok()?))
-}
-
-/// The child runs in filter mode with exactly one filter more than this process: ours.
-fn is_confined(pid: u32) -> bool {
-    match (seccomp_of("self"), seccomp_of(&pid.to_string())) {
-        (Some((_, parent)), Some((mode, child))) => {
-            mode == "2" && Some(child) == parent.checked_add(1)
-        }
-        _ => false,
-    }
 }
 
 fn judge(case: &Case, run: &Run) -> Result<(), String> {

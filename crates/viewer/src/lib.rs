@@ -1,0 +1,335 @@
+#![deny(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
+#![forbid(unsafe_code)]
+//! The viewer every format shares (docs/plan.md §4). A format's viewer binary is this crate
+//! plus a [`Format`]: the magic its files carry and the helper that renders them. This crate
+//! links no parser: it reads the file into a sealed memfd, hands that to the confined helper,
+//! and shows what the helper renders.
+//!
+//!   mainsheet-pdf [--helper PATH] FILE             view FILE
+//!   mainsheet-pdf --stdin [--name NAME]            view the file on stdin (the dispatcher)
+//!   mainsheet-pdf --check [--dpi N] FILE|--stdin   render every page without a window; report
+//!   mainsheet-pdf --render [--page N] [--dpi N | --size PX] [--format png|ppm]
+//!                 [--output FILE|-] FILE|--stdin   one page as an image file (or on stdout)
+//!   mainsheet-pdf --trace --exit-after-first-frame FILE   time to first frame, for the gate
+//!
+//! Exit status: 0 when the viewer itself worked (a document refused or a page poisoned is the
+//! document's failure, reported, not the viewer's); 1 when it could not (no display, no
+//! helper, an unreadable file); 2 for bad arguments.
+
+mod check;
+mod clock;
+mod document;
+mod helper;
+mod image;
+mod render;
+mod run;
+mod view;
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+pub use document::{Document, OpenError, Outcome};
+pub use helper::{Deadlines, Fault, Spec, sanitize};
+pub use view::{Action, FRAMEBUFFER_SIDE, Layout, MARGIN, View, opening_window};
+
+/// Renders page `page` (from 0) of `bytes` at `dpi` through `spec`'s helper, as a PNG file.
+///
+/// # Errors
+/// Why there is no image.
+pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u8>, String> {
+    let request = render::Request {
+        page,
+        scale: render::Scale::Dpi(dpi),
+        format: render::ImageFormat::Png,
+        output: None,
+    };
+    render::run(spec, bytes, &request).map(|(image, _features)| image)
+}
+
+/// The headless check: every page rendered once through `spec`'s helper, one line each.
+///
+/// # Errors
+/// Only when the viewer cannot set up.
+pub fn check(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> {
+    check::run(spec, bytes, dpi)
+}
+
+/// What a format's viewer needs to know.
+#[derive(Debug, Clone, Copy)]
+pub struct Format {
+    /// Its name, for messages: "PDF".
+    pub name: &'static str,
+    /// Bytes its files carry within their first KiB.
+    pub magic: &'static [u8],
+    /// The render helper's program name, found beside the viewer's own.
+    pub helper: &'static str,
+}
+
+/// The most a document may be: 2 GiB. Larger files are not documents people read on screen,
+/// and the whole file is copied into memory.
+const MAX_DOCUMENT: u64 = 2 << 30;
+
+/// How far into a file the magic may start.
+const MAGIC_WINDOW: usize = 1024;
+
+/// The helper's heap: a quarter of the memory available now, within 256 MiB and 4 GiB.
+const ARENA_SHARE: u64 = 4;
+const ARENA_MIN_MIB: u64 = 256;
+const ARENA_MAX_MIB: u64 = 4096;
+
+/// The one stdout path: the check mode's report.
+#[expect(clippy::disallowed_methods, reason = "the viewer's one output function")]
+fn say(line: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ignored = writeln!(out, "{line}");
+}
+
+/// The one raw stdout path: an image written to `--output -`.
+#[expect(clippy::disallowed_methods, reason = "the viewer's one binary output function")]
+fn write_stdout(bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+/// The one stderr path: why the viewer could not do what was asked, and the trace.
+#[expect(clippy::disallowed_methods, reason = "the viewer's one error output function")]
+fn warn(line: &str) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ignored = writeln!(err, "{line}");
+}
+
+#[derive(Debug, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "command-line switches")]
+struct Args {
+    check: bool,
+    trace: bool,
+    exit_after_first_frame: bool,
+    stdin: bool,
+    name: Option<String>,
+    helper: Option<PathBuf>,
+    dpi: Option<u32>,
+    file: Option<PathBuf>,
+    render: bool,
+    page: Option<u32>,
+    size: Option<u32>,
+    format: Option<render::ImageFormat>,
+    output: Option<String>,
+}
+
+fn parse(args: &[String]) -> Option<Args> {
+    let mut parsed = Args::default();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--check" => parsed.check = true,
+            "--trace" => parsed.trace = true,
+            "--exit-after-first-frame" => parsed.exit_after_first_frame = true,
+            "--stdin" => parsed.stdin = true,
+            "--name" => parsed.name = Some(rest.next()?.clone()),
+            "--helper" => parsed.helper = Some(PathBuf::from(rest.next()?)),
+            "--dpi" => {
+                parsed.dpi = Some(rest.next()?.parse().ok().filter(|d| (1..=9600).contains(d))?);
+            }
+            "--render" => parsed.render = true,
+            "--page" => parsed.page = Some(rest.next()?.parse().ok().filter(|p| *p >= 1)?),
+            "--size" => {
+                let size =
+                    rest.next()?.parse().ok().filter(|s| (1..=FRAMEBUFFER_SIDE).contains(s))?;
+                parsed.size = Some(size);
+            }
+            "--format" => {
+                parsed.format = Some(match rest.next()?.as_str() {
+                    "png" => render::ImageFormat::Png,
+                    "ppm" => render::ImageFormat::Ppm,
+                    _ => return None,
+                });
+            }
+            "--output" => parsed.output = Some(rest.next()?.clone()),
+            "--" => {
+                parsed.file = Some(PathBuf::from(rest.next()?));
+                break;
+            }
+            other if other.starts_with('-') => return None,
+            other => parsed.file = Some(PathBuf::from(other)),
+        }
+    }
+    let one_source = parsed.stdin != parsed.file.is_some();
+    // Render options belong to --render, which needs a destination, and one scale.
+    let render_options = parsed.page.is_some()
+        || parsed.size.is_some()
+        || parsed.format.is_some()
+        || parsed.output.is_some();
+    let this_mode_fits =
+        if parsed.render { !parsed.check && parsed.output.is_some() } else { !render_options };
+    let modes_ok = this_mode_fits && !(parsed.size.is_some() && parsed.dpi.is_some());
+    (one_source && modes_ok && rest.next().is_none()).then_some(parsed)
+}
+
+/// The file's bytes, at most [`MAX_DOCUMENT`].
+fn read_document(args: &Args) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    let limit = MAX_DOCUMENT.saturating_add(1);
+    if args.stdin {
+        std::io::stdin().lock().take(limit).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    } else if let Some(path) = &args.file {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the trusted viewer opens the file it was given"
+        )]
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        file.take(limit).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    }
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_DOCUMENT {
+        return Err("the file is larger than 2 GiB".to_owned());
+    }
+    Ok(bytes)
+}
+
+/// The name shown for the document: the file's last component, made safe to show.
+fn display_name(args: &Args) -> String {
+    let name = args
+        .name
+        .clone()
+        .or_else(|| {
+            args.file.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "document".to_owned());
+    let name =
+        Path::new(&name).file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned());
+    sanitize(&name, 80)
+}
+
+/// The helper's heap in MiB, from `MemAvailable`.
+fn arena_mib() -> u64 {
+    #[expect(clippy::disallowed_methods, reason = "the trusted viewer reads /proc/meminfo")]
+    let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let available_kib: u64 = meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemAvailable:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+        .unwrap_or(0);
+    (available_kib / 1024 / ARENA_SHARE).clamp(ARENA_MIN_MIB, ARENA_MAX_MIB)
+}
+
+/// The helper program: `--helper`, else beside this program.
+fn helper_program(args: &Args, format: Format) -> Result<PathBuf, String> {
+    if let Some(path) = &args.helper {
+        return Ok(path.clone());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("this program has no directory")?;
+    Ok(dir.join(format.helper))
+}
+
+/// The magic within the first KiB.
+fn has_magic(bytes: &[u8], magic: &[u8]) -> bool {
+    let window = bytes.get(..MAGIC_WINDOW).unwrap_or(bytes);
+    !magic.is_empty() && window.windows(magic.len()).any(|w| w == magic)
+}
+
+/// `--render`: one page as an image file.
+fn render_to_file(spec: Spec, bytes: &[u8], args: &Args) -> ExitCode {
+    let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
+    let format = args.format.unwrap_or_else(|| {
+        let ppm = output
+            .as_deref()
+            .and_then(Path::extension)
+            .is_some_and(|e| e.eq_ignore_ascii_case("ppm"));
+        if ppm { render::ImageFormat::Ppm } else { render::ImageFormat::Png }
+    });
+    let scale = match (args.size, args.dpi) {
+        (Some(size), _) => render::Scale::Size(size),
+        (None, dpi) => render::Scale::Dpi(dpi.unwrap_or(150)),
+    };
+    let page = args.page.unwrap_or(1).saturating_sub(1);
+    let request = render::Request { page, scale, format, output: output.clone() };
+    let (image, features) = match render::run(spec, bytes, &request) {
+        Ok(done) => done,
+        Err(e) => {
+            warn(&format!("mainsheet: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    if !features.is_empty() {
+        warn(&format!("mainsheet: not drawn yet on this page: {}", features.join(", ")));
+    }
+    let written = match &output {
+        Some(path) => std::fs::write(path, &image),
+        None => write_stdout(&image),
+    };
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            warn(&format!("mainsheet: cannot write the image: {e}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// A format viewer's `main`.
+pub fn main(format: Format) -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(args) = parse(&args) else {
+        warn(&format!(
+            "usage: mainsheet-{} [--check [--dpi N] | --render --output FILE|- [--page N] [--dpi N | --size PX] [--format png|ppm]] [--helper PATH] FILE | --stdin [--name NAME]",
+            format.name.to_lowercase()
+        ));
+        return ExitCode::from(2);
+    };
+    let bytes = match read_document(&args) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            warn(&format!("mainsheet: cannot read the file: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let name = display_name(&args);
+    if !has_magic(&bytes, format.magic) {
+        if args.check && !args.render {
+            say("open: refused: not this format");
+            return ExitCode::SUCCESS;
+        }
+        warn(&format!("mainsheet: {name} is not a {} file", format.name));
+        return ExitCode::FAILURE;
+    }
+    let spec = match helper_program(&args, format) {
+        Ok(program) => Spec { program, arena_mib: arena_mib(), deadlines: Deadlines::default() },
+        Err(e) => {
+            warn(&format!("mainsheet: cannot find the render helper: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    if args.render {
+        return render_to_file(spec, &bytes, &args);
+    }
+    let result = if args.check {
+        check::run(spec, &bytes, args.dpi.unwrap_or(72))
+            .map(|lines| lines.iter().for_each(|l| say(l)))
+    } else {
+        let options =
+            run::Options { trace: args.trace, exit_after_first_frame: args.exit_after_first_frame };
+        run::run(spec, &bytes, &name, options, &warn)
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            warn(&format!("mainsheet: {e}"));
+            ExitCode::FAILURE
+        }
+    }
+}

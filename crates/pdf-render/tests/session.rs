@@ -1,0 +1,120 @@
+//! The helper's request handling, without the lockdown: what it answers for each request, and
+//! what it writes into the framebuffer.
+
+use mainsheet_ipc::{FEATURES, Failure, Refusal, Reply, Request, feature_names};
+use mainsheet_pdf_interp::{Feature, Features};
+use mainsheet_pdf_render::{feature_bits, looks_like_pdf, open};
+
+/// A one-page PDF: `content` on a page with `boxes` (e.g. `/MediaBox [0 0 100 50]`).
+fn pdf(boxes: &str, content: &str) -> Vec<u8> {
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R {boxes} /Contents 4 0 R >>"),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in bodies.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn what_is_not_a_pdf_is_refused() {
+    assert_eq!(open(b"GIF89a....").err(), Some(Refusal::NotThisFormat));
+    assert_eq!(open(b"%PDF-1.7 and nothing else").err(), Some(Refusal::Unreadable));
+    let mut late = vec![b' '; 1019];
+    late.extend_from_slice(b"%PDF-");
+    assert!(looks_like_pdf(&late), "%PDF- ending at byte 1024 is within the first KiB");
+    late.insert(0, b' ');
+    assert!(!looks_like_pdf(&late));
+}
+
+#[test]
+fn geometry_is_the_page_as_shown_in_thousandths_of_a_point() {
+    let bytes = pdf("/MediaBox [0 0 100.5 50] /Rotate 90", "");
+    let session = open(&bytes).unwrap();
+    assert_eq!(session.opened(), Reply::Opened { pages: 1, repaired: false, encrypted: false });
+    assert_eq!(
+        session.handle(Request::Geometry { page: 0 }, &mut []),
+        Some(Reply::Geometry { page: 0, width_milli: 50_000, height_milli: 100_500 })
+    );
+    assert_eq!(
+        session.handle(Request::Geometry { page: 1 }, &mut []),
+        Some(Reply::Failed { id: 1, why: Failure::NoSuchPage })
+    );
+}
+
+#[test]
+fn a_render_writes_bgrx_rows_of_the_viewport() {
+    // A red square over the page's lower left 10 × 10 points; the page is 20 × 20.
+    let bytes = pdf("/MediaBox [0 0 20 20]", "1 0 0 rg 0 0 10 10 re f");
+    let session = open(&bytes).unwrap();
+    let mut fb = vec![0xAAu8; 20 * 20 * 4];
+    let reply = session.handle(
+        Request::Render { id: 7, page: 0, dpi_milli: 72_000, x: 0, y: 10, width: 20, height: 10 },
+        &mut fb,
+    );
+    assert!(
+        matches!(reply, Some(Reply::Rendered { id: 7, width: 20, height: 10, features: 0, work }) if work > 0),
+        "{reply:?}"
+    );
+    let px = |x: usize, y: usize| &fb[(y * 20 + x) * 4..][..4];
+    assert_eq!(px(5, 5), [0, 0, 255, 0], "red, as BGRX");
+    assert_eq!(px(15, 5), [255, 255, 255, 0], "white");
+    assert_eq!(px(0, 10), [0xAA; 4], "past the viewport's rows: untouched");
+}
+
+#[test]
+fn bad_requests_fail_without_rendering() {
+    let bytes = pdf("/MediaBox [0 0 20 20]", "0 0 20 20 re f");
+    let session = open(&bytes).unwrap();
+    let mut fb = vec![0u8; 100 * 4];
+    let render = |dpi_milli, width, height, page| Request::Render {
+        id: 1,
+        page,
+        dpi_milli,
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let fail = |why| Some(Reply::Failed { id: 1, why });
+    assert_eq!(session.handle(render(0, 10, 10, 0), &mut fb), fail(Failure::BadRequest));
+    assert_eq!(session.handle(render(9_600_001, 10, 10, 0), &mut fb), fail(Failure::BadRequest));
+    assert_eq!(session.handle(render(72_000, 0, 10, 0), &mut fb), fail(Failure::BadRequest));
+    assert_eq!(
+        session.handle(render(72_000, 11, 10, 0), &mut fb),
+        fail(Failure::TooLarge),
+        "past the framebuffer"
+    );
+    assert_eq!(session.handle(render(72_000, 10, 10, 1), &mut fb), fail(Failure::NoSuchPage));
+    assert!(matches!(
+        session.handle(render(72_000, 10, 10, 0), &mut fb),
+        Some(Reply::Rendered { .. })
+    ));
+    assert_eq!(session.handle(Request::Quit, &mut fb), None);
+}
+
+#[test]
+fn every_interpreter_feature_has_a_protocol_bit() {
+    let mut all = Features::default();
+    for f in Feature::ALL {
+        all.add(f);
+    }
+    let bits = feature_bits(all);
+    assert_eq!(usize::try_from(bits.count_ones()).unwrap(), Feature::ALL.len());
+    let names: Vec<&str> = feature_names(bits).collect();
+    assert_eq!(names, FEATURES);
+}

@@ -33,7 +33,8 @@ registry=$(printf '%s\n' "${CARGO_HOME:?}"/registry/src/index.crates.io-*)
 # "name version<TAB>licence", one a crate, sorted; the workspace's own (a path) left out, and the
 # blank lines between the three programs' trees.
 product=(--workspace --exclude mainsheet-lint-canary --exclude mainsheet-cp3
-  --exclude mainsheet-sandbox-proof)
+  --exclude mainsheet-sandbox-proof --exclude mainsheet-pdf-draw --exclude mainsheet-pdf-probe
+  --exclude mainsheet-probe --exclude mainsheet-red-helper)
 crates=$(cargo tree --locked -e normal,no-proc-macro --target x86_64-unknown-linux-gnu \
   "${product[@]}" --prefix none --format $'{p}\t{l}' \
   | sed -E 's/ \(\*\)$//; s/^([^ ]+) v/\1 /' | grep -v -e ' (/' -e '^$' | LC_ALL=C sort -u || true)

@@ -1,0 +1,197 @@
+#![deny(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
+#![forbid(unsafe_code)]
+//! What the PDF render helper does once confined (docs/plan.md §4): open the document, answer
+//! the viewer's requests one at a time, and render pages into the shared framebuffer. Nothing
+//! here makes a syscall; `main` does the lockdown and the reading and writing of frames.
+
+use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_bit};
+use mainsheet_pdf_interp::{Features, Options, RenderError, Viewport, page_extent, render_page};
+use mainsheet_pdf_syntax::{Document, Limits, Page};
+
+/// How far into the file `%PDF-` may start: the first KiB, as Acrobat, `PDFium` and `MuPDF`
+/// accept (docs/plan.md §5).
+const MAGIC_WINDOW: usize = 1024;
+
+/// The highest resolution a viewer may ask for, in thousandths of a dot per inch: 9600 dpi, a
+/// zoom of over 13000% on a 72 dpi screen. Beyond it a page is only ever seen through a
+/// viewport, which the framebuffer bounds anyway; the cap keeps the page's device transform
+/// in a sane range.
+const MAX_DPI_MILLI: u32 = 9_600_000;
+
+/// Bytes per framebuffer pixel: blue, green, red and one unused byte (X's 24-bit depth in a
+/// 32-bit pixel).
+const BYTES_PER_PIXEL: usize = 4;
+
+/// An opened document and its pages.
+#[derive(Debug)]
+pub struct Session<'a> {
+    doc: Document<'a>,
+    pages: Vec<Page>,
+}
+
+/// Whether `bytes` start like a PDF within [`MAGIC_WINDOW`].
+#[must_use]
+pub fn looks_like_pdf(bytes: &[u8]) -> bool {
+    let window = bytes.get(..MAGIC_WINDOW).unwrap_or(bytes);
+    window.windows(5).any(|w| w == b"%PDF-")
+}
+
+/// Opens `bytes` as a PDF.
+///
+/// # Errors
+/// The [`Refusal`] to send the viewer.
+pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
+    if !looks_like_pdf(bytes) {
+        return Err(Refusal::NotThisFormat);
+    }
+    let doc = Document::open(bytes, Limits::default()).map_err(|_e| Refusal::Unreadable)?;
+    let pages = doc.pages().map_err(|_e| Refusal::NoPages)?;
+    if pages.is_empty() {
+        return Err(Refusal::NoPages);
+    }
+    Ok(Session { doc, pages })
+}
+
+/// The features' bits as the protocol numbers them.
+#[must_use]
+pub fn feature_bits(features: Features) -> u32 {
+    features.iter().filter_map(|f| feature_bit(f.name())).fold(0, |all, bit| all | bit)
+}
+
+/// A length in points as thousandths, saturating.
+fn milli(points: f64) -> u32 {
+    let scaled = (points * 1000.0).round();
+    if scaled >= f64::from(u32::MAX) {
+        u32::MAX
+    } else if scaled > 0.0 {
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "checked above to be positive and below u32::MAX"
+        )]
+        let v = scaled as u32;
+        v
+    } else {
+        0
+    }
+}
+
+impl Session<'_> {
+    /// The reply that announces the opened document.
+    #[must_use]
+    pub fn opened(&self) -> Reply {
+        Reply::Opened {
+            pages: u32::try_from(self.pages.len()).unwrap_or(u32::MAX),
+            repaired: self.doc.was_repaired(),
+            encrypted: self.doc.is_encrypted(),
+        }
+    }
+
+    fn page(&self, page: u32) -> Option<&Page> {
+        self.pages.get(usize::try_from(page).ok()?)
+    }
+
+    /// The answer to `request`, rendering into `framebuffer` if asked to. `None` for requests
+    /// that have no answer (`Go` again, which is ignored, and `Quit`, which `main` handles).
+    pub fn handle(&self, request: Request, framebuffer: &mut [u8]) -> Option<Reply> {
+        match request {
+            Request::Go | Request::Quit => None,
+            Request::Geometry { page } => Some(match self.page(page) {
+                None => Reply::Failed { id: page, why: Failure::NoSuchPage },
+                Some(p) => match page_extent(p) {
+                    Some((w, h)) => {
+                        Reply::Geometry { page, width_milli: milli(w), height_milli: milli(h) }
+                    }
+                    None => Reply::Failed { id: page, why: Failure::TooLarge },
+                },
+            }),
+            Request::Render { id, page, dpi_milli, x, y, width, height } => {
+                let viewport = Viewport { x, y, width, height };
+                Some(match self.render(page, dpi_milli, viewport, framebuffer) {
+                    Ok(done) => done.reply(id),
+                    Err(why) => Reply::Failed { id, why },
+                })
+            }
+        }
+    }
+
+    fn render(
+        &self,
+        page: u32,
+        dpi_milli: u32,
+        viewport: Viewport,
+        framebuffer: &mut [u8],
+    ) -> Result<Done, Failure> {
+        let p = self.page(page).ok_or(Failure::NoSuchPage)?;
+        if dpi_milli == 0
+            || dpi_milli > MAX_DPI_MILLI
+            || viewport.width == 0
+            || viewport.height == 0
+        {
+            return Err(Failure::BadRequest);
+        }
+        let capacity = framebuffer.len() / BYTES_PER_PIXEL;
+        let wanted = usize::try_from(viewport.width)
+            .ok()
+            .and_then(|w| w.checked_mul(usize::try_from(viewport.height).ok()?));
+        if wanted.is_none_or(|n| n > capacity) {
+            return Err(Failure::TooLarge);
+        }
+        let options = Options {
+            dpi: f64::from(dpi_milli) / 1000.0,
+            viewport: Some(viewport),
+            max_pixels: u64::try_from(capacity).unwrap_or(u64::MAX),
+            ..Options::default()
+        };
+        let rendered = render_page(&self.doc, p, &options).map_err(|e| match e {
+            RenderError::TooLarge => Failure::TooLarge,
+            RenderError::OutOfMemory => Failure::OutOfMemory,
+        })?;
+        let pixmap = &rendered.pixmap;
+        let pixels = pixmap.data().as_chunks::<3>().0;
+        let out = framebuffer.as_chunks_mut::<BYTES_PER_PIXEL>().0;
+        if pixels.len() > out.len() {
+            return Err(Failure::TooLarge);
+        }
+        for (dst, &[r, g, b]) in out.iter_mut().zip(pixels) {
+            *dst = [b, g, r, 0];
+        }
+        Ok(Done {
+            width: pixmap.width(),
+            height: pixmap.height(),
+            features: feature_bits(rendered.features),
+            work: rendered.work,
+        })
+    }
+}
+
+/// A finished render.
+struct Done {
+    width: u32,
+    height: u32,
+    features: u32,
+    work: u64,
+}
+
+impl Done {
+    fn reply(&self, id: u32) -> Reply {
+        Reply::Rendered {
+            id,
+            width: self.width,
+            height: self.height,
+            features: self.features,
+            work: self.work,
+        }
+    }
+}

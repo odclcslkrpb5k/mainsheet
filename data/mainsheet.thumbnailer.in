@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=@BIN@
+Exec=@BIN@ --render --size %s --format png --output %o -- %i
+MimeType=application/pdf;

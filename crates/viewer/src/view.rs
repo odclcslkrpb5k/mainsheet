@@ -1,0 +1,238 @@
+//! Navigation and layout: which page shows, at what scale, which part of it, and where in the
+//! window. Pure arithmetic on numbers the viewer trusts (its window) and numbers it does not
+//! (page sizes from the helper), so every result is clamped to sane ranges.
+
+/// Space between the page and the window's edges when the page fits, in pixels.
+pub const MARGIN: u32 = 8;
+
+/// The largest side of a render, in pixels: the framebuffer is `FRAMEBUFFER_SIDE²` pixels, so a
+/// viewport never exceeds it whatever the window's size.
+pub const FRAMEBUFFER_SIDE: u32 = 8192;
+
+/// The scale a page opens at when the screen has room: 96 pixels per inch, the conventional
+/// desktop resolution, so a page appears at its printed size on a typical monitor.
+const OPENING_PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+
+/// The share of the screen a new window may take at most.
+const SCREEN_SHARE: f64 = 0.9;
+
+/// Each zoom step multiplies the scale by this: eight steps make about six times.
+const ZOOM_STEP: f64 = 1.25;
+
+/// Zoom steps out from fitting the window (a fifth as large at most) and in (about 27 times).
+const ZOOM_OUT_STEPS: i32 = -7;
+const ZOOM_IN_STEPS: i32 = 15;
+
+/// A page size the helper reports is taken within these bounds, in points (1/72 inch): from a
+/// hundredth of an inch to the PDF maximum of 200 inches times a user unit of 75.
+const MIN_POINTS: f64 = 0.72;
+const MAX_POINTS: f64 = 14_400.0 * 75.0;
+
+/// The share of the window one scroll step moves.
+const SCROLL_SHARE: f64 = 0.1;
+
+/// What the user asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    NextPage,
+    PreviousPage,
+    FirstPage,
+    LastPage,
+    Up,
+    Down,
+    Left,
+    Right,
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
+}
+
+/// Where a page goes: the render to ask for, and where to show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// The resolution to render at, in thousandths of a dot per inch.
+    pub dpi_milli: u32,
+    /// The part of the page, in its pixels at that resolution: x, y, width, height.
+    pub viewport: (u32, u32, u32, u32),
+    /// Where the viewport's top left goes in the window.
+    pub dest: (i32, i32),
+}
+
+/// The navigation state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pages: u32,
+    page: u32,
+    zoom: i32,
+    /// The viewport's top left in page pixels, kept as a fraction of the page so that a zoom
+    /// keeps the same spot in view.
+    scroll: (f64, f64),
+    window: (u32, u32),
+}
+
+/// A page size from the helper, made sane.
+fn sane(points: f64) -> f64 {
+    if points.is_finite() { points.clamp(MIN_POINTS, MAX_POINTS) } else { MIN_POINTS }
+}
+
+/// `v` rounded up to a whole number of pixels, within `1..=u32::MAX`.
+fn pixels(v: f64) -> u32 {
+    let v = v.ceil();
+    if v >= f64::from(u32::MAX) {
+        u32::MAX
+    } else if v >= 1.0 {
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "checked above to be within 1..u32::MAX"
+        )]
+        let p = v as u32;
+        p
+    } else {
+        1
+    }
+}
+
+/// `v` rounded down to a whole number of pixels, within `0..=u32::MAX`.
+fn floor_pixels(v: f64) -> u32 {
+    if v >= 1.0 { pixels(v.floor()) } else { 0 }
+}
+
+/// The window size a page should open with on a screen of `screen` pixels.
+#[must_use]
+pub fn opening_window(page: (f64, f64), screen: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (sane(page.0), sane(page.1));
+    let room = |side: u32| (f64::from(side) * SCREEN_SHARE - f64::from(2 * MARGIN)).max(1.0);
+    let scale = OPENING_PIXELS_PER_POINT.min(room(screen.0) / w).min(room(screen.1) / h);
+    let margin = 2 * MARGIN;
+    (pixels(w * scale).saturating_add(margin), pixels(h * scale).saturating_add(margin))
+}
+
+impl View {
+    /// A view of `pages` pages in a window of `window` pixels, at the first page, fitted.
+    #[must_use]
+    pub fn new(pages: u32, window: (u32, u32)) -> Self {
+        Self { pages: pages.max(1), page: 0, zoom: 0, scroll: (0.0, 0.0), window }
+    }
+
+    #[must_use]
+    pub fn page(&self) -> u32 {
+        self.page
+    }
+
+    #[must_use]
+    pub fn pages(&self) -> u32 {
+        self.pages
+    }
+
+    pub fn resize(&mut self, window: (u32, u32)) {
+        self.window = window;
+    }
+
+    /// The scale, in pixels per point, for a page of `page` points.
+    fn scale(&self, page: (f64, f64)) -> f64 {
+        let (w, h) = (sane(page.0), sane(page.1));
+        let room = |side: u32| f64::from(side.saturating_sub(2 * MARGIN).max(1));
+        let fit = (room(self.window.0) / w).min(room(self.window.1) / h);
+        fit * ZOOM_STEP.powi(self.zoom)
+    }
+
+    /// Where page `page` (its size in points) goes in the window, now.
+    #[must_use]
+    pub fn layout(&self, page: (f64, f64)) -> Layout {
+        let scale = self.scale(page);
+        let full = (pixels(sane(page.0) * scale), pixels(sane(page.1) * scale));
+        let axis = |full: u32, window: u32, scroll: f64| -> (u32, u32, i32) {
+            let room = window.saturating_sub(2 * MARGIN);
+            if full <= room {
+                let offset = window.saturating_sub(full) / 2;
+                (0, full, i32::try_from(offset).unwrap_or(0))
+            } else {
+                let length = window.clamp(1, FRAMEBUFFER_SIDE);
+                let max_start = full.saturating_sub(length);
+                let start = floor_pixels(scroll.clamp(0.0, 1.0) * f64::from(full));
+                (start.min(max_start), length, 0)
+            }
+        };
+        let (x, w, dx) = axis(full.0, self.window.0, self.scroll.0);
+        let (y, h, dy) = axis(full.1, self.window.1, self.scroll.1);
+        let dpi_milli = pixels(scale * 72_000.0);
+        Layout { dpi_milli, viewport: (x, y, w, h), dest: (dx, dy) }
+    }
+
+    /// Applies `action`; `page` is the current page's size in points, for scrolling.
+    pub fn act(&mut self, action: Action, page: (f64, f64)) {
+        let last = self.pages.saturating_sub(1);
+        let scale = self.scale(page);
+        let full = (sane(page.0) * scale, sane(page.1) * scale);
+        let fits = (
+            full.0 <= f64::from(self.window.0.saturating_sub(2 * MARGIN)),
+            full.1 <= f64::from(self.window.1.saturating_sub(2 * MARGIN)),
+        );
+        // How far one step scrolls, and how far the viewport may start, as fractions of the page.
+        let step = (
+            SCROLL_SHARE * f64::from(self.window.0) / full.0,
+            SCROLL_SHARE * f64::from(self.window.1) / full.1,
+        );
+        let end = (
+            (1.0 - f64::from(self.window.0) / full.0).max(0.0),
+            (1.0 - f64::from(self.window.1) / full.1).max(0.0),
+        );
+        match action {
+            Action::NextPage => self.go(self.page.saturating_add(1).min(last), (0.0, 0.0)),
+            Action::PreviousPage => self.go(self.page.saturating_sub(1), (0.0, 0.0)),
+            Action::FirstPage => self.go(0, (0.0, 0.0)),
+            Action::LastPage => self.go(last, (0.0, 0.0)),
+            Action::Down if fits.1 || self.scroll.1 >= end.1 => {
+                if self.page < last {
+                    self.go(self.page.saturating_add(1), (self.scroll.0, 0.0));
+                }
+            }
+            Action::Down => self.scroll.1 = (self.scroll.1 + step.1).min(end.1),
+            Action::Up if fits.1 || self.scroll.1 <= 0.0 => {
+                if self.page > 0 {
+                    self.go(self.page.saturating_sub(1), (self.scroll.0, end.1));
+                }
+            }
+            Action::Up => self.scroll.1 = (self.scroll.1 - step.1).max(0.0),
+            Action::Right if fits.0 => self.go(self.page.saturating_add(1).min(last), (0.0, 0.0)),
+            Action::Right => self.scroll.0 = (self.scroll.0 + step.0).min(end.0),
+            Action::Left if fits.0 => self.go(self.page.saturating_sub(1), (0.0, 0.0)),
+            Action::Left => self.scroll.0 = (self.scroll.0 - step.0).max(0.0),
+            Action::ZoomIn => self.zoom_to(self.zoom.saturating_add(1), page),
+            Action::ZoomOut => self.zoom_to(self.zoom.saturating_sub(1), page),
+            Action::ZoomFit => self.zoom_to(0, page),
+        }
+    }
+
+    fn go(&mut self, page: u32, scroll: (f64, f64)) {
+        self.page = page;
+        self.scroll = scroll;
+    }
+
+    /// Zooms to step `zoom`, keeping the same spot of the page in the middle of the window:
+    /// the page's centre when it fitted, else the spot the window's middle was over.
+    fn zoom_to(&mut self, zoom: i32, page: (f64, f64)) {
+        let before = self.scale(page);
+        let middle = |scroll: f64, window: u32, points: f64| {
+            let full = sane(points) * before;
+            if full <= f64::from(window.saturating_sub(2 * MARGIN)) {
+                0.5
+            } else {
+                (scroll + 0.5 * f64::from(window) / full).clamp(0.0, 1.0)
+            }
+        };
+        let centre = (
+            middle(self.scroll.0, self.window.0, page.0),
+            middle(self.scroll.1, self.window.1, page.1),
+        );
+        self.zoom = zoom.clamp(ZOOM_OUT_STEPS, ZOOM_IN_STEPS);
+        let after = self.scale(page);
+        let start = |centre: f64, window: u32, points: f64| {
+            (centre - 0.5 * f64::from(window) / (sane(points) * after)).clamp(0.0, 1.0)
+        };
+        self.scroll =
+            (start(centre.0, self.window.0, page.0), start(centre.1, self.window.1, page.1));
+    }
+}

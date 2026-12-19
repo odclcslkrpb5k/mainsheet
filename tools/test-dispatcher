@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Gate step: the dispatcher (bin/mainsheet) against a stand-in viewer that reports what it got:
+# the magic anywhere in the first KiB and only there, names that look like options, files it
+# must refuse, and that the viewer reads the very file that was opened.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail() { printf 'test-dispatcher: %s\n' "$*" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/bin" "$work/docs"
+cp bin/mainsheet "$work/bin/"
+# The stand-in viewer: its arguments, then a hash of what it reads on stdin.
+cat >"$work/bin/mainsheet-pdf" <<'VIEWER'
+#!/usr/bin/env bash
+printf 'args:%s\n' "$*"
+printf 'stdin:%s\n' "$(sha256sum | cut -d' ' -f1)"
+VIEWER
+chmod +x "$work/bin/mainsheet-pdf"
+run() { "$work/bin/mainsheet" "$@" 2>&1; }
+# Whether the dispatcher handed FILE to the viewer. The output is captured whole before it is
+# matched: `grep -q` on a pipe would stop reading early and fail the run with SIGPIPE.
+accepted() { local out; out=$(run "$@") || true; grep -q '^args:' <<<"$out"; }
+said() { run "$@" || true; }
+
+printf '%%PDF-1.7\nbody\n' >"$work/docs/plain.pdf"
+out=$(run "$work/docs/plain.pdf") || fail "a plain PDF was refused: $out"
+grep -qxF 'args:--stdin --name plain.pdf' <<<"$out" || fail "wrong viewer arguments: $out"
+grep -qxF "stdin:$(sha256sum <"$work/docs/plain.pdf" | cut -d' ' -f1)" <<<"$out" ||
+  fail "the viewer did not read the whole file from its start: $out"
+
+{ head -c 1019 /dev/zero; printf '%%PDF-'; } >"$work/docs/late.pdf"
+accepted "$work/docs/late.pdf" || fail "%PDF- ending at byte 1024 was refused"
+{ head -c 1020 /dev/zero; printf '%%PDF-'; } >"$work/docs/too-late.pdf"
+if accepted "$work/docs/too-late.pdf"; then fail "%PDF- past the first KiB was accepted"; fi
+
+# The magic's hex must match on byte boundaries: "x2 55 04 44 62 d" style straddles must not.
+printf '\x02\x55\x04\x44\x62\xd0' >"$work/docs/straddle"
+if accepted "$work/docs/straddle"; then fail "a straddling hex match was accepted"; fi
+
+printf 'PK\x03\x04 not a pdf\n' >"$work/docs/zip.pdf"
+out=$(run "$work/docs/zip.pdf") && fail "a zip was accepted: $out"
+grep -q 'is not a document Mainsheet can show' <<<"$out" || fail "wrong refusal: $out"
+
+cp "$work/docs/plain.pdf" "$work/docs/-rf.pdf"
+out=$(cd "$work/docs" && "$work/bin/mainsheet" -- -rf.pdf 2>&1) || true
+grep -qxF 'args:--stdin --name -rf.pdf' <<<"$out" || fail "a name like an option was not passed safely: $out"
+said -rf.pdf | grep -q '^usage' || fail "an option-like argument without -- was not refused"
+said "$work/docs/missing.pdf" | grep -q 'not a file' || fail "a missing file was not refused"
+said "$work/docs" | grep -q 'not a file' || fail "a directory was not refused"
+said | grep -q '^usage' || fail "no arguments was not refused"
+said a b | grep -q '^usage' || fail "two files were not refused"
+said --version | grep -qxF 'mainsheet @VERSION@' || fail "--version"
+out=$(run --render --size 128 --output "$work/t.png" "$work/docs/plain.pdf") || fail "render options were refused: $out"
+grep -qxF "args:--stdin --name plain.pdf --render --size 128 --output $work/t.png" <<<"$out" ||
+  fail "render options were not passed on: $out"
+said --render --helper /tmp/evil "$work/docs/plain.pdf" | grep -q '^usage' ||
+  fail "an option outside the allowed list was passed on"
+said --output "$work/docs/plain.pdf" | grep -q '^usage' || fail "an option without its value was accepted"
+printf 'test-dispatcher: ok\n'

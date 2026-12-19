@@ -1,0 +1,19 @@
+[package]
+name = "mainsheet-viewer"
+description = "The viewer core every format shares: supervising the render helper, navigation, layout, the event loop. No parser code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+test = false
+
+[dependencies]
+mainsheet-sandbox.workspace = true
+mainsheet-ipc.workspace = true
+mainsheet-display.workspace = true
+
+[lints]
+workspace = true

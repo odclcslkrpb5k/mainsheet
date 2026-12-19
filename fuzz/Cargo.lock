@@ -98,10 +98,15 @@ dependencies = [
  "mainsheet-bytes",
  "mainsheet-filters",
  "mainsheet-flate",
+ "mainsheet-ipc",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
  "miniz_oxide",
 ]
+
+[[package]]
+name = "mainsheet-ipc"
+version = "0.1.0"
 
 [[package]]
 name = "mainsheet-pdf-interp"
