@@ -99,7 +99,7 @@ Configuration and key bindings will be documented here as they land.
 You need only Docker. Everything else runs in a pinned container.
 
 ```sh
-./check                        # the one gate (18 steps); stamps the tree so it can be pushed
+./check                        # the one gate (19 steps); stamps the tree so it can be pushed
 ./dev cargo test               # any command, in the dev container
 ./dev tools/prove-checks       # plants one bug per control; each must fail the gate at its step
 ./dev tools/fuzz 60            # fuzz every target for 60 s each

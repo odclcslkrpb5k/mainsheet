@@ -208,6 +208,10 @@ plant_dict_keys_deduplicated_quadratically() {
   perl -0pi -e 's/(            if entries\.len\(\) >= self\.limits\.max_container_len \{)/            if entries.iter().any(|(k, _)| *k == key) {\n                continue;\n            }\n$1/' \
     crates/pdf-syntax/src/parser.rs
 }
+plant_xref_row_zero_unguarded() {
+  # Without the guard, /W [0 0 0] reaches chunks_exact(0), which panics: a new panic site.
+  perl -0pi -e 's/    if row == 0 \{\n        return Err\(Error::BadXref\);\n    \}\n//' crates/pdf-syntax/src/xref.rs
+}
 plant_overflow_checks_off() {
   sed -i 's/^overflow-checks = true$/overflow-checks = false/' Cargo.toml
 }
@@ -296,6 +300,7 @@ plants=(
   "repair_unwindowed|tests|repair_is_linear_in_unterminated_objects"
   "length_check_scans_comments|tests|wrong_lengths_find_endstream_without_rescanning"
   "dict_keys_deduplicated_quadratically|tests|wide dictionary: cost per byte grew"
+  "xref_row_zero_unguarded|panic sites (reviewed inventory)|xref::stream_section -> core::panicking::panic_fmt"
   "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
   "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
   "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"

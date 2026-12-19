@@ -1,0 +1,85 @@
+# Panic sites in the decoder crates' release build: written by ./dev tools/panic-sites --record,
+# checked by the gate. Each line is "crate: function -> panic entry"; a new line is a new way to
+# panic and must be reviewed before it is recorded. Cleanup pads and allocation failures are not
+# listed (see the tool). The helper contains a panic (one page fails, ER-5): this is a second line.
+#
+# Reviewed 2026-12-19 (66 sites):
+# - std's BTreeMap, sort, OnceCell and drop internals: invariant checks of std itself.
+# - RefCell borrows in Document (catalog, get, lookup, length_token, object_stream, open,
+#   rebuild, trailer, ...): every borrow ends with its statement (values are copied or cloned
+#   out; the one if-let only returns), so no borrow is live when a rebuild takes the table.
+# - filters predictor undo -> panic_fmt: chunks(row) with row = ceil(colors * bits * columns / 8),
+#   all validated to at least 1, so never chunks(0); the optimizer cannot see it.
+# - add-overflow in bytes::find, filters decode/undo, Lexer::next, object_count, rebuild: usize
+#   counters bounded by slice lengths or entry counts, which cannot reach usize::MAX.
+# - unwrap_failed, slice_index_fail and panic in open, resolve, object_stream,
+#   parse_object_stream: inlined std BTreeMap and slice code. Our own slicing goes through get
+#   and split_at_checked; the two zero-size hazards, windows(needle.len()) and
+#   chunks_exact(row), are guarded (needle non-empty, row non-zero) and the optimizer uses the
+#   guards: neither appears here. The plant xref_row_zero_unguarded proves the second.
+bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
+filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
+filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
+filters: mainsheet_filters::decode -> core::panicking::panic_const::panic_const_add_overflow
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::slice::index::slice_index_fail
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::remove::<u32> -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::slice::index::slice_index_fail
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>> -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>> -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, alloc::rc::Rc<mainsheet_pdf_syntax::document::ObjectStreamCache>>>::dying_next -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, core::option::Option<alloc::rc::Rc<mainsheet_pdf_syntax::object::Object>>>>::dying_next -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, mainsheet_pdf_syntax::xref::Entry>>::dying_next -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::option::unwrap_failed
+pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::slice::index::slice_index_fail
+pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::bulk_steal_left -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::bulk_steal_right -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::merge_tracking_child_edge::<alloc::alloc::Global> -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, alloc::collections::btree::set_val::SetValZST, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, alloc::collections::btree::set_val::SetValZST>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic
+pdf-syntax: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, alloc::collections::btree::set_val::SetValZST, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, alloc::collections::btree::set_val::SetValZST>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic_fmt
+pdf-syntax: <core::cell::once::OnceCell<alloc::vec::Vec<usize>>>::try_init::<<core::cell::once::OnceCell<alloc::vec::Vec<usize>>>::get_or_init<<mainsheet_pdf_syntax::document::Document>::endstream_index::{closure#0}>::{closure#0}, !> -> core::panicking::panic_fmt
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::catalog -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::cell::panic_already_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::is_encrypted -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::panicking::panic_const::panic_const_add_overflow
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::panicking::panic
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::slice::index::slice_index_fail
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::cell::panic_already_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::panicking::panic
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::slice::index::slice_index_fail
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::pages -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::cell::panic_already_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::panicking::panic_const::panic_const_add_overflow
+pdf-syntax: <mainsheet_pdf_syntax::document::Document>::trailer -> core::cell::panic_already_mutably_borrowed
+pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::next -> core::panicking::panic_const::panic_const_add_overflow
+pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::option::unwrap_failed
+pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::panicking::panic
+pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::slice::index::slice_index_fail
+pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::map::BTreeMap<u32, (usize, usize)>> -> core::option::unwrap_failed
+pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::set::BTreeSet<u32>> -> core::option::unwrap_failed
+pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::set::BTreeSet<usize>> -> core::option::unwrap_failed
+pdf-syntax: core::slice::sort::stable::quicksort::quicksort::<(u32, mainsheet_pdf_syntax::xref::Entry), <[(u32, mainsheet_pdf_syntax::xref::Entry)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>>::{closure#0}>::{closure#0}> -> core::panicking::panic_fmt
+pdf-syntax: core::slice::sort::stable::quicksort::quicksort::<(u32, mainsheet_pdf_syntax::xref::Entry), <[(u32, mainsheet_pdf_syntax::xref::Entry)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>>::{closure#0}>::{closure#0}> -> core::slice::index::slice_index_fail
+pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::option::unwrap_failed
+pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::panicking::panic
+pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::slice::index::slice_index_fail
+pdf-syntax: mainsheet_pdf_syntax::parser::mainsheet_find -> core::panicking::panic_const::panic_const_add_overflow
