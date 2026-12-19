@@ -1,6 +1,6 @@
 # Fuzz targets (TS-16): outside the workspace with their own lockfile, built by cargo-fuzz on the
-# pinned nightly (FUZZ_NIGHTLY). The gate formats, checks and denies this crate on stable;
-# tools/fuzz runs it. The seeds replay as an ordinary test (crates/bytes/tests/seeds.rs).
+# pinned nightly (FUZZ_NIGHTLY). The gate checks and denies this crate on stable; tools/fuzz runs
+# it. Each target's committed seeds (fuzz/seeds/<target>) replay as ordinary tests.
 [workspace]
 
 [package]
@@ -16,10 +16,35 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 mainsheet-bytes = { path = "../crates/bytes" }
+mainsheet-flate = { path = "../crates/flate" }
+mainsheet-filters = { path = "../crates/filters" }
+mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 [[bin]]
 name = "reader"
 path = "fuzz_targets/reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inflate"
+path = "fuzz_targets/inflate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "filters"
+path = "fuzz_targets/filters.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf"
+path = "fuzz_targets/pdf.rs"
 test = false
 doc = false
 bench = false

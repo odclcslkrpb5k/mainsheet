@@ -1,0 +1,3 @@
+# A test that hangs fails instead of stalling the gate: slow after 30 s, killed after 2 minutes.
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }

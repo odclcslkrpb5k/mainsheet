@@ -124,6 +124,12 @@ access, no lasting effect, and no denial of service beyond the page being poison
   and `std::fs`.
 - **Allocation is fallible.** The helper calls `try_reserve` and checks sizes before allocating,
   so a decompression bomb becomes a `Result`.
+- **One meter per document (M1).** Every byte the lexer reads, every byte a filter reads or
+  writes, every cross-reference entry and every page-tree node draws on it, so total work is
+  linear in the file's size whatever the document asks for. Decoded data, including the
+  object-stream cache, has its own cap. Indirect lengths are read as one token, object-stream
+  objects only within their own slots, repair in windows, and `endstream` from an index built
+  once. `crates/pdf-syntax/tests/hostile.rs` holds an attack for each.
 - **Per-page fuel is deterministic.** It counts operators, Type 4 function operations, decoded
   bytes, path segments and image pixels, so runaway work is testable and doesn't depend on the
   clock.
@@ -225,8 +231,13 @@ listed for review, and the gate diffs that list against what is actually linked.
   committed. The README headline is the percentage of corpus pages that match.
 - **Corpus.** It is fetched by sha256 into `.cache/corpus/` against a committed manifest. Malicious
   samples are never committed.
-- **Validation.** Validation code is generated from the Arlington PDF Model, which eliminates a
-  hand-typed object grammar.
+- **Structure check (M1).** `tools/corpus-check` judges our page count and every page's size
+  (crop box, rotation, `/UserUnit`) against every oracle that rendered the document. The verdicts
+  are `ok`, `ok-refused` (every reader refuses it), `triage` (the oracles disagree; we side with
+  one), `no-verdict` and `FAIL`. `--record` commits them to `docs/accuracy/structure.txt`.
+- **Validation.** Generating object validation from the Arlington PDF Model was planned for M1. It
+  moves to M3–M4, where the interpreter reads typed dictionaries. The syntax layer is deliberately
+  grammar-free and tolerant, so there is nothing for it to validate yet (decided 2026-12-18).
 
 ## 9. Testing and the gate
 
@@ -284,7 +295,7 @@ each milestone's definition of done.
 | | Milestone | Done when |
 |---|---|---|
 | M0 | Tooling | **Done 2026-12-18.** Dev and oracle images; `./check` (18 steps), `prove-checks` (44 plants) and the pre-push stamp; signed-release tooling with its install test; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the sandbox proven (filter, not strict mode); the TTFF baseline; corpus fetch. The screen-grab probe moves to M3, where there is a viewer to measure |
-| M1 | PDF syntax | Lexer, xref with repair, object streams, stream filters (flate, lzw, a85, ahx, rl); fuzzed, property-tested, mutation-tested |
+| M1 | PDF syntax | **Done 2026-12-18.** Lexer, xref (tables, streams, hybrids, `/Prev`) with repair, object streams, the page tree; inflate and the filters written from scratch. 211 corpus documents: 0 failures against the oracles. Fuzzed, property-tested, mutation-tested |
 | M2 | Raster core | Paths, anti-aliasing, strokes, dashes, clipping, device colour, matched against the oracles on vector-only pages |
 | M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release |
 | M4 | Fonts | TrueType, CFF, Type1, Type3, encodings and CMaps, base-14 substitutes |

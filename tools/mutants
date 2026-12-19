@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Mutation testing (TS-5) of the decoder crates, in the build container:
+#   ./dev tools/mutants [PACKAGE...]      default: every crate that reads document bytes
+#
+# cargo-mutants builds each mutant in its own copy of the tree. A shared CARGO_TARGET_DIR would
+# make parallel copies overwrite each other's binaries and test the wrong build (TS-8; it
+# happened on 2026-12-18 and reported 166 false "missed"), so it is unset here, for every run.
+# Read the result in .cache/mutants/mutants.out/missed.txt and timeout.txt, not the exit status.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+unset CARGO_TARGET_DIR
+packages=("$@")
+if ((${#packages[@]} == 0)); then
+  packages=(mainsheet-bytes mainsheet-flate mainsheet-filters mainsheet-pdf-syntax)
+fi
+args=()
+for p in "${packages[@]}"; do args+=(--package "$p"); done
+# A fresh output directory: a run that fails before testing must not report the last run's counts.
+rm -rf .cache/mutants
+# cargo-mutants exits non-zero when it finds missed mutants; that is a result to read, not a
+# failure of the run. A run that produced no outcomes is a failure.
+cargo mutants "${args[@]}" -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
+out=.cache/mutants/mutants.out
+[[ -s "$out/outcomes.json" ]] || { printf 'mutants: the run produced no outcomes\n' >&2; exit 1; }
+printf 'mutants: %s caught, %s missed, %s timeouts, %s unviable (see %s/missed.txt)\n' \
+  "$(grep -c . "$out/caught.txt" || true)" "$(grep -c . "$out/missed.txt" || true)" \
+  "$(grep -c . "$out/timeout.txt" || true)" "$(grep -c . "$out/unviable.txt" || true)" "$out"

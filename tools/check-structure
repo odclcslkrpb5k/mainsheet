@@ -18,7 +18,7 @@ code_grep() { # pattern, paths...
 }
 
 # Crates that are test fixtures or tooling, not product code: exempt from the no-panic block.
-fixtures=(crates/cp3 crates/sandbox-proof crates/lint-canary)
+fixtures=(crates/cp3 crates/sandbox-proof crates/lint-canary crates/pdf-probe)
 is_fixture() { local f; for f in "${fixtures[@]}"; do [[ "$1" == "$f" ]] && return 0; done; return 1; }
 
 # 1. [workspace.lints] reaches only members that opt in; one that does not is silently unlinted

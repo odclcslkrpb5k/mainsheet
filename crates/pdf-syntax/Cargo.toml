@@ -1,0 +1,23 @@
+[package]
+name = "mainsheet-pdf-syntax"
+description = "PDF file structure: lexer, objects, cross-reference tables and streams, repair, object streams, the page tree."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dependencies]
+mainsheet-filters.workspace = true
+
+[dev-dependencies]
+mainsheet-flate.workspace = true
+proptest.workspace = true
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

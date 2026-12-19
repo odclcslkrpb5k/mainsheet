@@ -1,0 +1,14 @@
+[package]
+name = "mainsheet-pdf-probe"
+description = "Test tool: opens PDFs with mainsheet-pdf-syntax and reports structure, for comparison with the oracles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+mainsheet-pdf-syntax.workspace = true
+
+[lints]
+workspace = true

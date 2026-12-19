@@ -1,7 +1,12 @@
 # Minimum non-ignored tests per test binary (tools/check-test-floor). Raise a floor when tests are
 # added; lowering one is a decision to record in the commit message.
-mainsheet-bytes::reader 10
+mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
 mainsheet-cp3::bin/mainsheet-cp3 1
+mainsheet-filters::filters 19
+mainsheet-flate::inflate 22
+mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
+mainsheet-pdf-syntax::document 41
+mainsheet-pdf-syntax::hostile 21
 mainsheet-sandbox 6
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4

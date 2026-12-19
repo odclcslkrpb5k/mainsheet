@@ -1,0 +1,16 @@
+# M1 spike: inflate throughput against miniz_oxide on PDF-like data. Not gated, not shipped.
+[workspace]
+
+[package]
+name = "inflate-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+mainsheet-flate = { path = "../../crates/flate" }
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+debug = false

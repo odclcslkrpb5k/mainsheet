@@ -6,6 +6,10 @@ members = ["crates/*"]
 default-members = [
     "crates/bytes",
     "crates/cp3",
+    "crates/filters",
+    "crates/flate",
+    "crates/pdf-probe",
+    "crates/pdf-syntax",
     "crates/sandbox",
     "crates/sandbox-proof",
 ]
@@ -21,8 +25,13 @@ publish = false
 # justified in docs/dependencies.md (TC-7).
 [workspace.dependencies]
 mainsheet-sandbox = { path = "crates/sandbox" }
+mainsheet-flate = { path = "crates/flate" }
+mainsheet-filters = { path = "crates/filters" }
+mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
 # Tests only: property tests for every parser (TS-16).
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# Tests only: the reference inflate/deflate for differential tests of mainsheet-flate.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 # The paranoid Rust rules (docs/plan.md §5). Every member opts in with `[lints] workspace = true`
 # (tools/check-structure enforces it); crates/lint-canary proves each lint below still fires.

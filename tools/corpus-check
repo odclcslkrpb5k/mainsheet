@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# The structure check against the oracles (docs/plan.md §8, M1). For every corpus document, our
+# page count and each page's size at 72 dpi (after the crop box, rotation and /UserUnit; ±1 px,
+# the oracles' own rounding) are judged against every oracle that rendered it:
+#
+#   ok           we agree with every oracle that rendered it
+#   ok-refused   no oracle could render it, and we refused it too
+#   triage       the oracles disagree with each other and we agree with one of them
+#   no-verdict   no oracle could render it, but we opened it (nothing to judge against)
+#   FAIL         we disagree with every oracle that rendered it, or refused what one rendered
+#
+# Run on the host:  tools/corpus-check [--record] [CORPUS_DIR]   (default .cache/corpus)
+# Exits 1 on any FAIL. --record writes the verdicts to docs/accuracy/structure.txt, committed, so
+# a change in any document's verdict shows as a diff.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+record=0
+if [[ "${1:-}" == --record ]]; then record=1; shift; fi
+corpus=${1:-.cache/corpus}
+out=.cache/oracle/corpus-check
+[[ -d "$corpus" ]] || { printf 'corpus-check: no %s (run ./dev tools/corpus-fetch)\n' "$corpus" >&2; exit 2; }
+rm -rf "$out"
+ORACLE_DPIS=72 tools/oracle-render "$corpus" "$out" >/dev/null
+mapfile -t files < <(find "$corpus" -maxdepth 1 -name '*.pdf' -printf '%f\n' | sort)
+((${#files[@]} > 0)) || { printf 'corpus-check: no PDFs in %s\n' "$corpus" >&2; exit 2; }
+probe=$(./dev bash -c 'export CARGO_TARGET_DIR=/work/.cache/target
+  cargo build --release --locked --quiet -p mainsheet-pdf-probe &&
+  .cache/target/release/mainsheet-pdf-probe "$@"' _ "${files[@]/#/$corpus/}")
+
+ppm_size() { head -c 32 -- "$1" | sed -n 2p | tr ' ' x; }
+near() { # WxH WxH: within one pixel on each axis; anything not WxH is never near
+  [[ "$1" =~ ^[0-9]+x[0-9]+$ && "$2" =~ ^[0-9]+x[0-9]+$ ]] || return 1
+  local aw ah bw bh
+  IFS=x read -r aw ah <<<"$1"
+  IFS=x read -r bw bh <<<"$2"
+  ((aw - bw <= 1 && bw - aw <= 1 && ah - bh <= 1 && bh - ah <= 1))
+}
+
+declare -A tally=()
+fail=0
+verdicts=.cache/oracle/structure.txt
+: >"$verdicts"
+for name in "${files[@]}"; do
+  # The probe's line for exactly this name (its first field), and the oracles' status file:
+  # either missing means a tool broke, which is a failure, never a pass.
+  line=$(awk -F'\t' -v n="$name" '$1 == n { print; exit }' <<<"$probe")
+  if [[ -z "$line" || ! -f "$out/$name/status" ]]; then
+    verdict=FAIL detail="no probe output or no oracle status: a tool failed"
+    tally[$verdict]=$((${tally[$verdict]:-0} + 1))
+    fail=1
+    printf '%-11s %-40s %s\n' "$verdict" "$name" "$detail" | tee -a "$verdicts"
+    continue
+  fi
+  IFS=$'\t' read -r _ status table count sizes failed <<<"$line"
+  oracles=()
+  for o in mupdf pdfium; do
+    grep -q "^$o ok " "$out/$name/status" && oracles+=("$o")
+  done
+  verdict="" detail=""
+  if ((${#oracles[@]} == 0)); then
+    if [[ "$status" == ok ]]; then verdict=no-verdict detail="we opened it ($count pages); no oracle could"
+    else verdict=ok-refused detail="${status#error: }"; fi
+  elif [[ "$status" != ok ]]; then
+    verdict=FAIL detail="we refused it (${status#error: }); ${oracles[*]} rendered it"
+  else
+    IFS=' ' read -r -a ours <<<"$sizes"
+    agree=() disagree=()
+    for o in "${oracles[@]}"; do
+      theirs=$(sed -n "s/^$o ok \([0-9]*\) pages$/\1/p" "$out/$name/status")
+      same=1
+      [[ "$theirs" == "$count" ]] || same=0
+      for i in "${!ours[@]}"; do
+        ((same)) || break
+        near "${ours[$i]}" "$(ppm_size "$out/$name/$o/72/page-$((i + 1)).ppm")" || {
+          same=0
+          detail+=" p$((i + 1)): ours ${ours[$i]}, $o $(ppm_size "$out/$name/$o/72/page-$((i + 1)).ppm");"
+        }
+      done
+      ((same)) && agree+=("$o") || disagree+=("$o")
+    done
+    if ((${#disagree[@]} == 0)); then verdict=ok detail="$count pages, $table; not decoded: $failed"
+    elif ((${#agree[@]} > 0)); then verdict=triage detail="agrees with ${agree[*]}, not ${disagree[*]}:$detail"
+    else verdict=FAIL detail="pages ours $count; disagrees with ${disagree[*]}:$detail"; fi
+  fi
+  tally[$verdict]=$((${tally[$verdict]:-0} + 1))
+  [[ "$verdict" == FAIL ]] && fail=1
+  printf '%-11s %-40s %s\n' "$verdict" "$name" "$detail" | tee -a "$verdicts"
+done
+summary=""
+for v in ok ok-refused triage no-verdict FAIL; do summary+=" $v ${tally[$v]:-0},"; done
+printf 'corpus-check: %d documents:%s\n' "${#files[@]}" "${summary%,}" | tee -a "$verdicts"
+if ((record)); then
+  mkdir -p docs/accuracy
+  {
+    printf '# Structure verdicts: page count and page sizes against MuPDF and PDFium.\n'
+    printf '# Written by tools/corpus-check --record; corpus/manifest.tsv names the documents.\n'
+    cat "$verdicts"
+  } >docs/accuracy/structure.txt
+fi
+exit "$fail"

@@ -14,10 +14,21 @@ no_verify='(^|[^[:alnum:]_-])--no-v[a-z]*([^[:alnum:]_-]|$)'
 # an allowed line carry a bypass on the next one.
 allowed_hooks_path='^[[:space:]]*git config core\.hooksPath \.githooks[[:space:]]*$'
 
+# A push that rewrites or deletes remote history (SH-6): any --force variant, --mirror, --delete,
+# a short option cluster holding f or d, a +refspec, or a :refspec. main has no branch protection
+# (docs/host-settings.md; owner, 2026-12-18), so this hook is what keeps the history append-only.
+# It judges every command that runs a git push, so `git push && rm -f x` is refused too: split it.
+# Any words between git and push (options such as -C DIR take arguments): over-matching only
+# makes the rewrite check run more often, never less.
+git_push='(^|[^[:alnum:]_-])git([[:space:]].*)?[[:space:]]push([^[:alnum:]_-]|$)'
+rewrite='(^|[[:space:]])(--force[a-z-]*|--mirror|--delete|-[a-zA-Z]*[fd][a-zA-Z]*|\+[^[:space:]]+|:[^[:space:]]+)([[:space:]]|$)'
+
 if grep -qw git <<<"$cmd" && grep -qE -- "$no_verify" <<<"$cmd"; then
   reason="--no-verify (or an abbreviation of it) skips the git hooks, including the pre-push gate."
 elif grep -qi 'core\.hookspath' <<<"$cmd" && ! [[ "$cmd" =~ $allowed_hooks_path ]]; then
   reason="Changing core.hooksPath bypasses the pre-push gate."
+elif grep -qE -- "$git_push" <<<"$cmd" && grep -qE -- "$rewrite" <<<"$cmd"; then
+  reason="A force-push, mirror, deletion or +/: refspec rewrites remote history, which never happens here (SH-6)."
 fi
 
 if [[ -n "$reason" ]]; then

@@ -86,6 +86,10 @@ plant_push_guard_allows_no_verify() {
   sed -i "s/^no_verify=.*/no_verify='^planted-never-matches\$'/" .claude/hooks/guard-push
 }
 
+plant_push_guard_allows_force() {
+  sed -i "s/^rewrite=.*/rewrite='^planted-never-matches\$'/" .claude/hooks/guard-push
+}
+
 # --- format and lints ----------------------------------------------------------------------
 plant_unformatted() {
   printf '\npub fn   planted( ) {}\n' >> crates/bytes/src/lib.rs
@@ -151,6 +155,54 @@ plant_arena_reuses_across_classes() {
   sed -i 's/^        let Some(class) = class_of(layout) else { return ptr::null_mut() };$/        let Some(class) = class_of(layout).map(|_| 0) else { return ptr::null_mut() };/' \
     crates/sandbox/src/arena.rs
 }
+# --- M1: codecs and PDF structure ------------------------------------------------------------
+plant_inflate_distance_unchecked() {
+  sed -i 's/^                \.checked_sub(distance)$/                .checked_sub(distance.min(available))/' crates/flate/src/lib.rs
+}
+plant_inflate_limit_ignored() {
+  sed -i 's/^        if wanted > self\.limit {$/        if wanted > self.limit.saturating_add(usize::MAX) {/' crates/flate/src/lib.rs
+}
+plant_lzw_early_change_ignored() {
+  sed -i 's/^        Filter::Lzw => lzw::decode(input, params\.early_change, limit),$/        Filter::Lzw => lzw::decode(input, true, limit),/' crates/filters/src/lib.rs
+}
+plant_png_up_uses_left() {
+  sed -i 's/^                    2 => x\.wrapping_add(b),$/                    2 => x.wrapping_add(c),/' crates/filters/src/predictor.rs
+}
+plant_xref_prev_loop_unguarded() {
+  sed -i 's/^        if !visited\.insert(offset) {$/        if !visited.insert(offset) \&\& visited.is_empty() {/' crates/pdf-syntax/src/xref.rs
+}
+plant_repair_disabled() {
+  sed -i 's/^        if !document\.repaired\.get() {$/        if document.repaired.get() {/' crates/pdf-syntax/src/document.rs
+}
+plant_nesting_unlimited() {
+  sed -i 's/^        if depth > self\.limits\.max_depth {$/        if depth > self.limits.max_depth.saturating_add(usize::MAX) {/' crates/pdf-syntax/src/parser.rs
+}
+plant_page_cycle_unguarded() {
+  sed -i 's/^            if !walk\.seen\.insert(r\.num) {$/            if !walk.seen.insert(r.num) \&\& walk.seen.is_empty() {/' crates/pdf-syntax/src/pages.rs
+}
+# --- M1 review: hostile documents -------------------------------------------------------------
+plant_decode_budget_ignored() {
+  sed -i 's/^        let limit = limits\.max_stream_bytes\.min(meter\.decoded_remaining());$/        let limit = limits.max_stream_bytes.max(meter.decoded_remaining());/' \
+    crates/pdf-syntax/src/document.rs
+}
+plant_free_entries_dropped() {
+  sed -i 's/^            } else if num != 0 {$/            } else if num == u32::MAX {/' crates/pdf-syntax/src/xref.rs
+}
+plant_generation_unchecked() {
+  sed -i 's/^                } else if found\.generation != reference\.generation {$/                } else if found.generation == u16::MAX \&\& reference.generation == 0 {/' \
+    crates/pdf-syntax/src/document.rs
+}
+plant_lengths_resolved_recursively() {
+  sed -i 's/^        self\.length_token(reference, true)$/        self.get(reference).ok().and_then(|o| o.as_int())/' crates/pdf-syntax/src/document.rs
+}
+plant_repair_unwindowed() {
+  # A candidate with no later endobj parses to the end of the file instead of the next candidate.
+  sed -i 's/^            (Some(c), None) => c,$/            (Some(c), None) => data.len().max(c),/' crates/pdf-syntax/src/xref.rs
+}
+plant_length_check_scans_comments() {
+  perl -0pi -e "s/\.take\(16\)\n(\s+)\.take_while\(\|&&b\| is_white\(b\)\)/.take_while(|&&b| is_white(b) || b == b'%')/" \
+    crates/pdf-syntax/src/parser.rs
+}
 plant_overflow_checks_off() {
   sed -i 's/^overflow-checks = true$/overflow-checks = false/' Cargo.toml
 }
@@ -206,6 +258,7 @@ plants=(
   "unquoted_shell_variable|shell scripts \(shellcheck\)|SC2086"
   "script_not_executable|shell scripts \(shellcheck\)|tools/wait-for: committed as 100644, not executable"
   "push_guard_allows_no_verify|push guard|FAIL: expected deny, got allow"
+  "push_guard_allows_force|push guard|FAIL: expected deny, got allow: git push --force"
   "unformatted|format|^Diff in .*/crates/bytes/src/lib.rs"
   "indexing_in_bytes|clippy|indexing may panic"
   "arithmetic_in_bytes|clippy|arithmetic operation that can potentially result in unexpected side-effects"
@@ -223,6 +276,20 @@ plants=(
   "take_reads_one_short|tests|reads_in_order_and_reports_the_end|any_sequence_of_reads_stays_in_bounds"
   "filter_allows_fd3|tests|allows_only_reads_and_writes_on_the_three_standard_descriptors"
   "arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded"
+  "inflate_distance_unchecked|tests|a_reference_before_the_start_is_refused"
+  "inflate_limit_ignored|tests|the_limit_stops_output_exactly_there|a_bomb_is_stopped_at_the_limit"
+  "lzw_early_change_ignored|tests|round_trips"
+  "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
+  "xref_prev_loop_unguarded|tests|a_prev_loop_ends"
+  "repair_disabled|tests|wrong_offsets_are_repaired_by_scanning|a_file_with_no_table_at_all_is_repaired"
+  "nesting_unlimited|tests|nesting_past_the_limit_is_refused_not_a_stack_overflow"
+  "page_cycle_unguarded|tests|a_page_tree_cycle_ends_and_keeps_the_pages_found"
+  "decode_budget_ignored|tests|the_decode_budget_spans_every_stream"
+  "free_entries_dropped|tests|a_freed_object_stays_freed_and_generations_must_match"
+  "generation_unchecked|tests|a_freed_object_stays_freed_and_generations_must_match"
+  "lengths_resolved_recursively|tests|a_chain_of_indirect_lengths_does_not_recurse"
+  "repair_unwindowed|tests|repair_is_linear_in_unterminated_objects"
+  "length_check_scans_comments|tests|wrong_lengths_find_endstream_without_rescanning"
   "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
   "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
   "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"

@@ -1,0 +1,214 @@
+# Structure verdicts: page count and page sizes against MuPDF and PDFium.
+# Written by tools/corpus-check --record; corpus/manifest.tsv names the documents.
+ok          alphatrans.pdf                           1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          annotation-border-styles.pdf             1 pages, table; not decoded: 0
+ok          annotation-freetext.pdf                  1 pages, table; not decoded: 0
+ok          annotation-ink-without-appearance.pdf    1 pages, table; not decoded: 0
+ok          annotation-line.pdf                      1 pages, table; not decoded: 0
+ok          annotation-polyline-polygon.pdf          1 pages, repaired; not decoded: 0
+ok          annotation-squiggly.pdf                  1 pages, table; not decoded: 0
+ok          annotation-text-widget.pdf               1 pages, table; not decoded: 0
+ok          annotation_unbalanced_restore.pdf        1 pages, table; not decoded: 0
+ok          arabic_rtl_logical_order.pdf             1 pages, table; not decoded: 0
+ok          asciihexdecode.pdf                       1 pages, table; not decoded: 0
+ok          auth-event-ef-open.pdf                   1 pages, table; not decoded: 1 Crypt: a filter this decoder does not handle
+ok          axial_shading_pattern_matrix.pdf         1 pages, table; not decoded: 0
+ok          bad-PageLabels.pdf                       1 pages, table; not decoded: 0
+ok          bitmap-composite-and-xnor.pdf            1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-composite-or-xor-replace-refine.pdf 1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-halftone-10bpp.pdf                1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-halftone-skip-dummy.pdf           1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-halftone-template1.pdf            1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-p32-eof.pdf                       1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-refine-page.pdf                   1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-refine-template1-tpgron.pdf       1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-stripe-single-no-end-of-stripe.pdf 1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-negative-sbdsoffset.pdf    1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-symbolrefineone-template1.pdf 1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-symhuffrefineone.pdf       1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-symhuffuncompressed-texthuff.pdf 1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-textcomposite.pdf          1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-texthuffrefinecustompos.pdf 1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-symbol-textrefine.pdf             1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-template1-customat-tpgdon.pdf     1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-template2.pdf                     1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          bitmap-template3-tpgdon.pdf              1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          blendmode.pdf                            1 pages, table; not decoded: 0
+ok          bug1019475_1.pdf                         1 pages, table; not decoded: 0
+ok          bug1028735.pdf                           1 pages, table; not decoded: 0
+ok          bug1068432.pdf                           1 pages, table; not decoded: 0
+ok          bug1157493.pdf                           1 pages, table; not decoded: 0
+ok          bug1252420.pdf                           1 pages, table; not decoded: 0
+ok          bug1473809.pdf                           1 pages, table; not decoded: 0
+ok          bug1539074.pdf                           1 pages, table; not decoded: 0
+ok          bug1669099.pdf                           1 pages, table; not decoded: 0
+ok          bug1708041.pdf                           6 pages, table; not decoded: 0
+ok          bug1782564.pdf                           1 pages, table; not decoded: 0
+ok          bug1811510.pdf                           1 pages, table; not decoded: 0
+ok          bug1825002.pdf                           1 pages, table; not decoded: 0
+ok          bug1865341.pdf                           1 pages, table; not decoded: 0
+ok          bug1873345.pdf                           1 pages, table; not decoded: 0
+ok          bug1898053_minimal.pdf                   1 pages, table; not decoded: 0
+ok          bug1934157.pdf                           1 pages, table; not decoded: 0
+triage      bug1947248_forms.pdf                     agrees with mupdf, not pdfium: p1: ours 1836x2376, pdfium 612x792;
+ok          bug1980958.pdf                           1 pages, repaired; not decoded: 0
+ok          bug2013793.pdf                           1 pages, table; not decoded: 0
+ok          bug2035197_1.pdf                         1 pages, table; not decoded: 0
+ok          bug2086012.pdf                           1 pages, table; not decoded: 0
+ok          bug766086.pdf                            1 pages, table; not decoded: 0
+ok          bug852992_reduced.pdf                    1 pages, table; not decoded: 0
+ok          bug866395.pdf                            1 pages, table; not decoded: 0
+ok          bug894572.pdf                            1 pages, table; not decoded: 0
+ok          bug921409.pdf                            1 pages, table; not decoded: 0
+ok          canvas.pdf                               2 pages, table; not decoded: 3 DCTDecode: a filter this decoder does not handle
+ok          ccitt_EndOfBlock_false.pdf               1 pages, table; not decoded: 6 CCITTFaxDecode: a filter this decoder does not handle
+ok          cid_cff.pdf                              1 pages, table; not decoded: 0
+ok          close-path-bug.pdf                       1 pages, repaired; not decoded: 0
+ok          cmykjpeg.pdf                             1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          colorspace_atan.pdf                      1 pages, table; not decoded: 0
+ok          ContentStreamCycleType3insideType3.pdf   1 pages, table; not decoded: 0
+ok          dates.pdf                                1 pages, table; not decoded: 0
+ok          devicen.pdf                              1 pages, table; not decoded: 0
+ok          doc_1_3_pages.pdf                        3 pages, table; not decoded: 0
+ok          evaljs.pdf                               2 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          file_pdfjs_form.pdf                      1 pages, table; not decoded: 0
+ok          font_ascent_descent.pdf                  1 pages, table; not decoded: 0
+ok          franz.pdf                                1 pages, table; not decoded: 0
+ok          function_based_shading.pdf               1 pages, table; not decoded: 0
+ok          helloworld-bad.pdf                       1 pages, repaired; not decoded: 0
+ok          highlight_popup.pdf                      1 pages, table; not decoded: 0
+ok          inks_basic.pdf                           1 pages, table; not decoded: 0
+ok          issue10301.pdf                           1 pages, table; not decoded: 0
+ok          issue1045.pdf                            1 pages, table; not decoded: 0
+ok          issue10572.pdf                           1 pages, table; not decoded: 0
+ok          issue11045.pdf                           1 pages, table; not decoded: 0
+ok          issue11242_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue11473.pdf                           1 pages, table; not decoded: 0
+ok          issue11578_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue11718_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue11913.pdf                           1 pages, table; not decoded: 0
+ok          issue12213.pdf                           1 pages, table; not decoded: 1 JPXDecode: a filter this decoder does not handle
+ok          issue12705.pdf                           1 pages, table; not decoded: 0
+ok          issue1293r.pdf                           1 pages, table; not decoded: 0
+ok          issue13211.pdf                           1 pages, table; not decoded: 0
+ok          issue13316_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue1350.pdf                            3 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue14048.pdf                           1 pages, table; not decoded: 0
+ok          issue14267.pdf                           1 pages, table; not decoded: 0
+ok          issue14497.pdf                           1 pages, table; not decoded: 0
+ok          issue14627.pdf                           1 pages, table; not decoded: 0
+ok          issue14862.pdf                           1 pages, table; not decoded: 0
+ok          issue15053.pdf                           1 pages, table; not decoded: 0
+ok          issue15340.pdf                           1 pages, table; not decoded: 0
+ok          issue15516_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue15629.pdf                           1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue15789.pdf                           1 pages, table; not decoded: 0
+ok          issue15977_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue16091.pdf                           1 pages, table; not decoded: 0
+ok          issue16278.pdf                           1 pages, table; not decoded: 0
+ok          issue16538.pdf                           1 pages, table; not decoded: 0
+ok          issue16754.pdf                           1 pages, table; not decoded: 0
+ok          issue17147.pdf                           1 pages, repaired; not decoded: 0
+ok          issue17554.pdf                           1 pages, repaired; not decoded: 0
+ok          issue17846.pdf                           1 pages, table; not decoded: 0
+ok          issue17929.pdf                           1 pages, table; not decoded: 0
+ok          issue18042.pdf                           4 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue18305.pdf                           2 pages, table; not decoded: 0
+ok          issue18548_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue18768_initial_narrow_gap.pdf        1 pages, table; not decoded: 0
+ok          issue18768_type3_wide_glyph.pdf          1 pages, table; not decoded: 0
+ok          issue18956.pdf                           1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue19182.pdf                           1 pages, table; not decoded: 0
+ok          issue19424.pdf                           1 pages, table; not decoded: 0
+ok          issue19532.pdf                           1 pages, table; not decoded: 0
+ok          issue19802.pdf                           1 pages, table; not decoded: 0
+ok          issue20065.pdf                           1 pages, table; not decoded: 0
+ok          issue20294_reduced.pdf                   1 pages, table; not decoded: 0
+ok          issue20453.pdf                           1 pages, repaired; not decoded: 0
+ok          issue2074.pdf                            1 pages, table; not decoded: 0
+ok          issue2128r.pdf                           1 pages, table; not decoded: 0
+ok          issue215.pdf                             1 pages, table; not decoded: 0
+triage      issue22011.pdf                           agrees with pdfium, not mupdf: p40: ours 595x842, mupdf 612x792;
+ok          issue22410.pdf                           1 pages, table; not decoded: 0
+ok          issue22616.pdf                           1 pages, table; not decoded: 0
+ok          issue22708.pdf                           1 pages, table; not decoded: 0
+ok          issue2462.pdf                            1 pages, table; not decoded: 0
+ok          issue2840.pdf                            1 pages, table; not decoded: 0
+ok          issue3025.pdf                            1 pages, table; not decoded: 0
+ok          issue3263r.pdf                           2 pages, table; not decoded: 0
+ok          issue3458.pdf                            1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue3879r.pdf                           1 pages, table; not decoded: 0
+ok          issue4260_reduced.pdf                    1 pages, table; not decoded: 0
+ok          issue4436r.pdf                           1 pages, table; not decoded: 0
+ok          issue4630.pdf                            1 pages, table; not decoded: 0
+ok          issue4706.pdf                            1 pages, table; not decoded: 0
+ok          issue4909.pdf                            1 pages, table; not decoded: 0
+ok          issue5070.pdf                            1 pages, table; not decoded: 0
+ok          issue5244.pdf                            1 pages, table; not decoded: 0
+ok          issue5377.pdf                            1 pages, table; not decoded: 0
+ok          issue5540.pdf                            1 pages, table; not decoded: 0
+ok          issue5701.pdf                            1 pages, table; not decoded: 0
+ok          issue5801.pdf                            1 pages, table; not decoded: 0
+ok          issue5972.pdf                            1 pages, table; not decoded: 0
+ok          issue6069.pdf                            1 pages, repaired; not decoded: 0
+ok          issue6113.pdf                            1 pages, table; not decoded: 0
+ok          issue6231_1.pdf                          1 pages, table; not decoded: 0
+ok          issue6387.pdf                            1 pages, table; not decoded: 0
+ok          issue6621.pdf                            1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          issue6782.pdf                            1 pages, table; not decoded: 0
+ok          issue7020.pdf                            1 pages, table; not decoded: 0
+ok          issue7200.pdf                            1 pages, table; not decoded: 0
+ok          issue7439.pdf                            1 pages, table; not decoded: 0
+ok          issue7544.pdf                            1 pages, table; not decoded: 0
+ok          issue7769.pdf                            1 pages, table; not decoded: 0
+ok          issue7872.pdf                            1 pages, table; not decoded: 0
+ok          issue8061.pdf                            1 pages, table; not decoded: 0
+ok          issue8125.pdf                            1 pages, table; not decoded: 0
+ok          issue8372.pdf                            1 pages, table; not decoded: 0
+ok          issue8565.pdf                            1 pages, table; not decoded: 0
+ok          issue8798r.pdf                           1 pages, table; not decoded: 0
+ok          issue9084.pdf                            1 pages, table; not decoded: 0
+ok          issue9252.pdf                            1 pages, repaired; not decoded: 0
+ok          issue9458.pdf                            1 pages, table; not decoded: 0
+ok          issue9972-1.pdf                          1 pages, table; not decoded: 18 FlateDecode: flate: the zlib header is invalid
+ok          javauninstall-7r.pdf                     1 pages, table; not decoded: 0
+ok          jpx_smaskindata.pdf                      1 pages, table; not decoded: 4 JPXDecode: a filter this decoder does not handle
+ok          knockout_blend_multiply.pdf              1 pages, table; not decoded: 0
+ok          knockout_nested.pdf                      1 pages, table; not decoded: 0
+ok          listbox_actions.pdf                      1 pages, table; not decoded: 0
+ok          multiline_inferred_links.pdf             1 pages, table; not decoded: 0
+ok          nested_outline.pdf                       9 pages, table; not decoded: 0
+ok          noembed-sjis.pdf                         1 pages, table; not decoded: 0
+ok          openoffice.pdf                           1 pages, table; not decoded: 0
+ok          outlines_for_editor.pdf                  5 pages, repaired; not decoded: 0
+ok          paragraph_and_link.pdf                   2 pages, table; not decoded: 0
+ok          PDFBOX-4352-0.pdf                        1 pages, repaired; not decoded: 1 FlateDecode: flate: the zlib header is invalid
+ok          perf_codecs_jbig2.pdf                    1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
+ok          perf_paths_clips.pdf                     1 pages, table; not decoded: 0
+ok          perf_shadings_colorspaces.pdf            1 pages, table; not decoded: 0
+ok          perf_structure_content_array.pdf         1 pages, table; not decoded: 0
+ok          perf_text_cjk_nonembedded.pdf            1 pages, table; not decoded: 0
+ok          perf_text_truetype.pdf                   1 pages, table; not decoded: 0
+ok          perf_transparency_group_stacks.pdf       1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok-refused  poppler-742-0-fuzzed.pdf                 no document catalog
+ok          postscript_type4_many_outputs.pdf        1 pages, table; not decoded: 0
+ok          pr20043.pdf                              1 pages, table; not decoded: 0
+no-verdict  print_protection.pdf                     we opened it (0 pages); no oracle could
+ok-refused  REDHAT-1531897-0.pdf                     no document catalog
+ok          rotated_ink.pdf                          1 pages, table; not decoded: 0
+ok          sci-notation.pdf                         1 pages, table; not decoded: 0
+ok          ShowText-ShadingPattern.pdf              1 pages, table; not decoded: 0
+ok          smask_alpha_bc.pdf                       1 pages, table; not decoded: 0
+ok          stamps.pdf                               1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle; 1 FlateDecode+DCTDecode: a filter this decoder does not handle
+ok          tagged_stamp.pdf                         1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
+ok          text_field_own_canvas_calc.pdf           3 pages, table; not decoded: 0
+ok          text_rise_eol_bug.pdf                    1 pages, table; not decoded: 0
+ok          tiling-pattern-fold-order.pdf            1 pages, table; not decoded: 0
+ok          tiling_shading_ctm.pdf                   1 pages, table; not decoded: 0
+ok          tracemonkey.pdf                          14 pages, table; not decoded: 0
+ok          two_pages.pdf                            2 pages, table; not decoded: 2 DCTDecode: a filter this decoder does not handle
+ok          type3_space_gap.pdf                      10 pages, table; not decoded: 0
+ok          vertical-text-selection.pdf              1 pages, table; not decoded: 0
+ok          xfa_without_dr_fonts.pdf                 1 pages, table; not decoded: 0
+ok          zero_descent.pdf                         1 pages, table; not decoded: 0
+corpus-check: 211 documents: ok 206, ok-refused 2, triage 2, no-verdict 1, FAIL 0

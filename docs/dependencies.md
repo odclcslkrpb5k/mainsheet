@@ -10,8 +10,8 @@ add one. Each entry names:
 
 ## Runtime crates
 
-**None.** The product crates (`mainsheet-bytes`, `mainsheet-sandbox`) depend on nothing outside the
-workspace. `tools/check-structure` rule 5 enforces this on their normal dependency tree.
+**None.** The product crates (`mainsheet-bytes`, `mainsheet-sandbox`, `mainsheet-flate`,
+`mainsheet-filters`, `mainsheet-pdf-syntax`) depend on nothing outside the workspace. `tools/check-structure` rule 5 enforces this on their normal dependency tree.
 
 Raw syscalls are made with inline `asm!` in `crates/sandbox/src/sys.rs`, not through `libc` or
 `rustix`. That code covers the handful of calls the helper needs: read, write, exit, prctl,
@@ -41,6 +41,7 @@ These are never linked into a program.
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
 | `proptest` | =1.12.0 | `mainsheet-bytes` tests | Property tests for every parser (TS-16). The family already uses and vets it (Cartouche, Jackstay). `default-features = false`, `std` only. It brings rand, rand_chacha, rand_xorshift, regex-syntax, unarray, bitflags, num-traits and others, plus libc through getrandom, test side only. | quickcheck: less control over shrinking and strategies |
+| `miniz_oxide` | =0.9.1 | `mainsheet-flate`, `mainsheet-filters` and `mainsheet-pdf-syntax` tests; the `inflate` fuzz target | The reference deflate, for differential tests of our inflate: everything it compresses, at every level, must inflate back exactly, and wherever both decode arbitrary input cleanly they must agree. It also writes the compressed streams the PDF tests build. Pure Rust, `default-features = false` with `with-alloc`, which brings only `adler2`. Licence MIT OR Zlib OR Apache-2.0. | Committed test vectors only: they cannot cover every compression level and random input |
 | `libfuzzer-sys` | =0.4.13 | `fuzz/` (own workspace and lockfile) | cargo-fuzz's libFuzzer binding (TS-16). It builds libFuzzer (C++) with `cc` at build time and is licensed NCSA, a reviewed exception in `deny.toml`. Never shipped. | honggfuzz, afl.rs: no simpler, and the family standardised on cargo-fuzz |
 
 ## Spike-only crates

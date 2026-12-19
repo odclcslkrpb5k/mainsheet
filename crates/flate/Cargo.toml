@@ -1,0 +1,19 @@
+[package]
+name = "mainsheet-flate"
+description = "Inflate (RFC 1951) and zlib (RFC 1950), from scratch: bounded output, partial results kept, no panics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dev-dependencies]
+proptest.workspace = true
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

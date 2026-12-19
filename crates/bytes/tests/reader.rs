@@ -161,3 +161,14 @@ proptest! {
         prop_assert_eq!(rfind(&hay, &needle), naive.last().copied());
     }
 }
+
+#[test]
+fn data_is_the_whole_input_and_the_end_is_only_at_the_end() {
+    let data = [1, 2, 3];
+    let mut r = Reader::new(&data);
+    assert_eq!(r.data(), &data);
+    assert!(!r.is_at_end());
+    r.skip(3).unwrap();
+    assert!(r.is_at_end());
+    assert_eq!(r.data(), &data, "unchanged by reading");
+}

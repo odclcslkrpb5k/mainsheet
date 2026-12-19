@@ -17,8 +17,22 @@ In priority order, it aims for:
 
 ## Status
 
-**Pre-alpha. Nothing to install yet.** M0 (tooling) is done; the PDF parser (M1) is next. The
-design is in [docs/plan.md](docs/plan.md).
+**Pre-alpha. Nothing to install yet.** M0 (tooling) and M1 (the PDF file structure) are done;
+drawing (M2) is next. The design is in [docs/plan.md](docs/plan.md).
+
+What M1 established:
+- **Mainsheet reads the structure of real PDFs as the reference readers do.** On 211 test
+  documents from the pdf.js project, many of them broken on purpose, the page count and the size
+  of every page match MuPDF and PDFium on 206. Two are refused by every reader alike. On two the
+  references disagree with each other, and Mainsheet follows the PDF specification. One is
+  encrypted with a password nobody has. None fails ([verdicts](docs/accuracy/structure.txt)).
+- **It's written from scratch, including decompression,** with no third-party code on any path
+  that touches a document. Damaged files are repaired by scanning, as other readers do.
+- **Hostile input is bounded.** One meter per document charges every byte read, decoded or
+  walked, so total work is linear in the file's size whatever the document asks for. Two
+  independent adversarial reviews tried to break that; each attack they found is now a
+  regression test with a time bound (21 of them). Fuzzing, property tests and mutation testing
+  check every decoder.
 
 What M0 established:
 - **The render helper's confinement works and is cheap.** A seccomp filter leaves it only
@@ -33,8 +47,8 @@ What M0 established:
 | Milestone | What | State |
 |---|---|---|
 | M0 | Tooling: Docker dev and oracle images, the `./check` gate, the sandbox proven, startup baseline | done |
-| M1 | PDF syntax: lexer, xref and repair, object streams, filters | next |
-| M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | |
+| M1 | PDF syntax: lexer, xref and repair, object streams, filters | done |
+| M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | next |
 | M3 | First photons: viewer, sandboxed helper, first release | |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | |
