@@ -10,6 +10,7 @@ use std::rc::Rc;
 use mainsheet_font::cff::Font as Cff;
 use mainsheet_font::encoding::{self, Base};
 use mainsheet_font::truetype::{CmapKind, Font as TrueType};
+use mainsheet_font::type1::Font as Type1;
 use mainsheet_font::{Fuel, Outline};
 use mainsheet_pdf_syntax::{Dict, Document, Object};
 
@@ -215,6 +216,7 @@ fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> 
 enum Program {
     TrueType(TrueType<Bytes>),
     Cff(Cff<Bytes>),
+    Type1(Type1),
 }
 
 impl Program {
@@ -222,6 +224,7 @@ impl Program {
         match self {
             Self::TrueType(t) => t.outline(gid, fuel).ok(),
             Self::Cff(c) => c.outline(gid, fuel).ok(),
+            Self::Type1(t) => t.outline(gid, fuel).ok(),
         }
     }
 
@@ -233,6 +236,7 @@ impl Program {
                 [s, 0.0, 0.0, s, 0.0, 0.0]
             }
             Self::Cff(c) => c.matrix(),
+            Self::Type1(t) => t.matrix(),
         }
     }
 }
@@ -256,6 +260,24 @@ fn select_cff(
     cff.glyph_by_code(code)
 }
 
+/// The glyph `code` selects in a Type 1 program: by name, as for CFF.
+fn select_type1(
+    t1: &Type1,
+    code: u8,
+    base: Option<Base>,
+    differences: &BTreeMap<u8, Vec<u8>>,
+) -> Option<u16> {
+    if let Some(name) = differences.get(&code) {
+        return t1.glyph_by_name(name);
+    }
+    if let Some(name) = base.and_then(|b| b.glyph(code))
+        && let Some(g) = t1.glyph_by_name(name.as_bytes())
+    {
+        return Some(g);
+    }
+    t1.glyph_by_code(code)
+}
+
 /// A program's bytes from the stream at `key` of `descriptor`.
 fn program_bytes(
     doc: &Document<'_>,
@@ -265,6 +287,31 @@ fn program_bytes(
     let Object::Stream(s) = doc.resolve(descriptor?.get(key)?).ok()? else { return None };
     let subtype = s.dict.name(b"Subtype").map(<[u8]>::to_vec);
     Some((doc.stream_data(&s).data, subtype))
+}
+
+/// A simple font's embedded program: TrueType (`FontFile2`), CFF or OpenType (`FontFile3`), or
+/// Type 1 (`FontFile`).
+fn embedded_program(doc: &Document<'_>, descriptor: Option<&Dict>) -> Option<Program> {
+    program_bytes(doc, descriptor, b"FontFile2")
+        .and_then(|(data, _)| TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType))
+        .or_else(|| {
+            let (data, _) = program_bytes(doc, descriptor, b"FontFile3")?;
+            match Cff::parse(Bytes::Owned(data.clone())) {
+                Ok(c) if !c.is_cid() => Some(Program::Cff(c)),
+                _ => TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType),
+            }
+        })
+        .or_else(|| {
+            let Object::Stream(s) = doc.resolve(descriptor?.get(b"FontFile")?).ok()? else {
+                return None;
+            };
+            let clear = s
+                .dict
+                .get(b"Length1")
+                .and_then(Object::as_int)
+                .and_then(|l| usize::try_from(l).ok());
+            Type1::parse(&doc.stream_data(&s).data, clear).ok().map(Program::Type1)
+        })
 }
 
 impl LoadedFont {
@@ -287,16 +334,7 @@ impl LoadedFont {
             f
         });
         // The embedded program: TrueType (FontFile2), or CFF or OpenType (FontFile3).
-        let embedded = program_bytes(doc, descriptor, b"FontFile2")
-            .and_then(|(data, _)| TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType))
-            .or_else(|| {
-                let (data, _) = program_bytes(doc, descriptor, b"FontFile3")?;
-                match Cff::parse(Bytes::Owned(data.clone())) {
-                    Ok(c) if !c.is_cid() => Some(Program::Cff(c)),
-                    _ => TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType),
-                }
-            });
-        let type1 = descriptor.is_some_and(|d| d.get(b"FontFile").is_some());
+        let embedded = embedded_program(doc, descriptor);
         let base_font = font.name(b"BaseFont").unwrap_or(b"");
         let weight = number(descriptor, b"FontWeight").unwrap_or(400.0);
         let angle = number(descriptor, b"ItalicAngle").unwrap_or(0.0);
@@ -314,10 +352,6 @@ impl LoadedFont {
             } else {
                 Feature::FontMissing
             });
-            if type1 && found.is_some() {
-                // An embedded Type 1 program this reader cannot draw yet: the substitute stands in.
-                features.add(Feature::Text);
-            }
             found.map(Program::TrueType)
         };
         let symbolic = flags & SYMBOLIC != 0 && flags & NONSYMBOLIC == 0;
@@ -329,6 +363,7 @@ impl LoadedFont {
                     select(tt, code, base, &differences, symbolic && !substituted, substituted)
                 }
                 Some(Program::Cff(c)) => select_cff(c, code, base, &differences),
+                Some(Program::Type1(t)) => select_type1(t, code, base, &differences),
                 None => None,
             };
         }

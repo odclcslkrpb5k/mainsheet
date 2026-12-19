@@ -53,12 +53,20 @@
 # Reviewed 2026-12-19, M4 stage E (composite fonts): the CFF CID map (charset inverted into a
 #   BTreeMap once, at parse) adds the same std construction internals as the name map; the
 #   CMap and /W readers add none (sorted Vecs, partition_point lookups).
+#
+# Reviewed 2026-12-19, M4 stage D (Type 1): type1::Font::parse holds std's BTreeMap insert
+#   (the CharStrings name map), inlined: the same three entry points as every BTreeMap insert.
+#   A Vec::split_off in decryption was removed rather than recorded.
 bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
 filters: mainsheet_filters::decode -> core::panicking::panic_const::panic_const_add_overflow
 font: <[f64]>::rotate_right -> core::panicking::panic
+font: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
 font: <alloc::collections::btree::map::IntoIter<u16, alloc::vec::Vec<f64>>>::dying_next -> core::option::unwrap_failed
+font: <mainsheet_font::type1::Font>::parse -> core::option::unwrap_failed
+font: <mainsheet_font::type1::Font>::parse -> core::panicking::panic
+font: <mainsheet_font::type1::Font>::parse -> core::slice::index::slice_index_fail
 font: mainsheet_font::cff::dict -> core::option::unwrap_failed
 font: mainsheet_font::cff::dict -> core::panicking::panic
 font: mainsheet_font::cff::dict -> core::slice::index::slice_index_fail
@@ -74,6 +82,7 @@ pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, (allo
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, alloc::rc::Rc<mainsheet_pdf_interp::interp::StateParams>>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, u16>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::interp::XObject>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<u16, alloc::rc::Rc<mainsheet_font::Outline>>>::dying_next -> core::option::unwrap_failed

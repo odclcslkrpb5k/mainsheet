@@ -8,6 +8,7 @@ mainsheet-flate::inflate 22
 mainsheet-font::cff 7
 mainsheet-font::encoding 2
 mainsheet-font::truetype 10
+mainsheet-font::type1 7
 mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 21

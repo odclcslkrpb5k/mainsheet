@@ -88,5 +88,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "type1"
+path = "fuzz_targets/type1.rs"
+test = false
+doc = false
+bench = false
+
 [lints.rust]
 unsafe_code = "forbid"

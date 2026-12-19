@@ -24,6 +24,7 @@ pub mod cff;
 pub mod encoding;
 mod tables;
 pub mod truetype;
+pub mod type1;
 
 use std::fmt;
 
