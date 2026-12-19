@@ -25,7 +25,7 @@ for target in "${targets[@]}"; do
   mkdir -p "$root/.cache/fuzz-corpus/$target" "$root/.cache/fuzz-artifacts/$target"
   printf -- '-- %s, %s s\n' "$target" "$seconds"
   # -timeout catches a hang on one input; -rss_limit_mb an allocation bomb.
-  cargo "+${FUZZ_NIGHTLY:?}" fuzz run "$target" "$root/.cache/fuzz-corpus/$target" "seeds/$target" -- \
+  cargo "+${FUZZ_NIGHTLY:?}" fuzz run "$target" "$root/.cache/fuzz-corpus/$target" "seeds/${target%_tight}" -- \
     -max_total_time="$seconds" -max_len=65536 -timeout=10 -rss_limit_mb=2048 \
     -artifact_prefix="$root/.cache/fuzz-artifacts/$target/"
 done

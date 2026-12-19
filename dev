@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command in the pinned build container (TC-9), as the host user, with the tree at /work.
 #   ./dev cargo test -p mainsheet-bytes
+# Optional, for long runs (tools/soak): MAINSHEET_DEV_NAME names the container,
+# MAINSHEET_DEV_CPUS caps its cores, MAINSHEET_DEV_MEMORY_MIB caps its memory with no swap.
 # Adapted from Cartouche's ./dev.
 set -euo pipefail
 IFS=$'\n\t'
@@ -31,9 +33,24 @@ fi
 
 tty=()
 if [[ -t 0 && -t 1 ]]; then tty=(-it); fi
+limits=()
+if [[ -n "${MAINSHEET_DEV_NAME:-}" ]]; then
+  [[ "$MAINSHEET_DEV_NAME" =~ ^mainsheet-[a-z0-9-]+$ ]] || { printf 'dev: bad container name\n' >&2; exit 2; }
+  limits+=(--name "$MAINSHEET_DEV_NAME")
+fi
+if [[ -n "${MAINSHEET_DEV_CPUS:-}" ]]; then
+  [[ "$MAINSHEET_DEV_CPUS" =~ ^[1-9][0-9]*$ ]] || { printf 'dev: bad cpu count\n' >&2; exit 2; }
+  limits+=(--cpus "$MAINSHEET_DEV_CPUS")
+fi
+if [[ -n "${MAINSHEET_DEV_MEMORY_MIB:-}" ]]; then
+  [[ "$MAINSHEET_DEV_MEMORY_MIB" =~ ^[1-9][0-9]*$ ]] || { printf 'dev: bad memory size\n' >&2; exit 2; }
+  # Memory and memory-plus-swap equal: no swap, so a runaway is killed in the container instead
+  # of pushing the desktop into swap.
+  limits+=(--memory "${MAINSHEET_DEV_MEMORY_MIB}m" --memory-swap "${MAINSHEET_DEV_MEMORY_MIB}m")
+fi
 mkdir -p .cache
 # --init: PID 1 is a real init, so xvfb-run and the sandbox proof's children are reaped.
-exec docker run --rm --init "${tty[@]}" \
+exec docker run --rm --init "${tty[@]}" "${limits[@]}" \
   --user "$(id -u):$(id -g)" \
   --volume "$PWD:/work" \
   -e HOME=/tmp \

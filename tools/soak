@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Long fuzzing runs, every target at once, inside resource limits (owner, 2026-12-19: all cores
+# but one, and keep an eye on the memory):
+#   tools/soak DURATION     DURATION as 30m or 8h; runs on the host, starts the container itself
+# - Cores: the container gets nproc - 1 (--cpus), shared out among the targets by weight.
+# - Memory: the container gets a hard cap with no swap, the smaller of 24 GiB and what is
+#   available now less a 6 GiB reserve; each fuzzing worker gets an RSS limit within it.
+# - Back-off: every 15 s a watchdog reads MemAvailable. Below 3 GiB it pauses the container
+#   (docker pause) until 6 GiB is free again. Every pause and the container's memory use are
+#   logged, and the peak is reported.
+# - Deadline: the run is killed, and fails, if it outlives DURATION by more than 15 minutes (the
+#   build and the corpus replay) plus any time paused. libFuzzer's -max_total_time does not
+#   bound fork mode's first replay of the corpus, so a slow input already in the corpus would
+#   otherwise stretch a soak without limit.
+# Logs and the summary go to .cache/soak/<stamp>/; new corpus entries to
+# .cache/fuzz-corpus/<target> (shared with tools/fuzz); crashes, timeouts and OOMs to
+# .cache/soak-artifacts/<target>/. Exit status 1 if any target saved one.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+
+duration=${1:-}
+case "$duration" in
+  [1-9]*m) seconds=$((${duration%m} * 60)) ;;
+  [1-9]*h) seconds=$((${duration%h} * 3600)) ;;
+  *) printf 'usage: tools/soak DURATION   (as 30m or 8h)\n' >&2; exit 2 ;;
+esac
+[[ "${duration%[mh]}" =~ ^[1-9][0-9]*$ ]] || { printf 'soak: bad duration %s\n' "$duration" >&2; exit 2; }
+
+available_mib() { awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo; }
+
+cores=$(($(nproc) - 1))
+((cores >= 1)) || { printf 'soak: needs at least two cores\n' >&2; exit 1; }
+reserve_mib=6144
+budget_mib=$(($(available_mib) - reserve_mib))
+((budget_mib > 24576)) && budget_mib=24576
+((budget_mib >= 4096)) || {
+  printf 'soak: only %s MiB available beyond the %s MiB reserve; need 4096\n' "$budget_mib" "$reserve_mib" >&2
+  exit 1
+}
+pause_below_mib=3072
+resume_above_mib=6144
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out=.cache/soak/$stamp
+mkdir -p "$out"
+name=mainsheet-soak-$(tr 'TZ' 'tz' <<<"$stamp")
+printf 'soak: %s for %s s on %s cores, %s MiB cap; logs in %s\n' "$duration" "$seconds" "$cores" "$budget_mib" "$out"
+
+trap 'docker kill "$name" >/dev/null 2>&1 || true' INT TERM
+
+MAINSHEET_DEV_NAME=$name MAINSHEET_DEV_CPUS=$cores MAINSHEET_DEV_MEMORY_MIB=$budget_mib \
+  ./dev tools/soak-inner "$seconds" "$cores" "$budget_mib" "/work/$out" >"$out/run.log" 2>&1 &
+runner=$!
+
+paused=0
+paused_s=0
+peak_mib=0
+ticks=0
+overran=0
+started_s=$SECONDS
+grace_s=900
+watch="$out/watchdog.log"
+while kill -0 "$runner" 2>/dev/null; do
+  sleep 15
+  ticks=$((ticks + 1))
+  ((paused == 0)) || paused_s=$((paused_s + 15))
+  if ((SECONDS - started_s > seconds + grace_s + paused_s)); then
+    overran=1
+    printf '%s overran: killed %s s past the deadline\n' "$(date -u +%T)" "$grace_s" | tee -a "$watch"
+    docker kill "$name" >/dev/null 2>&1 || true
+    break
+  fi
+  free_mib=$(available_mib)
+  if ((paused == 0 && free_mib < pause_below_mib)); then
+    if docker pause "$name" >/dev/null 2>&1; then
+      paused=1
+      printf '%s pause: %s MiB available\n' "$(date -u +%T)" "$free_mib" | tee -a "$watch"
+    fi
+  elif ((paused == 1 && free_mib > resume_above_mib)); then
+    if docker unpause "$name" >/dev/null 2>&1; then
+      paused=0
+      printf '%s resume: %s MiB available\n' "$(date -u +%T)" "$free_mib" | tee -a "$watch"
+    fi
+  fi
+  if ((ticks % 4 == 0)); then
+    used=$(docker stats --no-stream --format '{{.MemUsage}}' "$name" 2>/dev/null | cut -d/ -f1 | tr -d ' ' || true)
+    used_mib=$(awk -v u="$used" 'BEGIN {
+      n = u + 0
+      if (u ~ /GiB$/) n *= 1024; else if (u ~ /KiB$/) n /= 1024; else if (u ~ /B$/ && u !~ /MiB$/) n /= 1048576
+      print int(n) }')
+    ((used_mib > peak_mib)) && peak_mib=$used_mib
+    printf '%s container %s MiB, host %s MiB available\n' "$(date -u +%T)" "$used_mib" "$free_mib" >>"$watch"
+  fi
+done
+status=0
+wait "$runner" || status=$?
+trap - INT TERM
+
+if ((overran == 1)); then
+  status=1
+  printf 'OVERRAN: killed at the deadline. If the build was done, the corpus replay was slow:\n' | tee -a "$out/summary.txt"
+  printf '  a slow input in .cache/fuzz-corpus/ is likely; see %s/*.log\n' "$out" | tee -a "$out/summary.txt"
+fi
+printf 'peak container memory: %s MiB of %s MiB (sampled each minute)\n' "$peak_mib" "$budget_mib" | tee -a "$out/summary.txt"
+grep -c ' pause:' "$watch" 2>/dev/null | xargs printf 'pauses for low memory: %s\n' | tee -a "$out/summary.txt" || true
+tools/docker-clean >/dev/null 2>&1 || true
+exit "$status"

@@ -1,6 +1,7 @@
 # Fuzz targets (TS-16): outside the workspace with their own lockfile, built by cargo-fuzz on the
 # pinned nightly (FUZZ_NIGHTLY). The gate checks and denies this crate on stable; tools/fuzz runs
-# it. Each target's committed seeds (fuzz/seeds/<target>) replay as ordinary tests.
+# it. Each target's committed seeds (fuzz/seeds/<target>) replay as ordinary tests; a target
+# named <base>_tight shares <base>'s seeds.
 [workspace]
 
 [package]
@@ -45,6 +46,13 @@ bench = false
 [[bin]]
 name = "pdf"
 path = "fuzz_targets/pdf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf_tight"
+path = "fuzz_targets/pdf_tight.rs"
 test = false
 doc = false
 bench = false

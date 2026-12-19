@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The container half of tools/soak (run that, not this):
+#   tools/soak-inner SECONDS CORES MEMORY_MIB OUT
+# Builds every fuzz target once, then runs them all at once in libFuzzer's fork mode, which keeps
+# going past a crash, timeout or OOM and saves the input. Cores are shared out by weight; each
+# worker's RSS limit fits the memory cap with a quarter spare.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+seconds=${1:?} cores=${2:?} memory_mib=${3:?} out=${4:?}
+root=$PWD
+export CARGO_TARGET_DIR="$root/.cache/fuzz-target"
+
+# Weights: the whole-document targets reach the most code. pdf_tight hunts uncharged work, so it
+# gets a short timeout: its allowance is spent in milliseconds.
+targets=(pdf pdf_tight filters inflate reader)
+weights=(4 3 2 1 1)
+timeouts=(10 2 10 10 10)
+total_weight=0
+for w in "${weights[@]}"; do total_weight=$((total_weight + w)); done
+workers=()
+sum=0
+for i in "${!targets[@]}"; do
+  n=$((weights[i] * cores / total_weight))
+  ((n >= 1)) || n=1
+  workers+=("$n")
+  sum=$((sum + n))
+done
+rss_mib=$((memory_mib * 3 / 4 / sum))
+((rss_mib > 2048)) && rss_mib=2048
+((rss_mib >= 256)) || { printf 'soak: %s MiB is too little for %s workers\n' "$memory_mib" "$sum" >&2; exit 1; }
+
+touch "$out/started"
+cd fuzz
+cargo fetch --locked --quiet
+cargo "+${FUZZ_NIGHTLY:?}" fuzz build --release 2>&1 | tail -2
+pids=()
+for i in "${!targets[@]}"; do
+  t=${targets[i]}
+  mkdir -p "$root/.cache/fuzz-corpus/$t" "$root/.cache/soak-artifacts/$t"
+  printf 'soak: %s, %s workers, %s MiB each, timeout %s s\n' "$t" "${workers[i]}" "$rss_mib" "${timeouts[i]}"
+  cargo "+$FUZZ_NIGHTLY" fuzz run --release "$t" "$root/.cache/fuzz-corpus/$t" "seeds/${t%_tight}" -- \
+    -fork="${workers[i]}" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 \
+    -max_total_time="$seconds" -max_len=65536 -timeout="${timeouts[i]}" \
+    -rss_limit_mb="$rss_mib" -malloc_limit_mb="$rss_mib" \
+    -artifact_prefix="$root/.cache/soak-artifacts/$t/" >"$out/$t.log" 2>&1 &
+  pids+=("$!")
+done
+failed=0
+for p in "${pids[@]}"; do wait "$p" || failed=1; done
+
+summary="$out/summary.txt"
+printf 'soak of %s s, %s workers in all\n' "$seconds" "$sum" >"$summary"
+for t in "${targets[@]}"; do
+  # Fork mode's status lines: #runs: cov: N ft: N corp: N exec/s N oom/timeout/crash: a/b/c
+  last=$(grep -E '^#[0-9]+: cov:' "$out/$t.log" | tail -1 || true)
+  saved=$(find "$root/.cache/soak-artifacts/$t" -type f -newer "$out/started" | wc -l)
+  printf '%-10s %s; %s new artifact(s)\n' "$t" "${last:-no status line}" "$saved" >>"$summary"
+  ((saved == 0)) || failed=1
+  [[ -n "$last" ]] || failed=1
+done
+cat "$summary"
+exit "$failed"

@@ -103,6 +103,7 @@ You need only Docker. Everything else runs in a pinned container.
 ./dev cargo test               # any command, in the dev container
 ./dev tools/prove-checks       # plants one bug per control; each must fail the gate at its step
 ./dev tools/fuzz 60            # fuzz every target for 60 s each
+tools/soak 8h                  # fuzz every target at once for hours: all cores but one, memory capped
 ./dev tools/corpus-fetch       # fetch the accuracy corpus (by sha256) into .cache/corpus
 tools/oracle-render IN OUT     # render PDFs with MuPDF and PDFium in an isolated container
 tools/host-settings            # check the GitHub settings against docs/host-settings.md
