@@ -7,6 +7,8 @@ use crate::tables;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Base {
     Standard,
+    /// CFF's predefined encoding 1.
+    Expert,
     WinAnsi,
     MacRoman,
     MacExpert,
@@ -32,6 +34,7 @@ impl Base {
     fn table(self) -> &'static [&'static str; 256] {
         match self {
             Self::Standard => &tables::STANDARD,
+            Self::Expert => &tables::EXPERT,
             Self::WinAnsi => &tables::WIN_ANSI,
             Self::MacRoman => &tables::MAC_ROMAN,
             Self::MacExpert => &tables::MAC_EXPERT,

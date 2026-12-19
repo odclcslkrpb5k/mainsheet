@@ -20,6 +20,7 @@
 //! - Recursion is bounded by explicit depth limits (composite glyphs, subroutines).
 //! - No hinting: outlines are taken as designed (docs/plan.md §5: no bytecode VM).
 
+pub mod cff;
 pub mod encoding;
 mod tables;
 pub mod truetype;

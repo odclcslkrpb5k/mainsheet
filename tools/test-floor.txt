@@ -5,6 +5,7 @@ mainsheet-bytes::seeds 1
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
 mainsheet-flate::inflate 22
+mainsheet-font::cff 7
 mainsheet-font::encoding 2
 mainsheet-font::truetype 10
 mainsheet-ipc::frames 8

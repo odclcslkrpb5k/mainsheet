@@ -288,9 +288,16 @@ impl Interp<'_, '_, '_> {
         for f in font.features.iter() {
             self.features.add(f);
         }
-        let em = font.units_per_em();
-        // Glyph space (font units) to text space, before the text matrix (§9.4.4).
-        let glyph = Transform::new(t.size * t.scale / em, 0.0, 0.0, t.size / em, 0.0, t.rise);
+        // Glyph space to text space (the font matrix, then size, scaling and rise: §9.4.4).
+        let [ma, mb, mc, md, me, mf] = font.matrix();
+        let glyph = Transform::new(ma, mb, mc, md, me, mf).then(&Transform::new(
+            t.size * t.scale,
+            0.0,
+            0.0,
+            t.size,
+            0.0,
+            t.rise,
+        ));
         for &code in string {
             self.budget.spend(GLYPH_COST)?;
             if t.render != 3 {
