@@ -107,8 +107,11 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Writing:** documents are never written or saved.
 - **Helper syscalls:** after lockdown the helper can call only read and write on descriptors
   0–2, exit, exit_group and rt_sigreturn; anything else, or another syscall ABI, kills it with
-  SIGSYS (`crates/sandbox/src/filter.rs`, verified by a BPF interpreter in its tests). It cannot
-  open files, create sockets, map memory, exec or clone. Rule DP-7 (no network) is therefore met
+  SIGSYS (`crates/sandbox/src/filter.rs`, verified by a BPF interpreter in its tests, and on the
+  real kernel by the sandbox proof's syscall matrix). It cannot open files, create sockets, map
+  memory, exec or clone. The one exception is the kernel's, not ours: `uretprobe` (335) and
+  `uprobe` (336) bypass every seccomp filter by design, for uprobe trampolines. Called from
+  anywhere else they have no effect (SIGILL, and -ENXIO), and the matrix pins exactly that. Rule DP-7 (no network) is therefore met
   by construction, and the sandbox proof's `socket` case shows the attempt killed.
 
 **Engineer (a mistake is caught):**
@@ -172,13 +175,18 @@ would (descriptors 0–2 only). `exit_group` is allowed, which removes the "a no
 hazard. The first unwind of a process makes one `futex` call (seen with strace), so the lockdown
 catches one silent panic before confining.
 
-`tools/sandbox-proof` runs 14 cases on glibc and on static musl, in the gate:
+`tools/sandbox-proof` runs 14 cases and the syscall matrix on glibc and on static musl, in the gate:
 
 - **Survive as designed:** `catch_unwind`, `RUST_BACKTRACE=1`, overflow panic, `try_reserve` past
   the arena, a leaked inherited fd (closed), `exit_group`, the clock (vDSO).
 - **Killed with SIGSYS:** `HashMap` (getrandom), open, socket, write to fd 3, an infallible
   allocation failure (abort).
 - **Refused before confinement:** a stderr that is not a pipe (a device, as a terminal would be).
+- **The syscall matrix:** 465 real attempts from a confined child: every x86-64 number from 0 to
+  460 but the five allowed, the x32 forms of the allowed five, and `int 0x80` read, write, exit
+  and exit_group. Every argument is poison (a non-canonical address, a negative id), so a call
+  the filter wrongly let through would still fail harmlessly. All must die with SIGSYS but the
+  two kernel passthroughs above, whose exact no-op outcomes are pinned.
   The helper checks that it holds exactly fds 0–2, as a sealed memfd, a socket and a pipe.
 
 The sandbox API is held to its own soundness bar. Raw `prctl` and `fcntl` are private behind
@@ -304,6 +312,7 @@ each milestone's definition of done.
 | M7 | Document features | Encryption (NIST test vectors), annotation appearances, links, outline, text selection and search |
 | M8 | Accuracy and performance | Push the corpus match rate and the TTFF numbers |
 | Next | Other formats | PS/EPS, then XPS, then EPUB |
+| Stretch | Deception warnings | Much later, if ever: flag shadow attacks (content changed by an incremental update), changes after a signature, hidden text. Out of scope for "bulletproof" (owner, 2026-12-19) |
 
 ## 12. Red-team record
 

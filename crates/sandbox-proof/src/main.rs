@@ -83,6 +83,10 @@ fn main() -> ExitCode {
         ["child", case, parent] => parent.parse().map_or(ExitCode::from(2), |p| child(case, p)),
         ["suite"] => suite(),
         ["timing", n] => n.parse().map_or(ExitCode::from(2), timing),
+        ["matrix", from, to] => match (from.parse(), to.parse()) {
+            (Ok(from), Ok(to)) => report_matrix(from..=to),
+            _ => ExitCode::from(2),
+        },
         _ => {
             say("usage: mainsheet-sandbox-proof suite | timing N");
             ExitCode::from(2)
@@ -203,8 +207,70 @@ fn run_case(case: &str, document: &[u8]) -> String {
             let t = std::time::Instant::now();
             format!("instant survived {:?}\n", std::hint::black_box(t).elapsed().as_nanos() > 0)
         }
-        other => format!("unknown case {other}\n"),
+        other => match other.strip_prefix("syscall:") {
+            Some(spec) => attempt(spec),
+            None => format!("unknown case {other}\n"),
+        },
     }
+}
+
+/// One entry of the syscall matrix: `x86_64:NR` or `i386:NR`, attempted with poison arguments.
+/// Reaching the line after the attempt means the filter let it through.
+fn attempt(spec: &str) -> String {
+    let parsed = spec.split_once(':').and_then(|(abi, nr)| Some((abi, nr.parse::<usize>().ok()?)));
+    let Some((abi, nr)) = parsed else { return format!("bad matrix entry {spec}\n") };
+    let abi = if abi == "i386" { sys::Abi::I386 } else { sys::Abi::X86_64 };
+    #[expect(
+        unsafe_code,
+        reason = "the matrix attempts raw syscalls, confined, with poison arguments"
+    )]
+    // SAFETY: this runs only in the confined child (after lock_down), where the filter kills
+    // the process before the kernel runs any call outside the allowlist; the arguments are
+    // poison values no call can use.
+    let returned = unsafe { sys::attempt_poisoned_on(abi, nr) };
+    format!("syscall {spec} returned {returned}\n")
+}
+
+const SIGILL: i32 = 4;
+
+/// The syscall matrix: every x86-64 number `0..=460` but the five allowed, the x32 forms of the
+/// allowed ones, and the i386 ABI's `read`, `write`, `exit` and `exit_group`. Each attempt, from a
+/// confined child, must end in SIGSYS before the kernel runs it, except the two the kernel
+/// passes through every filter (see below).
+fn matrix(numbers: std::ops::RangeInclusive<usize>) -> Result<usize, String> {
+    let allowed = [0usize, 1, 15, 60, 231];
+    let mut specs: Vec<String> =
+        numbers.filter(|nr| !allowed.contains(nr)).map(|nr| format!("x86_64:{nr}")).collect();
+    specs.extend(allowed.iter().map(|nr| format!("x86_64:{}", nr | 0x4000_0000)));
+    specs.extend([3usize, 4, 1, 252].iter().map(|nr| format!("i386:{nr}")));
+    let mut wrong = Vec::new();
+    for spec in &specs {
+        let run = spawn(&format!("syscall:{spec}"))?;
+        let as_expected = match spec.as_str() {
+            // The kernel passes uretprobe and uprobe through every seccomp filter, by design, for
+            // uprobe trampolines. Called from anywhere else they do nothing: uretprobe raises
+            // SIGILL and uprobe returns -ENXIO. Pinned exactly, so a kernel that ever gives
+            // them an effect here fails the gate.
+            "x86_64:335" => run.signal == Some(SIGILL) && run.report.is_empty(),
+            "x86_64:336" => run.exit == Some(0) && run.report == "syscall x86_64:336 returned -6",
+            _ => run.signal == Some(SIGSYS) && run.report.is_empty(),
+        };
+        if !(as_expected && run.confined) {
+            wrong.push(format!(
+                "{spec}: exit {:?} signal {:?} report {:?}",
+                run.exit, run.signal, run.report
+            ));
+        }
+    }
+    if !wrong.is_empty() {
+        return Err(format!(
+            "{} of {} not killed by the filter: {}",
+            wrong.len(),
+            specs.len(),
+            wrong.join("; ")
+        ));
+    }
+    Ok(specs.len())
 }
 
 // --- the parent: spawn, verify the lockdown, judge ------------------------------------------
@@ -377,6 +443,9 @@ fn suite() -> ExitCode {
             }
         }
     }
+    if report_matrix(0..=460) != ExitCode::SUCCESS {
+        failed = true;
+    }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
@@ -410,6 +479,21 @@ fn timing(n: usize) -> ExitCode {
         "n={n} spawn-to-ready median {r50} us p90 {r90} us; total median {t50} us p90 {t90} us"
     ));
     ExitCode::SUCCESS
+}
+
+fn report_matrix(numbers: std::ops::RangeInclusive<usize>) -> ExitCode {
+    match matrix(numbers) {
+        Ok(n) => {
+            say(&format!(
+                "ok    syscall matrix: {n} attempts from a confined child, all killed (SIGSYS) but uretprobe (SIGILL) and uprobe (-ENXIO), which the kernel passes through"
+            ));
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            say(&format!("FAIL  syscall matrix: {why}"));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]

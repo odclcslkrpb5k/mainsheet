@@ -134,6 +134,74 @@ pub fn exit(code: u8) -> ! {
     }
 }
 
+/// Arguments that make any syscall fail harmlessly if it were ever let through: a non-canonical
+/// address (every pointer faults, every address range is invalid), and as a 32-bit integer a
+/// large negative number that is not -1 (no such pid, process group, descriptor or signal).
+pub const POISON: usize = 0xdead_0000_dead_0000;
+
+/// The syscall ABIs the sandbox proof's matrix attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Abi {
+    /// The native `syscall` instruction (x32 numbers are x86-64 numbers with bit 30 set).
+    X86_64,
+    /// The legacy `int 0x80` gate.
+    I386,
+}
+
+/// Attempts syscall `nr` on `abi` with [`POISON`] arguments; see [`attempt_poisoned`].
+///
+/// # Safety
+/// As [`attempt_poisoned`].
+#[must_use]
+pub unsafe fn attempt_poisoned_on(abi: Abi, nr: usize) -> isize {
+    match abi {
+        // SAFETY: forwarded from the caller.
+        Abi::X86_64 => unsafe { attempt_poisoned(nr) },
+        // SAFETY: forwarded from the caller.
+        Abi::I386 => unsafe { attempt_poisoned_i386(nr) },
+    }
+}
+
+/// Attempts syscall `nr` on the x86-64 ABI with [`POISON`] arguments, for the sandbox proof's
+/// matrix, and returns what the kernel answered if it answered at all.
+///
+/// # Safety
+/// Call only from a confined process: the filter kills it before the kernel runs the call.
+/// Unconfined, the poison arguments make calls fail, but some calls (exit, pause) still act.
+#[must_use]
+pub unsafe fn attempt_poisoned(nr: usize) -> isize {
+    // SAFETY: the caller guarantees confinement; the arguments are integers no call can use.
+    unsafe { syscall6(nr, [POISON; 6]) }
+}
+
+/// Attempts syscall `nr` on the i386 ABI (`int 0x80`) with [`POISON`] arguments, for the
+/// sandbox proof's matrix.
+///
+/// # Safety
+/// As [`attempt_poisoned`].
+#[must_use]
+pub unsafe fn attempt_poisoned_i386(nr: usize) -> isize {
+    let ret: isize;
+    // SAFETY: the i386 syscall ABI through int 0x80: number in eax, arguments in ebx, ecx,
+    // edx, esi, edi, ebp (rbx is saved around it, being reserved by the compiler). The caller
+    // guarantees confinement, which kills the process on the wrong architecture.
+    unsafe {
+        asm!(
+            "push rbx",
+            "mov rbx, {poison}",
+            "int 0x80",
+            "pop rbx",
+            poison = in(reg) POISON,
+            inlateout("rax") nr.cast_signed() => ret,
+            in("rcx") POISON,
+            in("rdx") POISON,
+            in("rsi") POISON,
+            in("rdi") POISON,
+        );
+    }
+    ret
+}
+
 /// `prctl(2)` with integer arguments. Private: some options make the kernel write through
 /// `arg2`; the typed operations below use only options that take plain integers.
 fn prctl(option: i32, arg2: usize, arg3: usize) -> Result<usize, Errno> {

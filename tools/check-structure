@@ -79,7 +79,8 @@ done
 #    as listed here, all in these files, and no unsafe code anywhere else (docs/plan.md §4).
 # The proof's one `unsafe` is its call of sys::close_inherited, whose contract only main can vouch for.
 unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox-proof/src/main.rs)
-expected_exceptions=${#unsafe_allowed[@]}
+# One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts.
+expected_exceptions=4
 exceptions=$(code_grep '\bunsafe_code\b' crates/*/src crates/*/tests | grep -v '^crates/lint-canary/' |
   grep -v 'forbid(unsafe_code)' || true)
 count=$(grep -c . <<<"$exceptions" || true)
