@@ -153,6 +153,14 @@ fn read_encoding(doc: &Document<'_>, font: &Dict) -> (Option<Base>, BTreeMap<u8,
 enum Kind {
     /// One-byte codes: for each, its glyph and its advance (thousandths of text space).
     Simple { glyphs: Vec<Option<u16>>, widths: Vec<f64> },
+    /// Type 3: glyphs are content streams, by code (from `/Encoding`'s differences into
+    /// `/CharProcs`); widths in glyph space; the font's matrix and resources.
+    Type3 {
+        procs: Vec<Option<Object>>,
+        widths: Vec<f64>,
+        matrix: [f64; 6],
+        resources: Option<Object>,
+    },
     /// Codes from a `CMap`, through CIDs.
     Composite { cmap: CMap, to_glyph: CidToGlyph, widths: Vec<(u32, u32, f64)>, default_width: f64 },
 }
@@ -463,11 +471,64 @@ impl LoadedFont {
         })
     }
 
+    /// Reads a Type 3 font: its glyph procedures by code, widths and matrix. `None` without a
+    /// usable font matrix (a singular or non-finite one would place glyphs nowhere).
+    pub(crate) fn load_type3(doc: &Document<'_>, font: &Dict) -> Option<Self> {
+        let matrix = font.get(b"FontMatrix").and_then(|m| doc.resolve(m).ok())?;
+        let values: Vec<f64> = matrix.as_array()?.iter().filter_map(Object::as_number).collect();
+        let matrix =
+            <[f64; 6]>::try_from(values).ok().filter(|m| m.iter().all(|v| v.is_finite()))?;
+        let [a, b, c, d, _, _] = matrix;
+        if a * d - b * c == 0.0 {
+            return None;
+        }
+        let procs_dict = font.get(b"CharProcs").and_then(|p| doc.resolve(p).ok());
+        let procs_dict = procs_dict.as_ref().and_then(Object::as_dict);
+        let (_, differences) = read_encoding(doc, font);
+        let mut procs = vec![None; 256];
+        for (code, name) in &differences {
+            if let (Some(slot), Some(proc)) =
+                (procs.get_mut(usize::from(*code)), procs_dict.and_then(|d| d.get(name)))
+            {
+                *slot = Some(proc.clone());
+            }
+        }
+        let first = font.get(b"FirstChar").and_then(Object::as_int).unwrap_or(0);
+        let listed = font.get(b"Widths").and_then(|w| doc.resolve(w).ok());
+        let listed = listed.as_ref().and_then(Object::as_array);
+        let mut widths = vec![0.0; 256];
+        for (code, slot) in (0i64..=255).zip(widths.iter_mut()) {
+            *slot = code
+                .checked_sub(first)
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| listed.and_then(|l| l.get(i)))
+                .and_then(|w| doc.resolve(w).ok())
+                .and_then(|w| w.as_number())
+                .unwrap_or(0.0);
+        }
+        Some(Self {
+            program: None,
+            kind: Kind::Type3 { procs, widths, matrix, resources: font.get(b"Resources").cloned() },
+            outlines: RefCell::new(BTreeMap::new()),
+            features: Features::default(),
+        })
+    }
+
+    /// For a Type 3 font: the glyph procedure `code` names (a stream object), and the font's
+    /// resources.
+    pub(crate) fn type3(&self, code: u32) -> Option<(Option<&Object>, Option<&Object>)> {
+        let Kind::Type3 { procs, resources, .. } = &self.kind else { return None };
+        let proc = usize::try_from(code).ok().and_then(|c| procs.get(c)).and_then(Option::as_ref);
+        Some((proc, resources.as_ref()))
+    }
+
     /// The next code of `bytes` and its length: a byte for a simple font, the `CMap`'s split for
     /// a composite one.
     pub(crate) fn next_code(&self, bytes: &[u8]) -> (u32, usize) {
         match &self.kind {
-            Kind::Simple { .. } => (bytes.first().map_or(0, |&b| u32::from(b)), 1),
+            Kind::Simple { .. } | Kind::Type3 { .. } => {
+                (bytes.first().map_or(0, |&b| u32::from(b)), 1)
+            }
             Kind::Composite { cmap, .. } => cmap.next_code(bytes),
         }
     }
@@ -477,6 +538,12 @@ impl LoadedFont {
         match &self.kind {
             Kind::Simple { widths, .. } => {
                 usize::try_from(code).ok().and_then(|c| widths.get(c)).copied().unwrap_or(0.0)
+            }
+            // Glyph-space widths, made text space (thousandths) through the font matrix.
+            Kind::Type3 { widths, matrix, .. } => {
+                usize::try_from(code).ok().and_then(|c| widths.get(c)).copied().unwrap_or(0.0)
+                    * matrix[0]
+                    * 1000.0
             }
             Kind::Composite { cmap, widths, default_width, .. } => {
                 let cid = cmap.cid(code);
@@ -495,6 +562,7 @@ impl LoadedFont {
             Kind::Simple { glyphs, .. } => {
                 usize::try_from(code).ok().and_then(|c| glyphs.get(c)).copied().flatten()
             }
+            Kind::Type3 { .. } => None,
             Kind::Composite { cmap, to_glyph, .. } => {
                 let cid = cmap.cid(code);
                 match to_glyph {
@@ -516,6 +584,9 @@ impl LoadedFont {
 
     /// Glyph units to text space, before the font size and horizontal scaling.
     pub(crate) fn matrix(&self) -> [f64; 6] {
+        if let Kind::Type3 { matrix, .. } = &self.kind {
+            return *matrix;
+        }
         self.program.as_ref().map_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0], Program::matrix)
     }
 

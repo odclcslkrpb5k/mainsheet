@@ -204,6 +204,10 @@ pub fn render_page(
         xobjects: BTreeMap::new(),
         fonts: BTreeMap::new(),
         text: text::TextObject::default(),
+        glyph_procs: BTreeMap::new(),
+        glyph_resources: BTreeMap::new(),
+        type3_depth: 0,
+        uncolored: false,
         meter: &meter,
     };
     if doc.is_encrypted() {
@@ -317,6 +321,13 @@ struct Interp<'d, 'a, 'm> {
     /// Fonts read, by object: a font shown a million times is read once.
     fonts: BTreeMap<Ref, Option<Rc<LoadedFont>>>,
     text: text::TextObject,
+    /// Type 3 glyph procedures decoded, by object; how deep Type 3 glyphs are nested now; and
+    /// whether the glyph being drawn is uncoloured (`d1`), so its colour operators are ignored.
+    glyph_procs: BTreeMap<Ref, Rc<Vec<u8>>>,
+    /// Type 3 fonts' resource dictionaries, indexed once per object.
+    glyph_resources: BTreeMap<Ref, Rc<Resources>>,
+    type3_depth: u32,
+    uncolored: bool,
     meter: &'m ContentMeter,
 }
 
@@ -428,8 +439,13 @@ impl Interp<'_, '_, '_> {
             b"W*" => self.pending_clip = Some(FillRule::EvenOdd),
             b"CS" | b"cs" | b"SC" | b"SCN" | b"sc" | b"scn" | b"G" | b"g" | b"RG" | b"rg"
             | b"K" | b"k" => {
-                self.colour(op.operator, o, resources)?;
+                // An uncoloured Type 3 glyph paints in the colour it was shown with (§9.6.4).
+                if !self.uncolored {
+                    self.colour(op.operator, o, resources)?;
+                }
             }
+            // A Type 3 glyph's metrics: d1 makes it uncoloured; d0 changes nothing (the wildcard).
+            b"d1" => self.uncolored = self.type3_depth > 0,
             // XObjects, shadings, images (§8.8, §8.7.4.2, §8.9).
             b"Do" => {
                 if let Some(name) = last_name(o) {

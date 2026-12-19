@@ -121,7 +121,8 @@ fn a_font_is_read_once_per_object() {
 
 #[test]
 fn fonts_not_drawn_yet_are_reported() {
-    let type3 = b"<< /Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << >> /Encoding << >> /FirstChar 0 /LastChar 0 /Widths [0] >>";
+    // A Type 3 font whose matrix is singular could place no glyph.
+    let type3 = b"<< /Type /Font /Subtype /Type3 /FontMatrix [0 0 0 0 0 0] /CharProcs << >> /Encoding << >> /FirstChar 0 /LastChar 0 /Widths [0] >>";
     assert!(page("BT /F2 12 Tf (a) Tj ET", type3).features.contains(Feature::Text));
     let type0 =
         b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [] >>";
@@ -293,4 +294,72 @@ fn hostile_cmaps_and_width_arrays_stay_bounded() {
         b"\x00\x24",
     );
     assert!(!r.features.contains(Feature::Damaged));
+}
+
+/// A page whose /F2 is a Type 3 font (object 6) with glyphs A (procedure 7) and B (8), each
+/// 1000 units wide, its own resources naming itself as /F2. The page paints in red.
+fn type3(content: &str, a: &str, b: &str) -> Rendered {
+    let font = b"<< /Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 1000 1000] \
+        /CharProcs << /a 7 0 R /b 8 0 R >> /Encoding << /Differences [65 /a /b] >> \
+        /FirstChar 65 /LastChar 66 /Widths [1000 1000] /Resources << /Font << /F2 6 0 R >> >> >>";
+    let objects =
+        vec![HELVETICA.to_vec(), font.to_vec(), stream("", a.as_bytes()), stream("", b.as_bytes())];
+    render(
+        &document(
+            format!("1 0 0 rg {content}").as_bytes(),
+            "<< /Font << /F1 5 0 R /F2 6 0 R >> >>",
+            &objects,
+        ),
+        &Options::default(),
+    )
+}
+
+/// The red channel and the blue channel at page point (x, y).
+fn colour_at(r: &Rendered, x: u32, y: u32) -> (u8, u8) {
+    let p = r.pixmap.pixel(x, 792 - y).unwrap().0;
+    (p[0], p[2])
+}
+
+/// An uncoloured (d1) glyph filling its 1000-unit cell: a 1 × 1 text-space square.
+const SQUARE: &str = "1000 0 0 0 1000 1000 d1 0 0 1000 1000 re f";
+
+#[test]
+fn type3_glyphs_are_drawn_under_the_font_matrix_and_advance_by_their_widths() {
+    // 100 pt: each A is a 100 pt square; the second starts where the first's width ends.
+    let r = type3("BT /F2 100 Tf 10 100 Td (AA) Tj ET", SQUARE, "");
+    assert!(!r.features.contains(Feature::Text), "{}", r.features);
+    for x in [20, 100, 120, 200] {
+        assert_eq!(colour_at(&r, x, 150), (255, 0), "red ink at {x}");
+    }
+    assert_eq!(colour_at(&r, 220, 150), (255, 255), "nothing past the second glyph");
+    assert_eq!(colour_at(&r, 50, 220), (255, 255), "nothing above the glyph");
+}
+
+#[test]
+fn an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own() {
+    // d1: the glyph's own blue is ignored; the page's red shows.
+    let uncoloured = type3(
+        "BT /F2 100 Tf 10 100 Td (A) Tj ET",
+        "1000 0 0 0 1000 1000 d1 0 0 1 rg 0 0 1000 1000 re f",
+        "",
+    );
+    assert_eq!(colour_at(&uncoloured, 50, 150), (255, 0), "red");
+    // d0: the glyph's blue shows, and the page's red is back after it.
+    let coloured = "1000 0 d0 0 0 1 rg 0 0 1000 1000 re f";
+    let r = type3("BT /F2 100 Tf 10 100 Td (B) Tj ET 300 100 50 50 re f", SQUARE, coloured);
+    assert_eq!(colour_at(&r, 50, 150), (0, 255), "blue");
+    assert_eq!(colour_at(&r, 320, 120), (255, 0), "red again");
+}
+
+#[test]
+fn a_type3_glyph_showing_itself_stops_and_is_reported() {
+    let selfish = "1000 0 d0 0 0 100 100 re f BT /F2 1000 Tf (BB) Tj ET";
+    // Black (the ink measure reads the red channel).
+    let r = type3("0 g BT /F2 100 Tf 10 100 Td (B) Tj ET", SQUARE, selfish);
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+    // The outer glyph's square was drawn.
+    assert!(ink(&r, 10, 692 - 12, 22, 692) > 0);
+    // A glyph procedure that is not a stream, or a code with none, draws nothing.
+    let r = type3("BT /F2 100 Tf 10 100 Td (Z) Tj ET", SQUARE, "");
+    assert_eq!(ink(&r, 0, 0, 612, 792), 0);
 }

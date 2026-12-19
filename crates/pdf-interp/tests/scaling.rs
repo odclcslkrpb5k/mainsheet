@@ -78,6 +78,19 @@ fn many_fonts(n: usize) -> Vec<u8> {
     document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &fonts)
 }
 
+/// A Type 3 font whose glyph shows itself twice: each shown glyph fans out to the depth limit.
+fn type3_fanout(n: usize) -> Vec<u8> {
+    let font = b"<< /Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] \
+        /CharProcs << /a 6 0 R >> /Encoding << /Differences [65 /a] >> /FirstChar 65 \
+        /LastChar 65 /Widths [1000] /Resources << /Font << /F3 5 0 R >> >> >>";
+    let glyph = stream("", b"1000 0 d0 0 0 500 500 re f BT /F3 1000 Tf (AA) Tj ET");
+    document(
+        &repeat("BT /F3 12 Tf 10 10 Td (A) Tj ET ", n),
+        "<< /Font << /F3 5 0 R >> >>",
+        &[font.to_vec(), glyph],
+    )
+}
+
 const CLASSES: &[Class] = &[
     Class { name: "operators", make: |n| document(&repeat("1 0 0 1 0 0 cm ", n), "<< >>", &[]) },
     Class { name: "small fills", make: |n| document(&repeat("10 10 2 2 re f ", n), "<< >>", &[]) },
@@ -146,6 +159,7 @@ const CLASSES: &[Class] = &[
         },
     },
     Class { name: "many fonts", make: many_fonts },
+    Class { name: "type3 fanout", make: type3_fanout },
     Class {
         name: "comments",
         make: |n| document(&repeat("% just a comment, read and thrown away\n", n), "<< >>", &[]),

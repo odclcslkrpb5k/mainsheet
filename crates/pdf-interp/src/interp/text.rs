@@ -29,6 +29,10 @@ const GLYPH_COST: u64 = 1024;
 /// its character map. Measured ("many fonts"): about 26 µs a font in a release build.
 const FONT_COST: u64 = 8192;
 
+/// Type 3 glyphs nested in Type 3 glyphs (a glyph procedure may show text): a font whose glyph
+/// shows itself stops here.
+const MAX_TYPE3_DEPTH: u32 = 4;
+
 /// Most fuel one glyph's outline may take, whatever the page has left: a glyph is a few hundred
 /// points; this bounds a hostile one well below a page's budget.
 const GLYPH_FUEL: u64 = 1 << 20;
@@ -143,7 +147,7 @@ impl Interp<'_, '_, '_> {
         &mut self,
         operator: &[u8],
         o: &[Object],
-        resources: &Resources,
+        resources: &Rc<Resources>,
     ) -> Result<(), Exhausted> {
         let t = &mut self.gs.text;
         match operator {
@@ -199,13 +203,13 @@ impl Interp<'_, '_, '_> {
             }
             b"Tj" => {
                 if let Some(s) = o.last().and_then(Object::as_string) {
-                    self.show(s)?;
+                    self.show(s, resources)?;
                 }
             }
             b"'" => {
                 self.next_line();
                 if let Some(s) = o.last().and_then(Object::as_string) {
-                    self.show(s)?;
+                    self.show(s, resources)?;
                 }
             }
             b"\"" => {
@@ -215,14 +219,14 @@ impl Interp<'_, '_, '_> {
                 }
                 self.next_line();
                 if let Some(s) = o.last().and_then(Object::as_string) {
-                    self.show(s)?;
+                    self.show(s, resources)?;
                 }
             }
             b"TJ" => {
                 if let Some(items) = o.last().and_then(Object::as_array) {
                     for item in items {
                         if let Some(s) = item.as_string() {
-                            self.show(s)?;
+                            self.show(s, resources)?;
                         } else if let Some(n) = item.as_number().and_then(finite) {
                             let t = &self.gs.text;
                             let tx = -n / 1000.0 * t.size * t.scale;
@@ -268,7 +272,7 @@ impl Interp<'_, '_, '_> {
                 Some(Rc::new(LoadedFont::load(self.doc, &dict)))
             }
             Some(b"Type0") => LoadedFont::load_composite(self.doc, &dict).map(Rc::new),
-            // Type 3 fonts come later in M4.
+            Some(b"Type3") => LoadedFont::load_type3(self.doc, &dict).map(Rc::new),
             _ => None,
         };
         if key.generation != u16::MAX {
@@ -278,7 +282,7 @@ impl Interp<'_, '_, '_> {
     }
 
     /// Shows `string` with the current font: each byte one glyph (simple fonts).
-    fn show(&mut self, string: &[u8]) -> Result<(), Exhausted> {
+    fn show(&mut self, string: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
         let t = self.gs.text.clone();
         let Some(font) = t.font.as_ref() else {
             if !string.is_empty() {
@@ -305,7 +309,12 @@ impl Interp<'_, '_, '_> {
             rest = rest.get(len..).unwrap_or_default();
             self.budget.spend(GLYPH_COST)?;
             if t.render != 3 {
-                self.draw_glyph(font, code, &glyph.then(&self.text.matrix), t.render)?;
+                let at = glyph.then(&self.text.matrix);
+                if let Some((proc, font_resources)) = font.type3(code) {
+                    self.draw_type3(proc, font_resources, &at, resources)?;
+                } else {
+                    self.draw_glyph(font, code, &at, t.render)?;
+                }
             }
             let w0 = font.width(code) / 1000.0;
             // Word spacing applies to the one-byte code 32 only (§9.3.3).
@@ -343,6 +352,66 @@ impl Interp<'_, '_, '_> {
             append(self.text.clip.get_or_insert_with(Path::new), &path);
         }
         Ok(())
+    }
+
+    /// Draws a Type 3 glyph: its procedure run as content under `at` (glyph space to user space),
+    /// with the font's resources (or the page's), everything it changes put back after.
+    fn draw_type3(
+        &mut self,
+        proc: Option<&Object>,
+        font_resources: Option<&Object>,
+        at: &Transform,
+        outer: &Rc<Resources>,
+    ) -> Result<(), Exhausted> {
+        let Some(proc) = proc else { return Ok(()) };
+        if self.type3_depth >= MAX_TYPE3_DEPTH {
+            self.features.add(Feature::Damaged);
+            return Ok(());
+        }
+        let key = if let Object::Ref(r) = proc { Some(*r) } else { None };
+        let data = if let Some(d) = key.and_then(|k| self.glyph_procs.get(&k)) {
+            Rc::clone(d)
+        } else {
+            let Ok(Object::Stream(s)) = self.doc.resolve(proc) else { return Ok(()) };
+            let decoded = self.doc.stream_data(&s).data;
+            // Decoded bytes are metered as content streams are: one unit per 64 bytes.
+            self.budget.spend_usize(decoded.len() / 64)?;
+            let d = Rc::new(decoded);
+            if let Some(k) = key {
+                self.glyph_procs.insert(k, Rc::clone(&d));
+            }
+            d
+        };
+        let resources = match font_resources {
+            Some(Object::Ref(r)) if let Some(found) = self.glyph_resources.get(r) => {
+                Rc::clone(found)
+            }
+            Some(object) => {
+                let made = Rc::new(Resources::new(self.doc, Some(object), &mut self.budget)?);
+                if let Object::Ref(r) = object {
+                    self.glyph_resources.insert(*r, Rc::clone(&made));
+                }
+                made
+            }
+            None => Rc::clone(outer),
+        };
+        self.budget.spend(GLYPH_COST)?;
+        let saved = (
+            self.gs.clone(),
+            std::mem::take(&mut self.path),
+            self.pending_clip.take(),
+            self.text.clone(),
+        );
+        let depth = self.stack.len();
+        let uncolored = self.uncolored;
+        self.gs.ctm = at.then(&self.gs.ctm);
+        self.type3_depth = self.type3_depth.saturating_add(1);
+        let result = self.run(&data, &resources);
+        self.type3_depth = self.type3_depth.saturating_sub(1);
+        self.uncolored = uncolored;
+        self.stack.truncate(depth);
+        (self.gs, self.path, self.pending_clip, self.text) = saved;
+        result
     }
 
     /// Ends the text object: glyphs shown in a clipping mode clip what follows.
