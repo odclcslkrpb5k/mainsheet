@@ -197,8 +197,9 @@ fn device_rect(path: &Path, ctm: &Transform) -> Option<canvas::Area> {
             && b.x.total_cmp(&c.x).is_eq()
             && c.y.total_cmp(&d.y).is_eq()
             && d.x.total_cmp(&a.x).is_eq());
-    if !alternating || !corners.iter().all(|p| p.is_finite() && p.x.abs() < 1e9 && p.y.abs() < 1e9)
-    {
+    // Huge corners are fine: an area's pixel bounds saturate and its coverage is a clamped
+    // overlap. Corners that are not finite take the mask path.
+    if !alternating || !corners.iter().all(|p| p.is_finite()) {
         return None;
     }
     let xs = corners.map(|p| p.x);

@@ -381,7 +381,7 @@ impl Interp<'_, '_, '_> {
             b"W*" => self.pending_clip = Some(FillRule::EvenOdd),
             b"CS" | b"cs" | b"SC" | b"SCN" | b"sc" | b"scn" | b"G" | b"g" | b"RG" | b"rg"
             | b"K" | b"k" => {
-                self.colour(op.operator, o, resources);
+                self.colour(op.operator, o, resources)?;
             }
             // XObjects, shadings, images (§8.8, §8.7.4.2, §8.9).
             b"Do" => {
@@ -513,11 +513,16 @@ impl Interp<'_, '_, '_> {
     }
 
     /// Colour operators (§8.6.8).
-    fn colour(&mut self, operator: &[u8], o: &[Object], resources: &Resources) {
+    fn colour(
+        &mut self,
+        operator: &[u8],
+        o: &[Object],
+        resources: &Resources,
+    ) -> Result<(), Exhausted> {
         match operator {
             b"CS" | b"cs" => {
                 if let Some(name) = last_name(o) {
-                    let space = self.space_named(name, resources);
+                    let space = self.space_named(name, resources)?;
                     let colour = Colour { comps: space.initial(), space };
                     if operator == b"CS" {
                         self.gs.stroke = colour;
@@ -536,6 +541,7 @@ impl Interp<'_, '_, '_> {
             }
             _ => self.device_colour(operator, o),
         }
+        Ok(())
     }
 
     /// Paints the current path, applies a pending clip, and ends the path.
@@ -585,21 +591,26 @@ impl Interp<'_, '_, '_> {
         Ok(())
     }
 
-    /// The colour space `name` selects, read once per resource name.
-    fn space_named(&mut self, name: &[u8], resources: &Resources) -> Rc<Space> {
+    /// The colour space `name` selects, read once per resource name. Reading it decodes an
+    /// indexed space's lookup stream, which is charged as every decode is.
+    fn space_named(&mut self, name: &[u8], resources: &Resources) -> Result<Rc<Space>, Exhausted> {
         let (space, features) = if let Some(cached) = resources.cached_space(name) {
             cached
         } else {
+            self.budget.spend(1)?;
             let object = Object::Name(mainsheet_pdf_syntax::Name(name.to_vec()));
             let mut features = Features::default();
             let space = Rc::new(Space::parse(&object, &mut (self.doc, resources), &mut features));
+            if let Space::Indexed { lookup, .. } = &*space {
+                self.budget.spend_usize(lookup.len() / 64)?;
+            }
             resources.cache_space(name, Rc::clone(&space), features);
             (space, features)
         };
         for f in features.iter() {
             self.features.add(f);
         }
-        space
+        Ok(space)
     }
 
     /// `colour` with new components from `operands` (`sc`, `scn` and their stroking forms).

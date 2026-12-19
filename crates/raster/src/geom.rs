@@ -100,12 +100,6 @@ impl Transform {
         Point::new(self.a * p.x + self.c * p.y + self.e, self.b * p.x + self.d * p.y + self.f)
     }
 
-    /// The vector `v` transformed, without the translation.
-    #[must_use]
-    pub fn apply_vector(&self, v: Point) -> Point {
-        Point::new(self.a * v.x + self.c * v.y, self.b * v.x + self.d * v.y)
-    }
-
     /// `self` then `then`: the matrix product self × then, as `cm` composes (§8.3.4).
     #[must_use]
     pub fn then(&self, then: &Self) -> Self {
@@ -124,14 +118,6 @@ impl Transform {
         [self.a, self.b, self.c, self.d, self.e, self.f].iter().all(|v| v.is_finite())
     }
 
-    /// The largest factor by which this transform stretches any vector (its larger singular
-    /// value). Flattening uses it so that an error in user space stays small in device space.
-    #[must_use]
-    pub fn max_stretch(&self) -> f64 {
-        let (s_max, _) = self.singular_values();
-        s_max
-    }
-
     /// The larger and smaller singular values.
     #[must_use]
     pub fn singular_values(&self) -> (f64, f64) {
@@ -141,23 +127,5 @@ impl Transform {
         let mean = f64::midpoint(p, q);
         let spread = (((p - q) / 2.0).powi(2) + r * r).sqrt();
         ((mean + spread).max(0.0).sqrt(), (mean - spread).max(0.0).sqrt())
-    }
-
-    /// The inverse, if the transform is invertible and the inverse is finite.
-    #[must_use]
-    pub fn invert(&self) -> Option<Self> {
-        let det = self.a * self.d - self.b * self.c;
-        if det == 0.0 || !det.is_finite() {
-            return None;
-        }
-        let inv = Self {
-            a: self.d / det,
-            b: -self.b / det,
-            c: -self.c / det,
-            d: self.a / det,
-            e: (self.c * self.f - self.d * self.e) / det,
-            f: (self.b * self.e - self.a * self.f) / det,
-        };
-        inv.is_finite().then_some(inv)
     }
 }

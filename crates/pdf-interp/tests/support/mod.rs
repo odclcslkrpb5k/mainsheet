@@ -10,12 +10,18 @@ use mainsheet_pdf_syntax::{Document, Limits};
 /// A one-page document: `content` on a Letter page with `resources`, then `objects` numbered
 /// from 5.
 pub(crate) fn document(content: &[u8], resources: &str, objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut rest = vec![stream("", content)];
+    rest.extend(objects.iter().cloned());
+    document_from(&format!("/MediaBox [0 0 612 792] /Contents 4 0 R /Resources {resources}"), &rest)
+}
+
+/// A one-page document whose page dictionary holds `page` besides /Type and /Parent, then
+/// `objects` numbered from 4.
+pub(crate) fn document_from(page: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     let mut bodies: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources {resources} >>")
-            .into_bytes(),
-        stream("", content),
+        format!("<< /Type /Page /Parent 2 0 R {page} >>").into_bytes(),
     ];
     bodies.extend(objects.iter().cloned());
     let mut out = b"%PDF-1.7\n".to_vec();

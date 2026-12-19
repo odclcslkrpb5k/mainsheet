@@ -18,9 +18,19 @@ args=()
 for p in "${packages[@]}"; do args+=(--package "$p"); done
 # The raster and interpreter crates are also tested through the pinned fixture renders, which
 # live in mainsheet-pdf-draw: a mutant there runs those tests as well as its own crate's.
-if [[ " ${packages[*]} " == *" mainsheet-raster "* || " ${packages[*]} " == *" mainsheet-pdf-interp "* ]]; then
-  for p in "${packages[@]}" mainsheet-pdf-draw; do args+=(--test-package "$p"); done
+# (A loop, not a pattern on "${packages[*]}": IFS is newline and tab here, so that joins with
+# newlines.)
+pinned=0
+for p in "${packages[@]}"; do
+  [[ "$p" == mainsheet-raster || "$p" == mainsheet-pdf-interp ]] && pinned=1
+done
+if ((pinned)); then
+  # One comma-separated list: a repeated --test-package is not honoured (cargo-mutants 27).
+  tests=$(IFS=,; printf '%s' "${packages[*]},mainsheet-pdf-draw")
+  args+=(--test-package "$tests")
 fi
+printf 'mutants: cargo mutants %s\n' "${args[*]}" | tr '\n' ' '
+printf '\n'
 # A fresh output directory: a run that fails before testing must not report the last run's counts.
 rm -rf .cache/mutants
 # cargo-mutants exits non-zero when it finds missed mutants; that is a result to read, not a
@@ -30,6 +40,11 @@ rm -rf .cache/mutants
 cargo mutants "${args[@]}" --gitignore=true -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
 out=.cache/mutants/mutants.out
 [[ -s "$out/outcomes.json" ]] || { printf 'mutants: the run produced no outcomes\n' >&2; exit 1; }
+# A run that tested without the pinned renders measured the wrong thing: refuse its counts.
+if ((pinned)) && ! grep -qs -- '--package=mainsheet-pdf-draw' "$out"/log/*.log; then
+  printf 'mutants: no mutant ran the mainsheet-pdf-draw tests; the counts are not valid\n' >&2
+  exit 1
+fi
 printf 'mutants: %s caught, %s missed, %s timeouts, %s unviable (see %s/missed.txt)\n' \
   "$(grep -c . "$out/caught.txt" || true)" "$(grep -c . "$out/missed.txt" || true)" \
   "$(grep -c . "$out/timeout.txt" || true)" "$(grep -c . "$out/unviable.txt" || true)" "$out"

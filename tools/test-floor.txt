@@ -6,6 +6,7 @@ mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
 mainsheet-flate::inflate 22
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
+mainsheet-pdf-interp::features 19
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
@@ -13,6 +14,6 @@ mainsheet-pdf-syntax::content 11
 mainsheet-pdf-syntax::document 41
 mainsheet-pdf-syntax::hostile 21
 mainsheet-pdf-syntax::scaling 18
-mainsheet-raster::raster 29
+mainsheet-raster::raster 49
 mainsheet-sandbox 6
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
