@@ -483,8 +483,108 @@ fn embedded_sans(first: u32) -> Vec<String> {
     ]
 }
 
+/// The subset of Liberation Sans as a hex `FontFile2` stream, and the glyph index and advance
+/// (thousandths of an em) of each character of `text`.
+fn sans_glyphs(text: &str) -> (String, Vec<(u16, f64)>) {
+    use mainsheet_font::truetype::{CmapKind, Font};
+    let program = crate::subset::subset(SANS, CHARSET).unwrap_or_default();
+    let mut hex = String::new();
+    for byte in &program {
+        put(&mut hex, format_args!("{byte:02X}"));
+    }
+    hex.push('>');
+    let Ok(font) = Font::parse(SANS) else { return (hex, Vec::new()) };
+    let em = f64::from(font.units_per_em());
+    let glyphs = text
+        .chars()
+        .filter_map(|c| {
+            let g = font.lookup(CmapKind::WindowsUnicode, u32::from(c))?;
+            Some((g, (f64::from(font.advance(g)?) * 1000.0 / em).round()))
+        })
+        .collect();
+    (stream(&format!("/Filter /ASCIIHexDecode /Length1 {}", program.len()), &hex), glyphs)
+}
+
+/// Composite-font fixtures: the Sans subset as a `CIDFontType2` under a Type0 font (objects 5–8).
+fn cid_fixtures(v: &mut Vec<Fixture>) {
+    let descriptor = "<< /Type /FontDescriptor /FontName /MSHEET+LiberationSans /Flags 32 /FontBBox [-203 -303 1050 910] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 8 0 R >>".to_owned();
+    // Identity-H: each two-byte code is a CID, and each CID its glyph. Widths: one range in
+    // the [first last width] form (all of the first line's glyphs at their own width would be a
+    // list), the rest as lists, and a default for anything unlisted.
+    let line1 = "CID fonts: two-byte codes";
+    let line2 = "Widths by range, and DW";
+    let (file, glyphs1) = sans_glyphs(line1);
+    let (_, glyphs2) = sans_glyphs(line2);
+    let hex = |glyphs: &[(u16, f64)]| {
+        let mut s = String::from("<");
+        for (g, _) in glyphs {
+            put(&mut s, format_args!("{g:04X}"));
+        }
+        s.push('>');
+        s
+    };
+    let mut w = String::new();
+    for &(g, adv) in glyphs1.iter().chain(&glyphs2) {
+        put(&mut w, format_args!("{g} [{adv}] "));
+    }
+    v.push(Fixture {
+        name: "text-cid.pdf",
+        page: "/MediaBox [0 0 300 120] /Resources << /Font << /F1 5 0 R >> >>".to_owned(),
+        content: format!(
+            "BT /F1 16 Tf 10 90 Td {} Tj 0 -30 Td {} Tj /F1 10 Tf 0 -30 Td 3 Tc {} Tj ET",
+            hex(&glyphs1),
+            hex(&glyphs2),
+            hex(&glyphs1)
+        ),
+        objects: vec![
+            "<< /Type /Font /Subtype /Type0 /BaseFont /MSHEET+LiberationSans /Encoding /Identity-H /DescendantFonts [6 0 R] >>".to_owned(),
+            format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSHEET+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 600 /W [{w}] /CIDToGIDMap /Identity >>"),
+            descriptor.clone(),
+            file.clone(),
+        ],
+    });
+    // An embedded CMap: one-byte codes 0x20–0x7E to CIDs 1000 on, and a CIDToGIDMap stream
+    // taking those CIDs to the glyphs of the same characters.
+    let printable: String = (0x20u8..=0x7e).map(char::from).collect();
+    let (_, all) = sans_glyphs(&printable);
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+                /CIDSystemInfo << /Registry (MSHEET) /Ordering (Test) /Supplement 0 >> def
+                /CMapName /MSHEET-Test def /CMapType 1 def
+                1 begincodespacerange <20> <7E> endcodespacerange
+                1 begincidrange <20> <7E> 1000 endcidrange
+                endcmap CMapName currentdict /CMap defineresource pop end end";
+    let mut map = String::new();
+    for cid in 0..1000u32 + 95 {
+        let g = cid
+            .checked_sub(1000)
+            .and_then(|i| all.get(usize::try_from(i).ok()?))
+            .map_or(0, |&(g, _)| g);
+        put(&mut map, format_args!("{g:04X}"));
+    }
+    map.push('>');
+    let mut widths = String::from("1000 [");
+    for (_, adv) in &all {
+        put(&mut widths, format_args!("{adv} "));
+    }
+    widths.push(']');
+    v.push(Fixture {
+        name: "text-cmap.pdf",
+        page: "/MediaBox [0 0 300 120] /Resources << /Font << /F1 5 0 R >> >>".to_owned(),
+        content: "BT /F1 18 Tf 10 80 Td (Embedded CMap!) Tj 0 -40 Td (codes -> CIDs -> glyphs) Tj ET".to_owned(),
+        objects: vec![
+            "<< /Type /Font /Subtype /Type0 /BaseFont /MSHEET+LiberationSans /Encoding 9 0 R /DescendantFonts [6 0 R] >>".to_owned(),
+            format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSHEET+LiberationSans /CIDSystemInfo << /Registry (MSHEET) /Ordering (Test) /Supplement 0 >> /FontDescriptor 7 0 R /W [{widths}] /CIDToGIDMap 10 0 R >>"),
+            descriptor,
+            file,
+            stream("/Type /CMap /CMapName /MSHEET-Test /CIDSystemInfo << /Registry (MSHEET) /Ordering (Test) /Supplement 0 >>", cmap),
+            stream("/Filter /ASCIIHexDecode", &map),
+        ],
+    });
+}
+
 /// Text fixtures, each embedding the Sans subset as /F1 (objects 5–7).
 fn text_fixtures(v: &mut Vec<Fixture>) {
+    cid_fixtures(v);
     let resources = "/Resources << /Font << /F1 5 0 R >> >>";
     let text = |name: &'static str, media: &str, content: &str| Fixture {
         name,

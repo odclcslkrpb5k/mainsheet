@@ -267,7 +267,8 @@ impl Interp<'_, '_, '_> {
             Some(b"Type1" | b"TrueType" | b"MMType1") => {
                 Some(Rc::new(LoadedFont::load(self.doc, &dict)))
             }
-            // Composite and Type 3 fonts come later in M4.
+            Some(b"Type0") => LoadedFont::load_composite(self.doc, &dict).map(Rc::new),
+            // Type 3 fonts come later in M4.
             _ => None,
         };
         if key.generation != u16::MAX {
@@ -298,13 +299,17 @@ impl Interp<'_, '_, '_> {
             0.0,
             t.rise,
         ));
-        for &code in string {
+        let mut rest = string;
+        while !rest.is_empty() {
+            let (code, len) = font.next_code(rest);
+            rest = rest.get(len..).unwrap_or_default();
             self.budget.spend(GLYPH_COST)?;
             if t.render != 3 {
                 self.draw_glyph(font, code, &glyph.then(&self.text.matrix), t.render)?;
             }
             let w0 = font.width(code) / 1000.0;
-            let word = if code == b' ' { t.word_spacing } else { 0.0 };
+            // Word spacing applies to the one-byte code 32 only (§9.3.3).
+            let word = if code == 32 && len == 1 { t.word_spacing } else { 0.0 };
             let tx = (w0 * t.size + t.char_spacing + word) * t.scale;
             let next = translation(tx, 0.0).then(&self.text.matrix);
             if next.is_finite() {
@@ -317,7 +322,7 @@ impl Interp<'_, '_, '_> {
     fn draw_glyph(
         &mut self,
         font: &LoadedFont,
-        code: u8,
+        code: u32,
         at: &Transform,
         mode: i64,
     ) -> Result<(), Exhausted> {

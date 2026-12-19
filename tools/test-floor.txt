@@ -13,7 +13,7 @@ mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 21
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::scaling 1
-mainsheet-pdf-interp::text 10
+mainsheet-pdf-interp::text 14
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5
 mainsheet-pdf-render::session 5

@@ -224,6 +224,8 @@ pub struct Font<D> {
     charset: Vec<u16>,
     /// Simple fonts: glyph names to glyphs.
     names: BTreeMap<Vec<u8>, u16>,
+    /// CID fonts: CIDs to glyphs (the charset, inverted once).
+    cids: BTreeMap<u16, u16>,
     /// The built-in encoding: the glyph each code selects (simple fonts).
     encoding: Vec<u16>,
     matrix: [f64; 6],
@@ -316,11 +318,19 @@ impl<D: AsRef<[u8]>> Font<D> {
             fd_select,
             charset,
             names: BTreeMap::new(),
+            cids: BTreeMap::new(),
             encoding: vec![0; 256],
             matrix,
             cid,
         };
-        if !cid {
+        if cid {
+            font.cids = font
+                .charset
+                .iter()
+                .enumerate()
+                .filter_map(|(g, &c)| Some((c, u16::try_from(g).ok()?)))
+                .collect();
+        } else {
             let names: BTreeMap<Vec<u8>, u16> = font
                 .charset
                 .iter()
@@ -429,14 +439,18 @@ impl<D: AsRef<[u8]>> Font<D> {
         self.encoding.get(usize::from(code)).copied().filter(|&g| g != 0)
     }
 
-    /// The glyph for `cid` (CID fonts: the charset maps glyphs to CIDs).
+    /// The glyph for `cid`: through the charset in a CID-keyed font; a font that is not
+    /// CID-keyed, used as a CID font, takes CIDs as glyph indices.
     #[must_use]
     pub fn glyph_by_cid(&self, cid: u16) -> Option<u16> {
         if cid == 0 {
             return None;
         }
-        let g = self.charset.iter().position(|&c| c == cid)?;
-        u16::try_from(g).ok()
+        if self.cid {
+            self.cids.get(&cid).copied()
+        } else {
+            (cid < self.glyph_count()).then_some(cid)
+        }
     }
 
     /// The outline of glyph `gid`, in glyph units (before the font matrix).

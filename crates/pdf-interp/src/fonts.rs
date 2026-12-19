@@ -13,6 +13,7 @@ use mainsheet_font::truetype::{CmapKind, Font as TrueType};
 use mainsheet_font::{Fuel, Outline};
 use mainsheet_pdf_syntax::{Dict, Document, Object};
 
+use crate::cmap::CMap;
 use crate::features::{Feature, Features};
 
 /// The substitutes for fonts a document does not embed: Liberation (SIL OFL 1.1), metric
@@ -70,15 +71,12 @@ impl AsRef<[u8]> for Bytes {
     }
 }
 
-/// A simple font (Type1, `TrueType`, `MMType1`) ready to draw.
+/// A font ready to draw: simple (Type1, `TrueType`, `MMType1`) or composite (Type0).
 #[derive(Debug)]
 pub(crate) struct LoadedFont {
     /// The program, parsed once: its tables are read here, never per glyph.
     program: Option<Program>,
-    /// For each one-byte code: the glyph it selects, if any.
-    glyphs: Vec<Option<u16>>,
-    /// For each code: its advance, in thousandths of text space units.
-    widths: Vec<f64>,
+    kind: Kind,
     outlines: RefCell<BTreeMap<u16, Rc<Outline>>>,
     /// What drawing with this font means for the page's fidelity.
     pub(crate) features: Features,
@@ -147,6 +145,69 @@ fn read_encoding(doc: &Document<'_>, font: &Dict) -> (Option<Base>, BTreeMap<u8,
         _ => None,
     };
     (base, differences)
+}
+
+/// How a font's codes select glyphs and widths.
+#[derive(Debug)]
+enum Kind {
+    /// One-byte codes: for each, its glyph and its advance (thousandths of text space).
+    Simple { glyphs: Vec<Option<u16>>, widths: Vec<f64> },
+    /// Codes from a `CMap`, through CIDs.
+    Composite { cmap: CMap, to_glyph: CidToGlyph, widths: Vec<(u32, u32, f64)>, default_width: f64 },
+}
+
+/// How a CID becomes a glyph index.
+#[derive(Debug)]
+enum CidToGlyph {
+    /// The same number (`CIDToGIDMap /Identity`, the default).
+    Identity,
+    /// A table, two bytes a CID (`CIDToGIDMap` stream).
+    Table(Vec<u8>),
+    /// The CFF program's own charset (a CID-keyed CFF font).
+    Program,
+}
+
+/// Entries one `/W` array may give: bounded against a hostile array (real ones have a few
+/// thousand at most).
+const MAX_WIDTH_ENTRIES: usize = 65_536;
+
+/// A CID font's widths (§9.7.4.3): ranges of CIDs and their width, sorted by first CID.
+fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> {
+    let mut out = Vec::new();
+    let Some(Object::Array(items)) = cid_font.get(b"W").and_then(|w| doc.resolve(w).ok()) else {
+        return out;
+    };
+    let mut i = 0usize;
+    let int = |o: Option<&Object>| o.and_then(Object::as_int).and_then(|v| u32::try_from(v).ok());
+    while let Some(first) = int(items.get(i)) {
+        match items.get(i.saturating_add(1)).map(|o| doc.resolve(o).unwrap_or(Object::Null)) {
+            Some(Object::Array(ws)) => {
+                for (k, w) in ws.iter().enumerate() {
+                    let cid = first.saturating_add(u32::try_from(k).unwrap_or(u32::MAX));
+                    if let Some(w) = w.as_number() {
+                        out.push((cid, cid, w));
+                    }
+                }
+                i = i.saturating_add(2);
+            }
+            Some(_) => {
+                let (Some(last), Some(w)) = (
+                    int(items.get(i.saturating_add(1))),
+                    items.get(i.saturating_add(2)).and_then(Object::as_number),
+                ) else {
+                    break;
+                };
+                out.push((first, last, w));
+                i = i.saturating_add(3);
+            }
+            None => break,
+        }
+        if out.len() > MAX_WIDTH_ENTRIES {
+            break;
+        }
+    }
+    out.sort_by_key(|e| e.0);
+    out
 }
 
 /// A font program, parsed once.
@@ -308,12 +369,114 @@ impl LoadedFont {
                 .or(missing)
                 .unwrap_or(0.0);
         }
-        Self { program, glyphs, widths, outlines: RefCell::new(BTreeMap::new()), features }
+        Self {
+            program,
+            kind: Kind::Simple { glyphs, widths },
+            outlines: RefCell::new(BTreeMap::new()),
+            features,
+        }
+    }
+
+    /// Reads a composite (Type0) font: its `CMap` and its one descendant CID font. `None` when its
+    /// `CMap` is not one this renderer has (a predefined CJK `CMap`), so its codes cannot be split.
+    pub(crate) fn load_composite(doc: &Document<'_>, font: &Dict) -> Option<Self> {
+        let mut features = Features::default();
+        let encoding = font.get(b"Encoding").and_then(|e| doc.resolve(e).ok())?;
+        let cmap = if let Object::Name(n) = &encoding {
+            CMap::named(n.as_bytes())?
+        } else if let Object::Stream(s) = &encoding {
+            CMap::parse(&doc.stream_data(s).data)?
+        } else {
+            return None;
+        };
+        if cmap.vertical {
+            // Vertical writing is drawn horizontally for now.
+            features.add(Feature::Text);
+        }
+        let descendants = font.get(b"DescendantFonts").and_then(|d| doc.resolve(d).ok())?;
+        let cid_font = descendants.as_array()?.first().and_then(|d| doc.resolve(d).ok())?;
+        let cid_font = cid_font.as_dict()?;
+        let descriptor = cid_font.get(b"FontDescriptor").and_then(|d| doc.resolve(d).ok());
+        let descriptor = descriptor.as_ref().and_then(Object::as_dict);
+        let program = match cid_font.name(b"Subtype") {
+            Some(b"CIDFontType2") => {
+                program_bytes(doc, descriptor, b"FontFile2").and_then(|(data, _)| {
+                    TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType)
+                })
+            }
+            Some(b"CIDFontType0") => program_bytes(doc, descriptor, b"FontFile3")
+                .and_then(|(data, _)| Cff::parse(Bytes::Owned(data)).ok().map(Program::Cff)),
+            _ => None,
+        };
+        if program.is_none() {
+            // No embedded program, and no substitute for CID fonts (CJK above all).
+            features.add(Feature::FontMissing);
+        }
+        let to_glyph =
+            match (&program, cid_font.get(b"CIDToGIDMap").and_then(|m| doc.resolve(m).ok())) {
+                (Some(Program::Cff(_)), _) => CidToGlyph::Program,
+                (_, Some(Object::Stream(s))) => CidToGlyph::Table(doc.stream_data(&s).data),
+                _ => CidToGlyph::Identity,
+            };
+        let default_width = cid_font.get(b"DW").and_then(Object::as_number).unwrap_or(1000.0);
+        let widths = read_cid_widths(doc, cid_font);
+        Some(Self {
+            program,
+            kind: Kind::Composite { cmap, to_glyph, widths, default_width },
+            outlines: RefCell::new(BTreeMap::new()),
+            features,
+        })
+    }
+
+    /// The next code of `bytes` and its length: a byte for a simple font, the `CMap`'s split for
+    /// a composite one.
+    pub(crate) fn next_code(&self, bytes: &[u8]) -> (u32, usize) {
+        match &self.kind {
+            Kind::Simple { .. } => (bytes.first().map_or(0, |&b| u32::from(b)), 1),
+            Kind::Composite { cmap, .. } => cmap.next_code(bytes),
+        }
     }
 
     /// The advance of `code`, in thousandths of an em of text space.
-    pub(crate) fn width(&self, code: u8) -> f64 {
-        self.widths.get(usize::from(code)).copied().unwrap_or(0.0)
+    pub(crate) fn width(&self, code: u32) -> f64 {
+        match &self.kind {
+            Kind::Simple { widths, .. } => {
+                usize::try_from(code).ok().and_then(|c| widths.get(c)).copied().unwrap_or(0.0)
+            }
+            Kind::Composite { cmap, widths, default_width, .. } => {
+                let cid = cmap.cid(code);
+                let i = widths.partition_point(|w| w.0 <= cid);
+                i.checked_sub(1)
+                    .and_then(|i| widths.get(i))
+                    .filter(|w| cid <= w.1)
+                    .map_or(*default_width, |w| w.2)
+            }
+        }
+    }
+
+    /// The glyph `code` selects.
+    fn glyph(&self, code: u32) -> Option<u16> {
+        match &self.kind {
+            Kind::Simple { glyphs, .. } => {
+                usize::try_from(code).ok().and_then(|c| glyphs.get(c)).copied().flatten()
+            }
+            Kind::Composite { cmap, to_glyph, .. } => {
+                let cid = cmap.cid(code);
+                match to_glyph {
+                    CidToGlyph::Identity => u16::try_from(cid).ok(),
+                    CidToGlyph::Table(t) => {
+                        let at = usize::try_from(cid).ok()?.checked_mul(2)?;
+                        let [hi, lo] = [*t.get(at)?, *t.get(at.checked_add(1)?)?];
+                        Some(u16::from_be_bytes([hi, lo]))
+                    }
+                    CidToGlyph::Program => match &self.program {
+                        Some(Program::Cff(c)) => c.glyph_by_cid(u16::try_from(cid).ok()?),
+                        _ => None,
+                    },
+                }
+                .filter(|&g| g != 0)
+            }
+        }
     }
 
     /// Glyph units to text space, before the font size and horizontal scaling.
@@ -322,8 +485,8 @@ impl LoadedFont {
     }
 
     /// The outline `code` draws, read once and kept; `None` for a code with no glyph.
-    pub(crate) fn outline(&self, code: u8, fuel: &mut Fuel) -> Option<Rc<Outline>> {
-        let gid = self.glyphs.get(usize::from(code)).copied().flatten()?;
+    pub(crate) fn outline(&self, code: u32, fuel: &mut Fuel) -> Option<Rc<Outline>> {
+        let gid = self.glyph(code)?;
         if let Some(found) = self.outlines.try_borrow().ok()?.get(&gid) {
             return Some(Rc::clone(found));
         }

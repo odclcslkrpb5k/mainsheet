@@ -24,6 +24,7 @@
 //! [`ContentMeter`]: mainsheet_pdf_syntax::ContentMeter
 //! [`Budget`]: mainsheet_raster::Budget
 
+mod cmap;
 mod colour;
 mod features;
 mod fonts;

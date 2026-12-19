@@ -43,6 +43,10 @@ many-shapes.pdf 72 a608edf71558dbfe
 many-shapes.pdf 150 5d1c27167d502b68
 save-depth.pdf 72 8361ac011e687765
 save-depth.pdf 150 8aec88348681fd52
+text-cid.pdf 72 f7e415fee538ecd4
+text-cid.pdf 150 c09e86f434bd015e
+text-cmap.pdf 72 3d9fa0f29270c070
+text-cmap.pdf 150 107dda4323b23ec7
 text-truetype.pdf 72 78b362bc6ff0d83b
 text-truetype.pdf 150 ea8dc5516e7fc610
 text-modes.pdf 72 14335c760ff43a87

@@ -160,3 +160,137 @@ fn hostile_sizes_and_floods_stay_bounded() {
     let r = render(&doc, &Options { budget: 1 << 22, budget_per_pixel: 0, ..Options::default() });
     assert!(r.features.contains(Feature::Exhausted));
 }
+
+// --- composite fonts ------------------------------------------------------------------------
+
+static SANS: &[u8] = include_bytes!("../../../fonts/liberation/LiberationSans-Regular.ttf");
+
+/// The glyph index of `c` in Liberation Sans.
+fn gid(c: char) -> u16 {
+    use mainsheet_font::truetype::{CmapKind, Font};
+    Font::parse(SANS).unwrap().lookup(CmapKind::WindowsUnicode, u32::from(c)).unwrap()
+}
+
+/// A page with /F2 a Type0 font over Liberation Sans as a `CIDFontType2`, whose `/Encoding` is
+/// `encoding` (a name, or `10 0 R` for `cmap_stream`, object 10), with `cid_extra` in the CID
+/// font.
+fn composite(content: &str, encoding: &str, cid_extra: &str, cmap_stream: &[u8]) -> Rendered {
+    let mut objects = vec![
+        HELVETICA.to_vec(),
+        format!("<< /Type /Font /Subtype /Type0 /BaseFont /S /Encoding {encoding} /DescendantFonts [7 0 R] >>").into_bytes(),
+        format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /S /FontDescriptor 8 0 R {cid_extra} >>").into_bytes(),
+        b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 9 0 R >>".to_vec(),
+        stream("", SANS),
+    ];
+    if !cmap_stream.is_empty() {
+        objects.push(stream("/Type /CMap", cmap_stream));
+    }
+    render(
+        &document(content.as_bytes(), "<< /Font << /F1 5 0 R /F2 6 0 R >> >>", &objects),
+        &Options::default(),
+    )
+}
+
+/// The visible edge after `content` at x = 0, y = 100 (text before the measured glyph uses mode 3).
+fn composite_pen(show: &str, encoding: &str, cid_extra: &str, cmap_stream: &[u8]) -> u32 {
+    let r =
+        composite(&format!("BT /F2 20 Tf 0 100 Td {show} ET"), encoding, cid_extra, cmap_stream);
+    left_edge(&r, ROWS.0, ROWS.1).unwrap()
+}
+
+fn hex2(glyphs: &[u16]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("<");
+    for g in glyphs {
+        // Writing to a String cannot fail.
+        let _ignored = write!(out, "{g:04X}");
+    }
+    out.push('>');
+    out
+}
+
+#[test]
+fn identity_codes_are_glyphs_and_widths_come_from_w() {
+    let (a, x) = (gid('A'), gid('x'));
+    let shown = composite(
+        &format!("BT /F2 24 Tf 10 100 Td {} Tj ET", hex2(&[a, x])),
+        "/Identity-H",
+        "/CIDToGIDMap /Identity",
+        b"",
+    );
+    assert!(ink(&shown, 0, ROWS.0, 200, ROWS.1) > 10_000);
+    assert!(!shown.features.contains(Feature::Text), "{}", shown.features);
+    // W in its list form, its range form, and DW: A's width moves x by 20 · width / 1000.
+    let after_a = |extra: &str| {
+        composite_pen(
+            &format!("3 Tr {} Tj 0 Tr {} Tj", hex2(&[a]), hex2(&[x])),
+            "/Identity-H",
+            extra,
+            b"",
+        )
+    };
+    let alone = composite_pen(&format!("{} Tj", hex2(&[x])), "/Identity-H", "", b"");
+    assert_eq!(after_a(&format!("/W [{a} [1000]]")), alone + 20, "W list form");
+    assert_eq!(after_a(&format!("/W [{a} {a} 500]")), alone + 10, "W range form");
+    assert_eq!(after_a("/DW 250"), alone + 5, "DW");
+    assert_eq!(after_a(""), alone + 20, "DW's default is 1000");
+}
+
+#[test]
+fn an_embedded_cmap_splits_mixed_length_codes() {
+    // Codes 00–7F are one byte, 8000–FFFF two; 41 is CID 10 and 8041 is CID 20; CIDs map to
+    // glyphs through the identity, so CID 10 and 20 are glyphs 10 and 20, widths 1000 and 500.
+    let cmap = b"1 begincodespacerange <00> <7F> endcodespacerange 1 begincodespacerange <8000> <FFFF> endcodespacerange 1 begincidchar <41> 10 endcidchar 1 begincidrange <8041> <8041> 20 endcidrange";
+    let extra = "/W [10 [1000] 20 [500]] /DW 0";
+    let x = gid('x');
+    let measure = |hidden: &str| {
+        // The hidden codes in mode 3, then x, shown through the identity glyph... x is not in
+        // this CMap, so the visible part is drawn by a second, Identity-H font: /F1 is Helvetica.
+        let r = composite(
+            &format!("BT /F2 20 Tf 0 100 Td 3 Tr {hidden} Tj 0 Tr /F1 20 Tf (x) Tj ET"),
+            "10 0 R",
+            extra,
+            cmap,
+        );
+        left_edge(&r, ROWS.0, ROWS.1).unwrap()
+    };
+    let start = measure("<>");
+    assert_eq!(measure("<41>"), start + 20, "one one-byte code: width 1000");
+    assert_eq!(measure("<8041>"), start + 10, "one two-byte code: width 500");
+    assert_eq!(measure("<418041>"), start + 30, "both, split correctly");
+    let _ = x;
+}
+
+#[test]
+fn unknown_cmaps_and_vertical_writing_are_reported() {
+    let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "/UniJIS-UCS2-H", "", b"");
+    assert!(r.features.contains(Feature::Text), "a CMap that is not shipped: {}", r.features);
+    assert_eq!(ink(&r, 0, ROWS.0, 200, ROWS.1), 0);
+    let r = composite("BT /F2 20 Tf 0 100 Td <0024> Tj ET", "/Identity-V", "", b"");
+    assert!(r.features.contains(Feature::Text), "vertical writing: {}", r.features);
+}
+
+#[test]
+fn hostile_cmaps_and_width_arrays_stay_bounded() {
+    // 200,000 single mappings: past the CMap's entry limit, refused (and reported).
+    let mut cmap =
+        b"1 begincodespacerange <0000> <FFFF> endcodespacerange 200000 begincidchar ".to_vec();
+    for i in 0..200_000u32 {
+        cmap.extend_from_slice(format!("<{:04X}> {i} ", i % 65536).as_bytes());
+    }
+    cmap.extend_from_slice(b"endcidchar");
+    let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "10 0 R", "", &cmap);
+    assert!(r.features.contains(Feature::Text));
+    // A W array of a million entries: read up to its limit, no more.
+    let w = format!("/W [0 [{}]]", "1 ".repeat(1_000_000));
+    let r = composite("BT /F2 20 Tf 0 100 Td <0024> Tj ET", "/Identity-H", &w, b"");
+    assert!(!r.features.contains(Feature::Damaged));
+    // A CIDToGIDMap stream too short for the CID: no glyph, no failure.
+    let r = composite(
+        "BT /F2 20 Tf 0 100 Td <7FFF> Tj ET",
+        "/Identity-H",
+        "/CIDToGIDMap 10 0 R",
+        b"\x00\x24",
+    );
+    assert!(!r.features.contains(Feature::Damaged));
+}
