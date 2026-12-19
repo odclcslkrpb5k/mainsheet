@@ -320,4 +320,36 @@ mod tests {
         assert!(arena.used() <= arena.reserved());
         assert_eq!(arena.reserved(), 1 << 20);
     }
+
+    #[test]
+    fn the_high_water_mark_counts_what_was_handed_out() {
+        let arena = Arena::new();
+        arena.reserve(1 << 16).unwrap();
+        assert_eq!(arena.used(), 0);
+        let a = alloc(&arena, layout(24, 8));
+        assert_eq!(arena.used(), 32, "one 32-byte block");
+        dealloc(&arena, a, layout(24, 8));
+        assert_eq!(arena.used(), 32, "freeing does not lower it");
+    }
+
+    #[test]
+    fn a_block_may_end_exactly_at_the_end_of_the_region() {
+        let arena = Arena::new();
+        arena.reserve(4096).unwrap();
+        assert!(!alloc(&arena, layout(4096, 8)).is_null(), "the whole region in one block");
+        assert!(alloc(&arena, layout(16, 8)).is_null(), "and then nothing more");
+    }
+
+    #[test]
+    fn a_block_from_before_the_reservation_is_never_handed_out_again() {
+        // Allocated by the system allocator (not yet reserved), freed once reserved: it must
+        // not join a free list, where it would be given out as a full class-sized block.
+        let arena = Arena::new();
+        let early = alloc(&arena, layout(20, 8));
+        assert!(!early.is_null());
+        arena.reserve(1 << 16).unwrap();
+        dealloc(&arena, early, layout(20, 8));
+        let later = alloc(&arena, layout(20, 8));
+        assert_ne!(later, early);
+    }
 }

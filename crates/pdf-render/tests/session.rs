@@ -93,6 +93,11 @@ fn bad_requests_fail_without_rendering() {
     let fail = |why| Some(Reply::Failed { id: 1, why });
     assert_eq!(session.handle(render(0, 10, 10, 0), &mut fb), fail(Failure::BadRequest));
     assert_eq!(session.handle(render(9_600_001, 10, 10, 0), &mut fb), fail(Failure::BadRequest));
+    // 9600 dpi itself is allowed (a 10 × 10 viewport of the page at that resolution).
+    assert!(matches!(
+        session.handle(render(9_600_000, 10, 10, 0), &mut fb),
+        Some(Reply::Rendered { .. })
+    ));
     assert_eq!(session.handle(render(72_000, 0, 10, 0), &mut fb), fail(Failure::BadRequest));
     assert_eq!(
         session.handle(render(72_000, 11, 10, 0), &mut fb),

@@ -203,4 +203,22 @@ mod tests {
         assert!(matches!(Framebuffer::map(document.as_raw_fd()), Err(Error::Sys(_))));
         assert!(Framebuffer::map(-1).is_err());
     }
+
+    #[test]
+    fn a_document_must_carry_every_seal() {
+        use super::SealedDocument;
+        let bare =
+            sys::owned(sys::memfd_create(b"bare\0", MFD_CLOEXEC | MFD_ALLOW_SEALING).unwrap());
+        sys::ftruncate(bare.as_raw_fd(), 16).unwrap();
+        assert_eq!(SealedDocument::map(bare.as_fd()).err(), Some(Error::NotSealed { present: 0 }));
+        sys::add_seals(bare.as_raw_fd(), super::F_SEAL_SHRINK).unwrap();
+        assert!(matches!(SealedDocument::map(bare.as_fd()), Err(Error::NotSealed { .. })));
+        let sealed = create_sealed(b"doc\0", b"hello").unwrap();
+        assert_eq!(SealedDocument::map(sealed.as_fd()).unwrap().bytes(), b"hello");
+        let fb = Framebuffer::map(create_framebuffer(b"fb\0", 4096).unwrap().as_raw_fd()).unwrap();
+        assert!(!fb.is_empty());
+        assert_eq!(Error::NotSealed { present: 2 }.to_string(), "missing seals (has 0x2)");
+        assert_eq!(Error::Empty.to_string(), "the document is empty");
+        assert_eq!(Error::Sys(sys::Errno(1)).to_string(), "errno 1");
+    }
 }

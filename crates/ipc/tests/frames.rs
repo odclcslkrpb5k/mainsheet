@@ -158,3 +158,10 @@ fn the_fuzz_seeds_decode_as_the_fuzz_target_expects() {
     }
     assert!(frames >= 9, "only {frames} frames in {}", dir.display());
 }
+
+#[test]
+fn errors_say_what_was_wrong() {
+    assert_eq!(Error::UnknownKind(9).to_string(), "unknown frame kind 9");
+    assert_eq!(Error::SpareNotZero.to_string(), "a spare byte of the frame is not zero");
+    assert_eq!(Error::BadField.to_string(), "a field of the frame is out of range");
+}

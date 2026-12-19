@@ -54,7 +54,7 @@ pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u
         format: render::ImageFormat::Png,
         output: None,
     };
-    render::run(spec, bytes, &request).map(|(image, _features)| image)
+    render::run(spec, bytes.to_vec(), &request).map(|(image, _features)| image)
 }
 
 /// The headless check: every page rendered once through `spec`'s helper, one line each.
@@ -62,7 +62,7 @@ pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u
 /// # Errors
 /// Only when the viewer cannot set up.
 pub fn check(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> {
-    check::run(spec, bytes, dpi)
+    check::run(spec, bytes.to_vec(), dpi)
 }
 
 /// What a format's viewer needs to know.
@@ -103,6 +103,13 @@ fn write_stdout(bytes: &[u8]) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     out.write_all(bytes)?;
     out.flush()
+}
+
+/// Whether stdout is a terminal.
+#[expect(clippy::disallowed_methods, reason = "asks about stdout; writes nothing")]
+fn stdout_is_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdout().is_terminal()
 }
 
 /// The one stderr path: why the viewer could not do what was asked, and the trace.
@@ -160,12 +167,14 @@ fn parse(args: &[String]) -> Option<Args> {
                 });
             }
             "--output" => parsed.output = Some(rest.next()?.clone()),
-            "--" => {
+            "--" if parsed.file.is_none() => {
                 parsed.file = Some(PathBuf::from(rest.next()?));
                 break;
             }
             other if other.starts_with('-') => return None,
-            other => parsed.file = Some(PathBuf::from(other)),
+            // One file only: a second would silently replace the first.
+            other if parsed.file.is_none() => parsed.file = Some(PathBuf::from(other)),
+            _ => return None,
         }
     }
     let one_source = parsed.stdin != parsed.file.is_some();
@@ -243,8 +252,16 @@ fn has_magic(bytes: &[u8], magic: &[u8]) -> bool {
 }
 
 /// `--render`: one page as an image file.
-fn render_to_file(spec: Spec, bytes: &[u8], args: &Args) -> ExitCode {
+fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
     let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
+    // Pixels a page chose would reach a terminal as raw bytes (escape sequences included):
+    // an image goes to stdout only when stdout is not a terminal.
+    if output.is_none() && stdout_is_terminal() {
+        warn(
+            "mainsheet: not writing an image to a terminal; give --output FILE or redirect stdout",
+        );
+        return ExitCode::from(2);
+    }
     let format = args.format.unwrap_or_else(|| {
         let ppm = output
             .as_deref()
@@ -315,15 +332,15 @@ pub fn main(format: Format) -> ExitCode {
         }
     };
     if args.render {
-        return render_to_file(spec, &bytes, &args);
+        return render_to_file(spec, bytes, &args);
     }
     let result = if args.check {
-        check::run(spec, &bytes, args.dpi.unwrap_or(72))
+        check::run(spec, bytes, args.dpi.unwrap_or(72))
             .map(|lines| lines.iter().for_each(|l| say(l)))
     } else {
         let options =
             run::Options { trace: args.trace, exit_after_first_frame: args.exit_after_first_frame };
-        run::run(spec, &bytes, &name, options, &warn)
+        run::run(spec, bytes, &name, options, &warn)
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

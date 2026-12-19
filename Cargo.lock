@@ -150,6 +150,7 @@ name = "mainsheet-pdf"
 version = "0.1.0"
 dependencies = [
  "mainsheet-viewer",
+ "miniz_oxide",
 ]
 
 [[package]]

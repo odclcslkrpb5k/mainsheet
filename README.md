@@ -7,19 +7,43 @@ PDF first, with PostScript, XPS and EPUB to follow.
 
 In priority order, it aims for:
 
-1. **Bulletproof.** Open any known malicious PDF and laugh it off. Every document will be parsed by
-   a helper process that can make no system calls except reading and writing its three standard
-   streams and exiting. That confinement is built and proven (M0); the parser that will run inside
-   it comes next.
+1. **Bulletproof.** Open any known malicious PDF and laugh it off. Every document is parsed and
+   drawn by a helper process that can make no system calls except reading and writing its three
+   standard streams and exiting; the viewer checks that confinement before the helper may read a
+   byte, and survives whatever the helper does.
 2. **Fast to first frame.** Keep the time from launch to the correct page on screen as short as it
    can reasonably be.
 3. **Accurate.** Match the consensus of PDFium and MuPDF, measured page by page.
 
 ## Status
 
-**Pre-alpha. Nothing to install yet.** M0 (tooling), M1 (the PDF file structure) and M2 (drawing
-vector graphics) are done; the first viewer and release (M3) are next. The design is in
+**Pre-alpha: it opens PDFs and shows their vector graphics.** Text (M4) and images (M5) are not
+drawn yet; a page that uses them says so in the window title. M0–M3 are done. The design is in
 [docs/plan.md](docs/plan.md).
+
+What M3 established:
+- **A viewer you can run.** `mainsheet file.pdf` opens a window at the page's printed size and
+  shows it; Page Up/Down, Home/End, the arrows and the wheel move, `+`, `-` and `0` zoom (only
+  what shows is rendered), `q` quits.
+- **The document never meets the viewer.** The viewer links no parser. It seals the file into
+  a memory file and starts the helper; the helper locks itself down, and only once the viewer
+  has seen the lockdown in `/proc` does it say go. Pixels come back through shared memory the X
+  server reads directly, never copied.
+- **The viewer survives a hostile helper.** A deliberately misbehaving helper (unconfined,
+  silent, flooding, lying about sizes or ids, sending garbage, hanging, crashing on one page or
+  every page) is killed at its deadline; the page it was drawing shows a placeholder and the
+  others still render, with at most three restarts per document.
+- **405 known-hostile documents, 405 laughed off, now end to end.** The same 100 live malware
+  samples and research corpora, through the shipped viewer and its confined helper: 1,422 pages
+  rendered, none failed, no helper died ([verdicts](docs/accuracy/laugh-off.txt)).
+- **A full Letter page is on screen about 19 ms after launch** (median of 60 launches, p90
+  28–36 ms; under Xvfb with the xfwm4 window manager, measured from outside by grabbing the
+  screen). The page is rendered while the window manager maps the window, and shown on the first
+  expose. The gate pins the counters behind that: one round trip to the X server before the
+  window maps, and one frame presented.
+- **A safe page renderer for other programs.** `mainsheet --render --size 256 --output
+  thumb.png -- file.pdf` renders a page through the same confined helper without a window;
+  releases include a file-manager thumbnailer, off until you turn it on.
 
 What M2 established:
 - **Vector graphics draw like the reference readers.** Paths, curves, fills under both rules,
@@ -71,16 +95,16 @@ What M0 established:
 | M0 | Tooling: Docker dev and oracle images, the `./check` gate, the sandbox proven, startup baseline | done |
 | M1 | PDF syntax: lexer, xref and repair, object streams, filters | done |
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
-| M3 | First photons: viewer, sandboxed helper, first release | next |
-| M4 | Fonts: TrueType, CFF, Type1, Type3 | |
+| M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
+| M4 | Fonts: TrueType, CFF, Type1, Type3 | next |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | |
 | M6 | Transparency and blend modes | |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score (the share of test-corpus pages that match the oracles) and the time to first
-frame will be published here once M3 lands.
+The accuracy score (the share of test-corpus pages that match the oracles) is published from M4,
+when pages with text can be judged; until then see the M2 verdicts above.
 
 ## Major choices
 
@@ -99,29 +123,40 @@ frame will be published here once M3 lands.
 
 ## Install
 
-Not yet available. From M3 onward, installing will look like this:
+On Ubuntu 26.04 (x86_64), into `~/.local`, without root:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/odclcslkrpb5k/mainsheet/main/install.sh | bash
 ```
 
-This will install into `~/.local` without root, verify the signed checksums, and never make itself
-your default viewer. Instead it prints the `xdg-mime` command for you to run if you choose.
+The installer checks the release's signed checksums and refuses anything that does not verify.
+It never makes itself your default viewer or turns on thumbnails; it prints the commands for
+both, for you to run if you choose. `MAINSHEET_UNINSTALL=1` removes what it installed.
 
 ## Use
 
 ```sh
-mainsheet document.pdf
+mainsheet document.pdf                                        # view it
+mainsheet --render --output page.png --page 3 --dpi 150 -- document.pdf   # one page as PNG
+mainsheet --render --size 256 --output thumb.png -- document.pdf          # a thumbnail
+mainsheet --check -- document.pdf                             # render every page, report
 ```
 
-Configuration and key bindings will be documented here as they land.
+Keys: Page Down / Space and Page Up / Backspace turn pages, Home and End go to the first and
+last, the arrows and the mouse wheel scroll (and turn pages at the ends), `+` and `-` zoom, `0`
+fits the page, `q` or Escape quits. `--render` writes PNG unless the output ends in `.ppm` or
+`--format ppm` is given; `--output -` writes to stdout (never to a terminal).
+
+The thumbnailer follows the freedesktop thumbnailer convention (tumbler, KDE, GNOME). It is not
+yet tested with any file manager; GNOME runs thumbnailers in its own sandbox, which may not see a
+program installed under `~/.local`.
 
 ## Development
 
 You need only Docker. Everything else runs in a pinned container.
 
 ```sh
-./check                        # the one gate (19 steps); stamps the tree so it can be pushed
+./check                        # the one gate (21 steps); stamps the tree so it can be pushed
 ./dev cargo test               # any command, in the dev container
 ./dev tools/prove-checks       # plants one bug per control; each must fail the gate at its step
 ./dev tools/fuzz 60            # fuzz every target for 60 s each
@@ -131,6 +166,8 @@ tools/malware-fetch 100        # add live samples from MalwareBazaar (needs a ke
 ./dev tools/corpus-fetch       # fetch the accuracy corpus (by sha256) into .cache/corpus
 tools/oracle-render IN OUT     # render PDFs with MuPDF and PDFium in an isolated container
 tools/raster-check corpus/raster .cache/corpus   # judge our renders against both, pixel by pixel
+./dev tools/xrun CMD           # run CMD under Xvfb with a window manager (as the gate does)
+./dev tools/ttff 30            # time from launch to the final frame on screen, 30 runs
 tools/host-settings            # check the GitHub settings against docs/host-settings.md
 tools/docker-clean             # remove this project's obsolete Docker images and build cache
 ```

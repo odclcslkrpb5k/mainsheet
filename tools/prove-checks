@@ -276,6 +276,47 @@ plant_installer_ignores_checksums() {
   sed -i 's/^    (cd "\$src" \&\& sha256sum --quiet --strict -c SHA256SUMS) || die "checksum mismatch"$/    true/' install.sh
 }
 
+# --- M3: the viewer, the helper and their separation ---------------------------------------
+# The viewer links a renderer: the manifest and the lockfile both name it, so the lockfile check
+# passes and the graph rule must catch it.
+plant_viewer_links_raster() {
+  sed -i 's/^mainsheet-display.workspace = true$/mainsheet-display.workspace = true\nmainsheet-raster.workspace = true/' crates/viewer/Cargo.toml
+  sed -i '/^name = "mainsheet-viewer"$/,/^\]$/ s/^ "mainsheet-ipc",$/ "mainsheet-ipc",\n "mainsheet-raster",/' Cargo.lock
+}
+plant_x11rb_outside_display() {
+  sed -i 's/^mainsheet-display.workspace = true$/mainsheet-display.workspace = true\nx11rb.workspace = true/' crates/viewer/Cargo.toml
+  sed -i '/^name = "mainsheet-viewer"$/,/^\]$/ s/^ "mainsheet-sandbox",$/ "mainsheet-sandbox",\n "x11rb",/' Cargo.lock
+}
+plant_unsafe_crate_unreviewed() {
+  # shellcheck disable=SC2016 # the backticks are literal: the table's code span
+  sed -i '/^| `gethostname` | /d' docs/dependencies.md
+}
+plant_helper_lockdown_reordered() {
+  sed -i '/^    lockdown::prepare_panics(2);$/d' crates/pdf-render/src/main.rs
+  sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/pdf-render/src/main.rs
+}
+plant_frame_before_expose() {
+  sed -i 's/^    let mut shown = render(&mut display, &mut doc, &view, name)?;$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
+}
+plant_dispatcher_reads_past_a_kib() {
+  sed -i 's/-N1024 \/dev\/fd\/3/-N2048 \/dev\/fd\/3/' bin/mainsheet
+}
+# The check asks about a process that does not exist (pid 0 is never a helper), so it never
+# refuses: a bug clippy cannot see, which only the tests can catch.
+plant_confinement_unchecked() {
+  sed -i 's/^        if !lockdown::is_confined(self.child.id()) {$/        if self.child.id() == 0 \&\& !lockdown::is_confined(self.child.id()) {/' crates/viewer/src/helper.rs
+}
+plant_reply_id_unchecked() {
+  sed -i 's/^            Ok(Reply::Rendered { id: got, width: w/            Ok(Reply::Rendered { id: _, width: w/' crates/viewer/src/document.rs
+  sed -i 's/^                if got == id \&\& (1..=width)/                if (1..=width)/' crates/viewer/src/document.rs
+}
+plant_respawns_unbounded() {
+  sed -i 's/^const MAX_RESPAWNS: u32 = 3;$/const MAX_RESPAWNS: u32 = 1000;/' crates/viewer/src/document.rs
+}
+plant_framebuffer_unsealed() {
+  sed -i '/^    sys::add_seals(fd.as_raw_fd(), FRAMEBUFFER_SEALS)?;$/d' crates/sandbox/src/memfd.rs
+}
+
 # name | the gate step it must fail at | an extended regex its log must match, so a plant that
 # fails for another reason (no network, an unrelated advisory) is not counted as proof
 plants=(
@@ -347,6 +388,16 @@ plants=(
   "descriptors_not_closed|sandbox proof \(glibc and static musl\)|FAIL  leaked-fd +ready line was .lockdown failed: unexpected descriptors"
   "broken_fuzz_target|fuzz targets \(check, cargo-deny\)|this function takes 1 argument but 2 arguments were supplied"
   "installer_ignores_signature|install \(signed release, into a throwaway prefix, and out\)|a release signed by another key: the install succeeded"
+  "viewer_links_raster|structure|mainsheet-pdf links document code: mainsheet-raster"
+  "x11rb_outside_display|structure|crates/viewer/Cargo.toml: only crates/display may use x11rb"
+  "unsafe_crate_unreviewed|structure|reviewed-unsafe lists .*, linked with unsafe: .*gethostname"
+  "helper_lockdown_reordered|structure|crates/pdf-render: lockdown steps out of order"
+  "frame_before_expose|time to first frame \(counters, under Xvfb\)|2 frames presented, not 1"
+  "dispatcher_reads_past_a_kib|dispatcher|%PDF- past the first KiB was accepted"
+  "confinement_unchecked|tests|a_helper_that_is_not_confined_is_never_given_the_go_ahead"
+  "reply_id_unchecked|tests|answers_that_do_not_match_the_question_end_the_helper"
+  "respawns_unbounded|tests|a_helper_that_crashes_every_time_is_not_restarted_for_ever"
+  "framebuffer_unsealed|tests|a_framebuffer_is_writable_and_its_size_is_fixed"
   "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
 )
 

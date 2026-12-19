@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Time to first frame, wall clock (docs/plan.md §7): reported, not gated (tools/ttff-check gates
+# the deterministic counters). Builds the release viewer, the shipped static-musl helper and the
+# probe, then under Xvfb with xfwm4 times N launches from spawn to the final frame on screen:
+#   ./dev tools/ttff [N] [FILE]       default: 30 runs of corpus/raster/many-shapes.pdf
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+n=${1:-30}
+doc=${2:-corpus/raster/many-shapes.pdf}
+[[ $n =~ ^[1-9][0-9]*$ ]] || { printf 'usage: tools/ttff [N] [FILE]\n' >&2; exit 2; }
+[[ -f $doc ]] || { printf 'ttff: no file %s\n' "$doc" >&2; exit 2; }
+target_dir=${CARGO_TARGET_DIR:-target}
+cargo build --quiet --release --locked -p mainsheet-pdf -p mainsheet-probe
+cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render
+printf 'cpu governor: %s\n' "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || printf unknown)"
+timeout $((60 + n * 15)) tools/xrun "$target_dir/release/mainsheet-probe" launch "$n" -- \
+  "$target_dir/release/mainsheet-pdf" --helper "$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render" "$doc"

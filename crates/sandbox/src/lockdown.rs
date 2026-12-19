@@ -166,3 +166,23 @@ pub fn is_confined(pid: u32) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use crate::sys::Errno;
+
+    #[test]
+    fn each_failure_names_its_step() {
+        assert_eq!(Error::NoNewPrivs(Errno(1)).to_string(), "setting no_new_privs: errno 1");
+        assert_eq!(
+            Error::ParentGone { expected: 7, found: 1 }.to_string(),
+            "the parent 7 is gone (parent is now 1)"
+        );
+        assert_eq!(Error::Descriptors("[3]".to_owned()).to_string(), "unexpected descriptors: [3]");
+        assert_eq!(
+            Error::Seccomp(Errno(22)).to_string(),
+            "installing the seccomp filter: errno 22"
+        );
+    }
+}

@@ -89,12 +89,13 @@ fn dpi_milli(size: (f64, f64), scale: Scale) -> u32 {
 /// Why there is no image: the document refused, the page missing, the render failed.
 pub(crate) fn run(
     spec: Spec,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     request: &Request,
 ) -> Result<(Vec<u8>, Vec<&'static str>), String> {
-    let mut doc = document::start(spec, bytes)
-        .and_then(document::Pending::finish)
-        .map_err(|e| e.to_string())?;
+    let pending = document::start(spec, &bytes);
+    // Sealed into the memfd now: the viewer keeps no second copy of the file.
+    drop(bytes);
+    let mut doc = pending.and_then(document::Pending::finish).map_err(|e| e.to_string())?;
     let pages = doc.pages();
     if request.page >= pages {
         doc.close();
@@ -111,10 +112,9 @@ pub(crate) fn run(
             .read_pixels(width, height)
             .map_err(|e| format!("cannot read the rendered page: {e}"))
             .and_then(|bgrx| {
-                let rgb = image::bgrx_to_rgb(&bgrx);
                 let file = match request.format {
-                    ImageFormat::Png => image::png(width, height, &rgb),
-                    ImageFormat::Ppm => image::ppm(width, height, &rgb),
+                    ImageFormat::Png => image::png(width, height, &bgrx),
+                    ImageFormat::Ppm => image::ppm(width, height, &bgrx),
                 };
                 file.map(|f| (f, features)).ok_or_else(|| "cannot encode the image".to_owned())
             }),

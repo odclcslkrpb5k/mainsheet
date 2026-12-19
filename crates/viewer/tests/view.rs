@@ -122,4 +122,158 @@ fn shown_text_loses_controls_and_direction_overrides() {
     let name = "invoice\u{202e}fdp.exe\u{1b}[31m\nnext";
     assert_eq!(sanitize(name, 100), "invoicefdp.exe[31mnext");
     assert_eq!(sanitize("abcdef", 3), "abc");
+    // Zero-width and invisible format characters go too.
+    assert_eq!(sanitize("a\u{200b}b\u{2028}c\u{2060}d\u{feff}e", 100), "abcde");
+}
+
+/// The fitted scale of a Letter page in an 800 × 600 window: the height decides.
+fn letter_fit() -> f64 {
+    (584.0_f64 / 792.0).min(784.0 / 612.0)
+}
+
+#[test]
+fn a_fitted_page_is_exactly_its_size_at_the_fitted_scale() {
+    let view = View::new(1, (800, 600));
+    let l = view.layout(LETTER);
+    assert_eq!((l.viewport.0, l.viewport.1, l.viewport.3), (0, 0, 584));
+    assert_eq!(f64::from(l.viewport.2), (612.0 * letter_fit()).ceil());
+    assert_eq!(f64::from(l.dpi_milli), (letter_fit() * 72_000.0).ceil());
+    // A landscape page in a portrait window fits its width instead.
+    let view = View::new(1, (600, 800));
+    let l = view.layout((792.0, 612.0));
+    assert_eq!(l.viewport.2, 584);
+    // Resizing changes the fit.
+    let mut view = View::new(3, (800, 600));
+    view.resize((800, 1000));
+    assert_eq!(view.layout(LETTER).viewport.3, 984);
+    assert_eq!(view.pages(), 3);
+}
+
+#[test]
+fn a_wide_page_opens_as_wide_as_the_screen_allows() {
+    // A banner 2000 × 200 points on a 1920 × 1080 screen: 90% of the width decides.
+    let (w, _) = opening_window((2000.0, 200.0), (1920, 1080));
+    assert_eq!(f64::from(w), (1920.0_f64 * 0.9).ceil());
+}
+
+#[test]
+fn a_page_beyond_the_largest_possible_is_taken_as_the_largest() {
+    // PDF pages are at most 200 inches times a user unit of 75: 1,080,000 points.
+    let l = View::new(1, (800, 600)).layout((1e9, 1e9));
+    assert_eq!(f64::from(l.dpi_milli), (584.0 / 1_080_000.0 * 72_000.0_f64).ceil());
+}
+
+#[test]
+fn each_scroll_step_moves_a_tenth_of_the_window() {
+    let mut view = View::new(2, (800, 600));
+    for _ in 0..4 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let start = view.layout(LETTER).viewport;
+    view.act(Action::Down, LETTER);
+    let down = view.layout(LETTER).viewport;
+    assert!((i64::from(down.1) - i64::from(start.1) - 60).abs() <= 1, "{start:?} then {down:?}");
+    view.act(Action::Up, LETTER);
+    assert!((i64::from(view.layout(LETTER).viewport.1) - i64::from(start.1)).abs() <= 1);
+    view.act(Action::Right, LETTER);
+    let right = view.layout(LETTER).viewport;
+    assert!((i64::from(right.0) - i64::from(start.0) - 80).abs() <= 1, "{start:?} then {right:?}");
+    view.act(Action::Left, LETTER);
+    assert!((i64::from(view.layout(LETTER).viewport.0) - i64::from(start.0)).abs() <= 1);
+    assert_eq!(view.page(), 0, "scrolling inside a page does not turn it");
+}
+
+#[test]
+fn scrolling_past_the_top_shows_the_end_of_the_page_before() {
+    let mut view = View::new(2, (800, 600));
+    view.act(Action::NextPage, LETTER);
+    for _ in 0..4 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let mut steps = 0;
+    while view.page() == 1 && steps < 1000 {
+        view.act(Action::Up, LETTER);
+        steps += 1;
+    }
+    assert_eq!(view.page(), 0);
+    let full = (792.0 * letter_fit() * 1.25_f64.powi(4)).ceil();
+    let l = view.layout(LETTER);
+    assert!((f64::from(l.viewport.1) - (full - 600.0)).abs() <= 2.0, "{l:?} of {full}");
+    // On the first page, going up stays there.
+    for _ in 0..1000 {
+        view.act(Action::Up, LETTER);
+    }
+    assert_eq!(view.page(), 0);
+    assert_eq!(view.layout(LETTER).viewport.1, 0);
+}
+
+#[test]
+fn fitted_left_and_right_turn_pages() {
+    let mut view = View::new(3, (800, 600));
+    view.act(Action::Right, LETTER);
+    assert_eq!(view.page(), 1);
+    view.act(Action::Left, LETTER);
+    assert_eq!(view.page(), 0);
+    view.act(Action::Left, LETTER);
+    assert_eq!(view.page(), 0);
+    // On the last page, going down stays.
+    view.act(Action::LastPage, LETTER);
+    view.act(Action::Down, LETTER);
+    assert_eq!(view.page(), 2);
+}
+
+#[test]
+fn zooming_a_zoomed_page_keeps_the_same_spot_in_the_middle() {
+    let mut view = View::new(1, (800, 600));
+    for _ in 0..3 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    for _ in 0..5 {
+        view.act(Action::Down, LETTER);
+        view.act(Action::Right, LETTER);
+    }
+    // The point of the page under the window's middle, as a fraction of the page.
+    let middle = |v: &View, zoom: i32| {
+        let l = v.layout(LETTER);
+        let scale = letter_fit() * 1.25_f64.powi(zoom);
+        (
+            (f64::from(l.viewport.0) + 400.0) / (612.0 * scale),
+            (f64::from(l.viewport.1) + 300.0) / (792.0 * scale),
+        )
+    };
+    let before = middle(&view, 3);
+    view.act(Action::ZoomIn, LETTER);
+    let after = middle(&view, 4);
+    assert!(
+        (before.0 - after.0).abs() < 0.005 && (before.1 - after.1).abs() < 0.005,
+        "{before:?} then {after:?}"
+    );
+    view.act(Action::ZoomOut, LETTER);
+    let back = middle(&view, 3);
+    assert!(
+        (before.0 - back.0).abs() < 0.005 && (before.1 - back.1).abs() < 0.005,
+        "{before:?} then {back:?}"
+    );
+}
+
+#[test]
+fn a_page_just_wider_than_the_room_inside_the_margins_scrolls() {
+    // 630 × 584 points in 800 × 600: fitted at 1 px a point (the height decides), one zoom step
+    // makes it 788 px wide: within the window (800) but not within the room inside its margins
+    // (784), so it scrolls rather than fits.
+    let page = (630.0, 584.0);
+    let mut view = View::new(2, (800, 600));
+    view.act(Action::ZoomIn, page);
+    let l = view.layout(page);
+    assert_eq!((l.viewport.0, l.viewport.2, l.dest.0), (0, 800, 0), "{l:?}");
+    view.act(Action::Right, page);
+    assert_eq!(view.page(), 0, "in scrolling mode, does not turn the page");
+    // Zooming again keeps the middle: the window's middle was over 400 / 788 of the width.
+    let mut view = View::new(1, (800, 600));
+    view.act(Action::ZoomIn, page);
+    view.act(Action::ZoomIn, page);
+    let x = view.layout(page).viewport.0;
+    let full = 630.0 * 1.25_f64.powi(2);
+    let want = (400.0 / 787.5 - 0.5 * 800.0 / full) * full;
+    assert!((f64::from(x) - want).abs() <= 2.0, "{x} against {want}");
 }

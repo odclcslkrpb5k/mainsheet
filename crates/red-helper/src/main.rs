@@ -8,7 +8,7 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Frame, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Failure, Frame, Refusal, Reply, Request};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys;
@@ -51,6 +51,7 @@ fn hang() -> ! {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "a fixture: one misdeed per mode, side by side")]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let parent: u32 = args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0);
@@ -61,6 +62,18 @@ fn main() {
         .strip_prefix("%PDF-red:")
         .unwrap_or("")
         .to_owned();
+    // `count-changes`: the first helper of a viewer leaves a mark (before lockdown, while it
+    // still may) and claims three pages; every one started after it finds the mark and claims
+    // five. The test removes the mark.
+    let mut pages = if mode == "crash-always" { MANY_PAGES } else { PAGES };
+    if mode == "count-changes" {
+        let mark = std::env::temp_dir().join(format!("mainsheet-red-{parent}"));
+        if mark.exists() {
+            pages = 5;
+        } else {
+            let _ignored = std::fs::write(&mark, b"");
+        }
+    }
     if mode != "unconfined" {
         let limits = Limits { address_space: 8 << 30, cpu_seconds: 60 };
         if lockdown::prepare(parent, limits).is_err() {
@@ -102,10 +115,7 @@ fn main() {
                 send(&Reply::Rendered { id, width: 1, height: 1, features: 0, work: 0 });
             }
         }
-        "crash-always" => {
-            send(&Reply::Opened { pages: MANY_PAGES, repaired: false, encrypted: false });
-        }
-        _ => send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false }),
+        _ => send(&Reply::Opened { pages, repaired: false, encrypted: false }),
     }
     while let Some(frame) = read_frame() {
         let request = match Request::decode(&frame) {
@@ -113,13 +123,39 @@ fn main() {
             Ok(r) => r,
         };
         match request {
-            Request::Geometry { page } => {
-                send(&Reply::Geometry { page, width_milli: 612_000, height_milli: 792_000 });
-            }
+            Request::Geometry { page } => match mode.as_str() {
+                "geometry-wrong-page" => {
+                    send(&Reply::Geometry {
+                        page: page + 1,
+                        width_milli: 612_000,
+                        height_milli: 792_000,
+                    });
+                }
+                "geometry-zero-height" => {
+                    send(&Reply::Geometry { page, width_milli: 612_000, height_milli: 0 });
+                }
+                "geometry-zero" => {
+                    send(&Reply::Geometry { page, width_milli: 0, height_milli: 792_000 });
+                }
+                "geometry-fails" => send(&Reply::Failed { id: page, why: Failure::TooLarge }),
+                "geometry-fails-wrong-id" => {
+                    send(&Reply::Failed { id: page + 1, why: Failure::TooLarge });
+                }
+                _ => send(&Reply::Geometry { page, width_milli: 612_000, height_milli: 792_000 }),
+            },
             Request::Render { id, page, width, height, .. } => {
                 match mode.as_str() {
                     "crash-on-page-2" if page == BAD_PAGE => crash(),
                     "crash-always" => crash(),
+                    "count-changes" if page == 0 => crash(),
+                    "fail-render" => {
+                        send(&Reply::Failed { id, why: Failure::TooLarge });
+                        continue;
+                    }
+                    "fail-wrong-id" => {
+                        send(&Reply::Failed { id: id + 1, why: Failure::TooLarge });
+                        continue;
+                    }
                     "hang-on-page-2" if page == BAD_PAGE => hang(),
                     "trickle" if page == BAD_PAGE => {
                         let _ignored = sys::write_all(1, &[5, 0, 0, 0]);

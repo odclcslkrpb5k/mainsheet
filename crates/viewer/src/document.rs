@@ -110,7 +110,7 @@ impl Pending {
     /// [`OpenError::Refused`] or [`OpenError::Fault`].
     pub(crate) fn finish(self) -> Result<Document, OpenError> {
         let Self { spec, sealed, framebuffer, helper } = self;
-        match helper.open(clock::after(spec.deadlines.ready), clock::after(spec.deadlines.open)) {
+        match helper.open(spec.deadlines.ready, spec.deadlines.open) {
             Ok(Started::Opened { helper, pages, repaired, encrypted }) => Ok(Document {
                 spec,
                 sealed,
@@ -160,7 +160,7 @@ impl Document {
             let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
                 .and_then(|h| {
                     let d = self.spec.deadlines;
-                    h.open(clock::after(d.ready), clock::after(d.open))
+                    h.open(d.ready, d.open)
                 });
             match started {
                 Ok(Started::Opened { helper, pages, .. }) if pages == self.pages => {

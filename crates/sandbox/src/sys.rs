@@ -580,9 +580,15 @@ pub fn give_descriptor(
     use std::os::unix::process::CommandExt;
     let source = fd.as_raw_fd();
     let hook = move || {
-        // SAFETY: integers only; dup2 is async-signal-safe, as code between fork and exec must be.
-        let ret = unsafe { syscall6(SYS_DUP2, [int(source), int(target), 0, 0, 0, 0]) };
-        check(ret).map(|_| ()).map_err(|e| std::io::Error::from_raw_os_error(e.0))
+        // dup2 onto itself does nothing, close-on-exec included: then clear the flag instead.
+        let ret = if source == target {
+            fcntl(source, F_SETFD, 0).map(|_| 0)
+        } else {
+            // SAFETY: integers only; dup2 is async-signal-safe, as code between fork and exec
+            // must be.
+            check(unsafe { syscall6(SYS_DUP2, [int(source), int(target), 0, 0, 0, 0]) })
+        };
+        ret.map(|_| ()).map_err(|e| std::io::Error::from_raw_os_error(e.0))
     };
     // SAFETY: the hook runs in the forked child before exec and only makes one raw syscall: it
     // allocates nothing, takes no lock, and touches no memory shared with the parent.
@@ -595,7 +601,81 @@ mod tests {
     use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixStream;
 
-    use super::{POLLHUP, POLLIN, PollFd, poll};
+    use super::{
+        Errno, Kind, POLLHUP, POLLIN, PollFd, Rlimit, SYS_PRCTL, inherit_on_exec, kill_with_parent,
+        kind, poll, set_not_dumpable, set_rlimit, syscall6,
+    };
+
+    /// `prctl(PR_GET_DUMPABLE)` (3), which returns the flag.
+    fn dumpable() -> isize {
+        // SAFETY: integers only; PR_GET_DUMPABLE takes no pointer.
+        unsafe { syscall6(SYS_PRCTL, [3, 0, 0, 0, 0, 0]) }
+    }
+
+    /// `prctl(PR_GET_PDEATHSIG)` (2), which writes the signal through its pointer argument.
+    fn parent_death_signal() -> i32 {
+        let mut signal = 0i32;
+        // SAFETY: the kernel writes one int to `signal`, which lives for the call.
+        let ret = unsafe { syscall6(SYS_PRCTL, [2, (&raw mut signal).addr(), 0, 0, 0, 0]) };
+        assert_eq!(ret, 0);
+        signal
+    }
+
+    // Each test runs in its own process (nextest), so changing this process's settings is safe.
+
+    #[test]
+    fn the_process_settings_take_effect() {
+        assert_eq!(dumpable(), 1);
+        set_not_dumpable().unwrap();
+        assert_eq!(dumpable(), 0);
+        assert_eq!(parent_death_signal(), 0);
+        kill_with_parent().unwrap();
+        assert_eq!(parent_death_signal(), 9, "SIGKILL");
+        // RLIMIT_CORE (4) to nothing.
+        set_rlimit(4, Rlimit { soft: 0, hard: 0 }).unwrap();
+        #[expect(clippy::disallowed_methods, reason = "a test reads its own limits")]
+        let limits = std::fs::read_to_string("/proc/self/limits").unwrap();
+        let core = limits.lines().find(|l| l.starts_with("Max core file size")).unwrap();
+        assert_eq!(
+            core.split_whitespace().skip(4).take(2).collect::<Vec<_>>(),
+            ["0", "0"],
+            "{core}"
+        );
+    }
+
+    #[test]
+    fn a_descriptor_made_inheritable_reaches_a_child() {
+        let fd = crate::memfd::create_sealed(b"inherit\0", b"x").unwrap();
+        let probe = |fd: i32| {
+            std::process::Command::new("sh")
+                .args(["-c", &format!("test -e /proc/self/fd/{fd}")])
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(!probe(fd.as_raw_fd()), "close-on-exec by default");
+        inherit_on_exec(std::os::fd::AsFd::as_fd(&fd)).unwrap();
+        assert!(probe(fd.as_raw_fd()));
+    }
+
+    #[test]
+    fn descriptors_are_told_apart() {
+        #[expect(clippy::disallowed_methods, reason = "a test opens /dev/null for its kind")]
+        let null = std::fs::File::options().write(true).open("/dev/null").unwrap();
+        assert_eq!(kind(null.as_raw_fd()), Ok(Kind::CharDevice));
+        let (a, _b) = UnixStream::pair().unwrap();
+        assert_eq!(kind(a.as_raw_fd()), Ok(Kind::Socket));
+        let memfd = crate::memfd::create_sealed(b"kind\0", b"x").unwrap();
+        assert_eq!(kind(memfd.as_raw_fd()), Ok(Kind::Regular));
+        let mut child = std::process::Command::new("true")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pipe = child.stdout.take().unwrap();
+        assert_eq!(kind(pipe.as_raw_fd()), Ok(Kind::Pipe));
+        child.wait().unwrap();
+        assert_eq!(Errno(9).to_string(), "errno 9");
+    }
 
     #[test]
     fn poll_reports_data_and_hang_ups_and_times_out() {

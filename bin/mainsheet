@@ -41,6 +41,9 @@ file=$1
 [[ $file != -* || $ended == 1 ]] || usage
 [[ -f $file ]] || die "not a file: $file"
 exec 3<"$file" || die "cannot open $file"
+# Checked again on what was opened: the name may have been swapped (a FIFO would hang the
+# viewer's read) between the test above and the open.
+[[ -f /dev/fd/3 ]] || die "not a file: $file"
 
 # The first KiB as " xx xx ...": the leading space of each byte keeps a match on byte boundaries.
 head=$(od -An -v -tx1 -N1024 /dev/fd/3 | tr -d '\n')

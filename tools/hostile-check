@@ -5,10 +5,16 @@
 #   tools/hostile-check            judge, print the summary; exit 1 on any FAIL
 #   tools/hostile-check --check    and compare with docs/accuracy/hostile.txt; exit 1 on a change
 #   tools/hostile-check --record   and write docs/accuracy/hostile.txt
-# Laughed off: pdf-probe prints its one line within 20 s under a 2 GiB address-space cap, whether
-# the document opened (ok) or was refused (error). FAIL: a signal, a timeout, an exit status, or
-# no line. The record keeps each document's outcome (not its timing), so a change of outcome
-# shows up for review. pdf-probe reads files directly; from M3 the confined helper replaces it.
+# Two judgements of each document:
+# - Structure: pdf-probe prints its one line within 20 s under a 2 GiB address-space cap, whether
+#   the document opened (ok) or was refused (error). FAIL: a signal, a timeout, an exit status,
+#   or no line. Recorded in docs/accuracy/hostile.txt.
+# - Laughed off (docs/plan.md §9, from M3): the shipped viewer (`mainsheet-pdf --check`, release)
+#   with the shipped static-musl helper renders every page through its own supervision. It must
+#   exit 0 with a report: a summary of every page (ok, failed or poisoned) or a clean refusal.
+#   FAIL: the viewer crashed, hung past 300 s, or wrote no report. Recorded in
+#   docs/accuracy/laugh-off.txt. The helper sets its own limits, so the viewer runs uncapped.
+# The records keep outcomes, not timings, so a change of outcome shows up for review.
 set -euo pipefail
 IFS=$'\n\t'
 cd "$(dirname "$0")/.."
@@ -24,17 +30,22 @@ if [[ "${MAINSHEET_IN_DEV:-}" != 1 ]]; then
 fi
 
 record=docs/accuracy/hostile.txt
+laugh_record=docs/accuracy/laugh-off.txt
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/work/.cache/target}
-cargo build --quiet --release --locked -p mainsheet-pdf-probe
+cargo build --quiet --release --locked -p mainsheet-pdf-probe -p mainsheet-pdf
+cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render
 probe=$CARGO_TARGET_DIR/release/mainsheet-pdf-probe
+viewer=$CARGO_TARGET_DIR/release/mainsheet-pdf
+helper=$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 tools/corpus-fetch --hostile --verify >/dev/null
 
 results=$(mktemp)
+laughs=$(mktemp)
 timings=$(mktemp)
 # Live samples are unpacked here, in the container's own filesystem (gone with the container),
 # one at a time, and deleted after their judgement.
 unpacked=$(mktemp -d)
-trap 'rm -rf "$results" "$timings" "$unpacked"' EXIT
+trap 'rm -rf "$results" "$laughs" "$timings" "$unpacked"' EXIT
 
 # judge NAME CLASS PATH: runs the probe on PATH and appends NAME's outcome to the results.
 judge() {
@@ -64,6 +75,24 @@ judge() {
     fi
   fi
   printf '%s\t%s\t%s\n' "$name" "$class" "$outcome" >>"$results"
+  laugh "$name" "$class" "$path"
+}
+
+# laugh NAME CLASS PATH: the shipped viewer and helper on PATH; appends NAME's outcome.
+laugh() {
+  local name=$1 class=$2 path=$3 status=0 report last outcome
+  report=$(timeout -s KILL 300 "$viewer" --check --helper "$helper" -- "$path" 2>/dev/null) || status=$?
+  last=$(tail -n1 <<<"$report")
+  if ((status == 137)); then
+    outcome="FAIL the viewer hung (300 s)"
+  elif ((status != 0)); then
+    outcome="FAIL the viewer exited $status"
+  elif [[ $last == "summary: "* || $last == "open: refused: "* || $last == "open: failed: "* ]]; then
+    outcome=$last
+  else
+    outcome="FAIL no report"
+  fi
+  printf '%s\t%s\t%s\n' "$name" "$class" "$outcome" >>"$laughs"
 }
 
 # Research suites and crash reproducers: plain files, checked by corpus-fetch above.
@@ -98,13 +127,18 @@ fails=$(grep -c $'\tFAIL' "$results" || true)
 opened=$(grep -c $'\tok ' "$results" || true)
 refused=$(grep -c $'\trefused ' "$results" || true)
 printf 'hostile-check: %s documents: %s opened, %s refused cleanly, %s FAIL\n' "$total" "$opened" "$refused" "$fails"
+laugh_fails=$(grep -c $'\tFAIL' "$laughs" || true)
+poisoned=$(grep -cE $'\tsummary: .* [1-9][0-9]* poisoned' "$laughs" || true)
+printf 'laughed off: %s documents through the viewer and its confined helper: %s FAIL, %s with a poisoned page\n' \
+  "$(wc -l <"$laughs")" "$laugh_fails" "$poisoned"
+grep $'\tFAIL' "$laughs" | sed 's/^/  /' || true
 ((missing == 0)) || printf 'hostile-check: %s malware archives listed but not fetched (tools/malware-fetch --have)\n' "$missing"
 printf 'slowest:\n'
 sort -rn "$timings" | head -3 | awk -F'\t' '{ printf "  %6d ms  %s\n", $1, $2 }'
 grep $'\tFAIL' "$results" | sed 's/^/  /' || true
 
 status=0
-((fails == 0)) || status=1
+((fails == 0 && laugh_fails == 0)) || status=1
 case "$mode" in
   --record)
     {
@@ -112,11 +146,20 @@ case "$mode" in
       printf '# tools/hostile-check --record. Columns: file (corpus/hostile.tsv), class, outcome.\n'
       cat "$results"
     } >"$record"
-    printf 'hostile-check: recorded %s\n' "$record"
+    {
+      printf '# Known-hostile documents through the shipped viewer and its confined helper: written\n'
+      printf '# by tools/hostile-check --record. Columns: file, class, the report'"'"'s last line.\n'
+      cat "$laughs"
+    } >"$laugh_record"
+    printf 'hostile-check: recorded %s and %s\n' "$record" "$laugh_record"
     ;;
   --check)
     if ! diff <(grep -v '^#' "$record") "$results"; then
       printf 'hostile-check: outcomes changed (< recorded, > now); review, then --record\n' >&2
+      status=1
+    fi
+    if ! diff <(grep -v '^#' "$laugh_record") "$laughs"; then
+      printf 'hostile-check: laugh-off outcomes changed (< recorded, > now); review, then --record\n' >&2
       status=1
     fi
     ;;

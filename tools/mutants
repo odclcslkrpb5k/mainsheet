@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mutation testing (TS-5) of the decoder and raster crates, in the build container:
+# Mutation testing (TS-5) of the product crates, in the build container:
 #   ./dev tools/mutants [PACKAGE...]      default: every crate that reads document bytes
 #
 # cargo-mutants builds each mutant in its own copy of the tree. A shared CARGO_TARGET_DIR would
@@ -16,17 +16,26 @@ if ((${#packages[@]} == 0)); then
 fi
 args=()
 for p in "${packages[@]}"; do args+=(--package "$p"); done
-# The raster and interpreter crates are also tested through the pinned fixture renders, which
-# live in mainsheet-pdf-draw: a mutant there runs those tests as well as its own crate's.
-# (A loop, not a pattern on "${packages[*]}": IFS is newline and tab here, so that joins with
-# newlines.)
-pinned=0
+# Some crates are tested from other crates too: a mutant must run those tests as well as its own
+# crate's. The raster and interpreter crates through the pinned fixture renders (pdf-draw); the
+# viewer core, the protocol and the sandbox through the red helper's supervision tests, the real
+# helper's end-to-end tests and the viewer's CLI tests, which spawn and lock down helpers. (The
+# sandbox proof, a gate step, is not a cargo test: it is no extra here.) (Loops, not patterns on "${packages[*]}": IFS is newline and tab here.)
+extras=()
+add_extra() { local e; for e in "${extras[@]}"; do [[ $e == "$1" ]] && return; done; extras+=("$1"); }
 for p in "${packages[@]}"; do
-  [[ "$p" == mainsheet-raster || "$p" == mainsheet-pdf-interp ]] && pinned=1
+  case $p in
+    mainsheet-raster | mainsheet-pdf-interp) add_extra mainsheet-pdf-draw ;;
+    mainsheet-viewer | mainsheet-ipc | mainsheet-sandbox)
+      add_extra mainsheet-red-helper
+      add_extra mainsheet-pdf-render
+      add_extra mainsheet-pdf
+      ;;
+  esac
 done
-if ((pinned)); then
+if ((${#extras[@]})); then
   # One comma-separated list: a repeated --test-package is not honoured (cargo-mutants 27).
-  tests=$(IFS=,; printf '%s' "${packages[*]},mainsheet-pdf-draw")
+  tests=$(IFS=,; printf '%s' "${packages[*]},${extras[*]}")
   args+=(--test-package "$tests")
 fi
 printf 'mutants: cargo mutants %s\n' "${args[*]}" | tr '\n' ' '
@@ -40,11 +49,13 @@ rm -rf .cache/mutants
 cargo mutants "${args[@]}" --gitignore=true -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
 out=.cache/mutants/mutants.out
 [[ -s "$out/outcomes.json" ]] || { printf 'mutants: the run produced no outcomes\n' >&2; exit 1; }
-# A run that tested without the pinned renders measured the wrong thing: refuse its counts.
-if ((pinned)) && ! grep -qs -- '--package=mainsheet-pdf-draw' "$out"/log/*.log; then
-  printf 'mutants: no mutant ran the mainsheet-pdf-draw tests; the counts are not valid\n' >&2
-  exit 1
-fi
+# A run that tested without the other crates' tests measured the wrong thing: refuse its counts.
+for e in "${extras[@]}"; do
+  if ! grep -qs -- "--package=$e" "$out"/log/*.log; then
+    printf 'mutants: no mutant ran the %s tests; the counts are not valid\n' "$e" >&2
+    exit 1
+  fi
+done
 printf 'mutants: %s caught, %s missed, %s timeouts, %s unviable (see %s/missed.txt)\n' \
   "$(grep -c . "$out/caught.txt" || true)" "$(grep -c . "$out/missed.txt" || true)" \
   "$(grep -c . "$out/timeout.txt" || true)" "$(grep -c . "$out/unviable.txt" || true)" "$out"

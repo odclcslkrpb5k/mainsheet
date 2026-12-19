@@ -15,5 +15,8 @@ test = false
 [dependencies]
 mainsheet-viewer.workspace = true
 
+[dev-dependencies]
+miniz_oxide.workspace = true
+
 [lints]
 workspace = true

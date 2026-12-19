@@ -125,3 +125,50 @@ fn answers_that_do_not_match_the_question_end_the_helper() {
 fn a_refusal_is_reported_as_the_documents() {
     assert_eq!(report("refuse"), ["open: refused: the file is damaged beyond repair"]);
 }
+
+#[test]
+fn a_size_answer_must_be_for_the_page_asked_and_not_empty() {
+    for mode in
+        ["geometry-wrong-page", "geometry-zero", "geometry-zero-height", "geometry-fails-wrong-id"]
+    {
+        let lines = report(mode);
+        assert!(
+            has(&lines, "page 1: poisoned: the render helper broke the protocol"),
+            "{mode}: {lines:?}"
+        );
+    }
+    // A size the helper cannot give is not a fault: the page is shown at Letter size.
+    let lines = report("geometry-fails");
+    assert!(has(&lines, "summary: 3 ok, 0 failed, 0 poisoned"), "{lines:?}");
+    assert!(has(&lines, "page 1: ok 612x792"), "{lines:?}");
+}
+
+#[test]
+fn a_render_the_helper_cannot_do_is_a_failed_page_not_a_fault() {
+    let lines = report("fail-render");
+    assert!(has(&lines, "page 1: failed too-large"), "{lines:?}");
+    assert!(
+        has(&lines, "summary: 0 ok, 3 failed, 0 poisoned, 0 not checked, 0 respawns"),
+        "{lines:?}"
+    );
+    let lines = report("fail-wrong-id");
+    assert!(has(&lines, "page 1: poisoned: the render helper broke the protocol"), "{lines:?}");
+}
+
+#[test]
+fn a_helper_started_again_must_see_the_same_document() {
+    // The first helper crashes on page 1; every one started after it claims five pages, not
+    // three, and is turned away, until the respawns are spent.
+    let lines = report("count-changes");
+    let mark = std::env::temp_dir().join(format!("mainsheet-red-{}", std::process::id()));
+    std::fs::remove_file(mark).unwrap();
+    assert!(
+        has(&lines, "page 1: poisoned: the render helper was stopped by its sandbox"),
+        "{lines:?}"
+    );
+    assert!(
+        has(&lines, "page 2: poisoned: the render helper changed its mind about the page count"),
+        "{lines:?}"
+    );
+    assert!(has(&lines, "page 3: poisoned: the render helper failed too often"), "{lines:?}");
+}

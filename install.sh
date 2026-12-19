@@ -22,8 +22,9 @@ set -euo pipefail
 
 main() {
   local repo=odclcslkrpb5k/mainsheet
-  # The release signing key (docs/plan.md §10). Empty until the first release (M3).
-  local signer_key=''
+  # The release signing key (docs/plan.md §10): the public half; the private half never leaves
+  # the workstation that builds releases.
+  local signer_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcgCxxc9b1U9xcpyrIGagBMULYMMjP5gXG/IEWNB0mj'
   local prefix=${MAINSHEET_PREFIX:-$HOME/.local}
   local version=${MAINSHEET_VERSION:-}
 
@@ -118,6 +119,8 @@ Or build from source: see https://github.com/$repo#development"
   local name dest got="" names=() dests=() i
   # Every name is placed before anything is written, so a bad release installs nothing.
   while read -r _sum name; do
+    # Checked here, for every source: a name with a slash or .. would place a file elsewhere.
+    [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "unexpected file name in SHA256SUMS: $name"
     case $name in
       mainsheet | mainsheet-[a-z0-9]*) dest=$bindir/$name ;;
       mainsheet.desktop.in) dest=$appdir/mainsheet.desktop ;;

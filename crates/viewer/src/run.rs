@@ -44,13 +44,15 @@ fn microseconds(since: Instant) -> u128 {
 /// Why the viewer could not show it.
 pub(crate) fn run(
     spec: Spec,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     name: &str,
     options: Options,
     warn: &dyn Fn(&str),
 ) -> Result<(), String> {
     let started = Instant::now();
-    let pending = document::start(spec, bytes).map_err(|e| e.to_string())?;
+    let pending = document::start(spec, &bytes).map_err(|e| e.to_string())?;
+    // Sealed into the memfd now: the viewer keeps no second copy of the file.
+    drop(bytes);
     let spawned = microseconds(started);
     let mut display = Display::connect().map_err(|e| e.to_string())?;
     let connected = microseconds(started);

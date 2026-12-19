@@ -43,8 +43,11 @@ fn failure(f: Failure) -> &'static str {
 ///
 /// # Errors
 /// Only when the viewer cannot set up; a document's failures are in the report.
-pub(crate) fn run(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, String> {
+    let pending = document::start(spec, &bytes);
+    // Sealed into the memfd now: the viewer keeps no second copy of the file.
+    drop(bytes);
+    let opened = pending.and_then(document::Pending::finish);
     let mut doc = match opened {
         Ok(doc) => doc,
         Err(OpenError::Setup(e)) => return Err(e),

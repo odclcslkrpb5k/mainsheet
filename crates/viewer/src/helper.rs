@@ -124,7 +124,9 @@ pub(crate) enum Started {
 /// `max` characters.
 #[must_use]
 pub fn sanitize(text: &str, max: usize) -> String {
-    let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{061c}');
+    // Direction overrides and marks, and the other invisible format characters (zero-width
+    // spaces and joiners, line and paragraph separators, word joiners, the byte-order mark).
+    let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     text.chars().filter(|&c| !c.is_control() && !bidi(c)).take(max).collect()
 }
 
@@ -164,8 +166,8 @@ impl Helper {
     ///
     /// # Errors
     /// The [`Fault`]; the helper has been ended.
-    pub(crate) fn open(mut self, ready_by: Instant, opened_by: Instant) -> Result<Started, Fault> {
-        match self.wait(ready_by) {
+    pub(crate) fn open(mut self, ready: Duration, open: Duration) -> Result<Started, Fault> {
+        match self.wait(crate::clock::after(ready)) {
             Ok(Reply::Ready { fds }) if fds == STANDARD_FDS => {}
             Ok(Reply::Ready { fds }) => {
                 return Err(self.end(Fault::NotConfined(format!("descriptors {fds:#b}"))));
@@ -179,7 +181,8 @@ impl Helper {
         if let Err(fault) = self.send(Request::Go) {
             return Err(self.end(fault));
         }
-        match self.wait(opened_by) {
+        // The open deadline starts at GO: locking down does not use up the time to open.
+        match self.wait(crate::clock::after(open)) {
             Ok(Reply::Opened { pages, repaired, encrypted }) => {
                 Ok(Started::Opened { helper: self, pages, repaired, encrypted })
             }

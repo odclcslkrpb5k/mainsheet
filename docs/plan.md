@@ -49,21 +49,34 @@ Alternatives that were rejected:
 
 ```
 mainsheet  (strict bash)
-  open file once on fd 3 → first 1 KiB as hex via od → exec mainsheet-<fmt> --fd 3 --
+  open file once on fd 3 → first 1 KiB as hex via od /dev/fd/3 → exec mainsheet-<fmt> --stdin <&3
   │
   ▼
-mainsheet-pdf  (UI; trusted; links display + ipc + ui crates; NO parser crates)
-  1. spawn helper (before X connect) with IPC socketpair, sealed doc memfd, framebuffer memfd
-  2. connect X, create window sized from page geometry reported by the helper
-  3. verify /proc/<helper>/status: Seccomp 2, one filter more than the viewer; then send GO
-  4. present framebuffer via MIT-SHM; own deadlines, respawn policy, link following
-  │  fixed-size IPC frames (PAGE_DONE / PAGE_ERROR / text / links), pidfd watch
+mainsheet-pdf  (UI; trusted; links viewer + display + ipc + sandbox crates; NO parser crates)
+  1. seal the document into a memfd; make the framebuffer memfd (8192² × 4, sparse, size-sealed)
+  2. spawn the helper (before X connect): doc memfd on stdin, socket on stdout, pipe on stderr,
+     framebuffer on fd 3
+  3. connect X (one round trip), wait for READY, verify /proc/<helper>/status: one seccomp filter
+     more than the viewer; send GO
+  4. open the window at its final size; the helper renders page 1 while the WM maps it; present
+     from the framebuffer via MIT-SHM AttachFd on the first Expose
+  │  fixed 32-byte IPC frames, one request at a time, each under a deadline;
+  │  helper death = EOF on the socket (it cannot close descriptors under its filter)
   ▼
 mainsheet-pdf-render  (untrusted after GO; NO X code; single-threaded; static musl)
-  pre-lockdown: close_range, rlimits, no_new_privs, PDEATHSIG, oom_score_adj, map doc,
-                map framebuffer, reserve heap arena, warm the unwinder → seccomp filter
-  then: parse → interpret → rasterize into framebuffer under per-page fuel
+  pre-lockdown: close_range, map framebuffer from fd 3, close it, reserve the heap arena, map the
+                doc, rlimits, no_new_privs, PDEATHSIG, oom_score_adj, probe fds, warm the
+                unwinder → seccomp filter
+  then: parse → interpret → rasterize viewports into the framebuffer (BGRX) under per-page fuel
 ```
+
+**Headless rendering (M3, owner request).** `mainsheet --render --output OUT [--page N]
+[--dpi N | --size PX] FILE` runs the same viewer and confined helper without a window and writes
+the page as PNG or PPM: a safe page renderer for other programs, and thumbnails. The viewer reads
+the pixels back with `pread` (it never maps memory the helper can write) and only the viewer
+writes the file. A freedesktop `.thumbnailer` ships with releases but is not enabled: a
+thumbnailer runs on every PDF a file manager lists, so turning it on is the user's choice, and
+the installer prints the command.
 
 **Planned crates.** Shared crates are linked statically into each binary.
 
@@ -73,7 +86,7 @@ mainsheet-pdf-render  (untrusted after GO; NO X code; single-threaded; static mu
 | `mainsheet-sandbox` | Lockdown, arena allocator, memfd and seals, raw exit, and **every** `mmap`, including the viewer's and display's view of the framebuffer. This is the only crate with `unsafe`: it uses `unsafe_code = "deny"`, because `forbid` can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]` | no |
 | `mainsheet-ipc` | The viewer–helper protocol: fixed frames, fuzzed | yes (helper output) |
 | `mainsheet-display` | x11rb window, MIT-SHM, input. The only crate allowed to use x11rb | no |
-| `mainsheet-ui` | Navigation, zoom, link UI, chrome. Shared by every format's viewer | no |
+| `mainsheet-viewer` | Helper supervision, navigation, zoom, layout, chrome, `--check` and `--render`. Shared by every format's viewer (planned as `mainsheet-ui`) | no |
 | `mainsheet-raster` | Paths, anti-aliased coverage, strokes, clipping, compositing, blend modes | no (geometry only) |
 | `mainsheet-color` | Colour spaces, ICC subset, functions | yes |
 | `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
@@ -154,8 +167,9 @@ access, no lasting effect, and no denial of service beyond the page being poison
   `SHRINK|GROW`.
 - **The helper is spawned before X is connected**, then `close_range` runs, so the X socket can
   never be inherited. stderr is either `/dev/null` or a pipe that the viewer sanitizes.
-- **The dispatcher opens the file once on fd 3.** It scans the first 1 KiB for magic numbers as hex
-  only. Readers such as Acrobat, PDFium and MuPDF accept `%PDF-` anywhere in that range, so
+- **The dispatcher opens the file once on fd 3** and hands that open file to the viewer as its
+  stdin (M3: the viewer then adopts no raw descriptor). It scans the first 1 KiB for magic
+  numbers as hex only, read through `/dev/fd/3`, byte-aligned. Readers such as Acrobat, PDFium and MuPDF accept `%PDF-` anywhere in that range, so
   requiring it at offset 0 would turn real files away. The dispatcher always passes `--` and never
   uses libmagic. Each binary validates the magic again.
 - **Links.** Only `http`, `https` and `mailto` can be followed, and only by an explicit user action.
@@ -167,8 +181,10 @@ access, no lasting effect, and no denial of service beyond the page being poison
 
 - **Limits.** The helper runs with `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_CORE 0` and
   `oom_score_adj=1000`. Its arena is sized from `MemAvailable`.
-- **Deadlines and the pidfd.** The viewer enforces wall-clock deadlines and watches the helper
-  through a pidfd. A helper that is killed without sending a final frame counts as a crash.
+- **Deadlines and death.** The viewer enforces wall-clock deadlines on every step (ready 5 s,
+  open 30 s, render 20 s, geometry 5 s). A helper's death shows as end-of-file on its socket
+  (M3: simpler than a pidfd, and equivalent, since a confined helper cannot close it); the
+  viewer then kills and reaps it. A helper that dies without answering is a crash.
 - **Seal order.** The viewer seals a document memfd before handing it over, since `F_SEAL_WRITE`
   fails while any writable shared mapping exists. The framebuffer memfd is sealed
   `SHRINK|GROW|SEAL`, so its seals can't change later.
@@ -229,7 +245,10 @@ stretch goal.
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
 | Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |
-| From M3 | a trapping diagnostic build; a "red helper" against the viewer; an outside-in harness (no files, network or processes); fixtures for every eliminated feature | |
+| Laugh-it-off (M3) | the 405 known-hostile documents through the shipped viewer and its confined helper: 1,422 pages, 0 failures, no helper died | `tools/hostile-check`, `docs/accuracy/laugh-off.txt` |
+| Red helper (M3) | the viewer survives a compromised helper: unconfined, silent, flooding, lying about ids, sizes and page counts, garbage, hangs, crashes on one page or all | `crates/red-helper/tests/supervision.rs`, gate |
+| TTFF counters (M3) | one X round trip before map, one frame presented, on the shipped binaries under Xvfb | `tools/ttff-check`, gate |
+| Later | a trapping diagnostic build; an outside-in harness (no files, network or processes); fixtures for every eliminated feature | |
 
 Live malware (MalwareBazaar) is approved by the owner. `tools/malware-fetch` keeps samples as
 the password-protected archives MalwareBazaar ships. `tools/hostile-check` unpacks each one
@@ -356,7 +375,7 @@ each milestone's definition of done.
 | M0 | Tooling | **Done 2026-12-18.** Dev and oracle images; `./check` (18 steps), `prove-checks` (44 plants) and the pre-push stamp; signed-release tooling with its install test; `mainsheet-bytes`, `mainsheet-sandbox` and `lint-canary`; the sandbox proven (filter, not strict mode); the TTFF baseline; corpus fetch. The screen-grab probe moves to M3, where there is a viewer to measure |
 | M1 | PDF syntax | **Done 2026-12-18.** Lexer, xref (tables, streams, hybrids, `/Prev`) with repair, object streams, the page tree; inflate and the filters written from scratch. 211 corpus documents: 0 failures against the oracles. Fuzzed, property-tested, mutation-tested |
 | M2 | Raster core | **Done 2026-12-19.** `mainsheet-raster` (exact-area coverage, strokes, joins, caps, dashes, clip masks and mask-free rectangle clips) and `mainsheet-pdf-interp` (content streams, graphics state, device colour, Indexed, form `XObject`s), with a per-page budget proven honest. 21 vector fixtures: 19 match both oracles, 2 match one where the specification sides with us. 20 vector-only pages of the pdf.js corpus match both at 72, 150 and 300 dpi, 0 FAIL |
-| M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release. A per-render allowance for the document meter (re-rendering a page draws on it again) |
+| M3 | First photons | The viewer, the confined helper, the dispatcher and the TTFF gate; the laugh-it-off gate; first release. A per-render allowance for the document meter (re-rendering a page draws on it again). Headless rendering to PNG/PPM and an optional thumbnailer (owner request) |
 | M4 | Fonts | TrueType, CFF, Type1, Type3, encodings and CMaps, base-14 substitutes |
 | M5 | Images and colour | DCT, CCITT, JBIG2, JPX; ICC subset, Lab, Separation/DeviceN; function types 0, 2, 3 and 4; shading types 1–7 |
 | M6 | Transparency | Groups, soft masks, blend modes, knockout, overprint simulation |
