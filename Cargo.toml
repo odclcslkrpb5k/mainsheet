@@ -9,6 +9,7 @@ default-members = [
     "crates/display",
     "crates/filters",
     "crates/flate",
+    "crates/font",
     "crates/ipc",
     "crates/pdf",
     "crates/pdf-draw",
@@ -35,6 +36,8 @@ publish = false
 # justified in docs/dependencies.md (TC-7).
 [workspace.dependencies]
 mainsheet-sandbox = { path = "crates/sandbox" }
+mainsheet-bytes = { path = "crates/bytes" }
+mainsheet-font = { path = "crates/font" }
 mainsheet-flate = { path = "crates/flate" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }

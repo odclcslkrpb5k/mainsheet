@@ -59,14 +59,30 @@ def pdfium_render(path, out):
     return len(doc)
 
 
+def pdfium_isolated(path, out):
+    """PDFium in a child process: a document that exhausts the container's memory (a huge page at
+    300 dpi) is then killed alone, and recorded as failed, instead of ending the whole run."""
+    child = subprocess.run(
+        [sys.executable, os.path.abspath(__file__), "--pdfium", path, out],
+        timeout=TIMEOUT * len(DPIS), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if child.returncode != 0:
+        reason = child.stderr.decode(errors="replace").strip().splitlines()[-1:] or [""]
+        raise RuntimeError(f"exit {child.returncode} (a kill is -9: out of memory?) {reason[0][:150]}")
+    return int(child.stdout.decode().strip())
+
+
 def main():
+    if sys.argv[1:2] == ["--pdfium"]:
+        print(pdfium_render(sys.argv[2], sys.argv[3]))
+        return
     names = sorted(n for n in os.listdir("/in") if n.lower().endswith(".pdf"))
     for name in names:
         path = os.path.join("/in", name)
         out = os.path.join("/out", name)
         os.makedirs(out, exist_ok=True)
         status = []
-        for label, fn in (("mupdf", mupdf), ("pdfium", pdfium_render)):
+        for label, fn in (("mupdf", mupdf), ("pdfium", pdfium_isolated)):
             try:
                 status.append(f"{label} ok {fn(path, out)} pages")
             except Exception as e:  # noqa: BLE001 - recorded per file

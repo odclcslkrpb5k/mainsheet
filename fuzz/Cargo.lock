@@ -91,6 +91,13 @@ name = "mainsheet-flate"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-font"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-bytes",
+]
+
+[[package]]
 name = "mainsheet-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -98,6 +105,7 @@ dependencies = [
  "mainsheet-bytes",
  "mainsheet-filters",
  "mainsheet-flate",
+ "mainsheet-font",
  "mainsheet-ipc",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
@@ -112,6 +120,7 @@ version = "0.1.0"
 name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-font",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
 ]

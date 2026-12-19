@@ -94,6 +94,20 @@ EOF
     sed -e '/./,$!d' "${users%.users}" | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}'
     printf '```\n'
   done
+  # Data built into the programs: the substitute fonts and the glyph tables.
+  printf '\n## Bundled data\n'
+  local data label source
+  for data in \
+    "Liberation fonts 2.1.5, bundled in mainsheet-pdf-render as substitutes for fonts documents do not embed|fonts/liberation/LICENSE" \
+    "The Adobe Glyph List (adobe-type-tools/agl-aglfn), from which crates/font/src/tables.rs maps glyph names to Unicode|crates/font/licenses/agl-aglfn-LICENSE.md" \
+    "pdf.js (mozilla/pdf.js), whose transcription of the ISO 32000-2 Annex D encodings crates/font/src/tables.rs is generated from|crates/font/licenses/pdf.js-LICENSE"; do
+    label=${data%%|*}
+    source=${data#*|}
+    [[ -f "$source" ]] || { printf '%s: missing\n' "$source" >&2; return 1; }
+    printf '\n### %s\n\n```text\n' "$label"
+    sed -e 's/[[:space:]]*$//' "$source" | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}'
+    printf '```\n'
+  done
 }
 
 generated=$(notices)

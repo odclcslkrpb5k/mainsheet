@@ -50,6 +50,34 @@ fn fan_out(depth: usize) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// A page whose /F1 is Helvetica, not embedded: drawn with the bundled substitute.
+fn with_helvetica(content: &[u8]) -> Vec<u8> {
+    document(
+        content,
+        "<< /Font << /F1 5 0 R >> >>",
+        &[b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec()],
+    )
+}
+
+/// `n` distinct font objects, each selected and shown once: what reading a font costs.
+fn many_fonts(n: usize) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let (mut names, mut content) = (String::new(), String::new());
+    for i in 0..n {
+        // Writing to a String cannot fail.
+        let _ignored = write!(names, "/F{i} {} 0 R ", 5 + i);
+        let _ignored = write!(content, "BT /F{i} 12 Tf 10 10 Td (a) Tj ET ");
+    }
+    let fonts: Vec<Vec<u8>> = (0..n)
+        .map(|_| {
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_vec()
+        })
+        .collect();
+    document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &fonts)
+}
+
 const CLASSES: &[Class] = &[
     Class { name: "operators", make: |n| document(&repeat("1 0 0 1 0 0 cm ", n), "<< >>", &[]) },
     Class { name: "small fills", make: |n| document(&repeat("10 10 2 2 re f ", n), "<< >>", &[]) },
@@ -98,8 +126,26 @@ const CLASSES: &[Class] = &[
     },
     Class {
         name: "text",
-        make: |n| document(&repeat("BT /F1 12 Tf 10 10 Td (abcdef) Tj ET ", n), "<< >>", &[]),
+        make: |n| with_helvetica(&repeat("BT /F1 12 Tf 10 10 Td (abcdefghij) Tj ET ", n)),
     },
+    Class {
+        name: "large glyphs",
+        make: |n| with_helvetica(&repeat("BT /F1 700 Tf 0 0 Td (WM) Tj ET ", n)),
+    },
+    Class {
+        name: "stroked text",
+        make: |n| with_helvetica(&repeat("BT 1 Tr 30 w /F1 200 Tf 0 300 Td (Sg) Tj ET ", n)),
+    },
+    Class {
+        name: "text clips",
+        make: |n| {
+            with_helvetica(&repeat(
+                "q BT 7 Tr /F1 300 Tf 0 300 Td (W) Tj ET 0 0 612 792 re f Q ",
+                n,
+            ))
+        },
+    },
+    Class { name: "many fonts", make: many_fonts },
     Class {
         name: "comments",
         make: |n| document(&repeat("% just a comment, read and thrown away\n", n), "<< >>", &[]),

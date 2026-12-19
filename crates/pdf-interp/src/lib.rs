@@ -26,6 +26,7 @@
 
 mod colour;
 mod features;
+mod fonts;
 mod interp;
 mod resources;
 

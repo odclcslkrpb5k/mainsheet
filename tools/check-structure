@@ -201,5 +201,20 @@ undocumented=$(git ls-files -z 'crates/*.rs' 'fuzz/*.rs' | grep -zv '^crates/lin
 [[ -z "$undocumented" ]] || bad "a constant from a literal with no comment saying what it is and why (CD-9):
 $undocumented"
 
+# 9. The bundled fonts are the files their provenance records (fonts/*/PROVENANCE): a changed
+#    or added font file fails until its hash is recorded there with where it came from.
+for provenance in fonts/*/PROVENANCE; do
+  dir=$(dirname "$provenance")
+  recorded=$(sed -nE 's/^  ([0-9a-f]{64})  (.+)$/\1  \2/p' "$provenance")
+  [[ -n "$recorded" ]] || { bad "$provenance records no hashes"; continue; }
+  (cd "$dir" && sha256sum --quiet --strict -c <<<"$recorded" >/dev/null 2>&1) ||
+    bad "$dir: a file differs from the hash in its PROVENANCE"
+  for file in "$dir"/*; do
+    name=${file##*/}
+    [[ "$name" == PROVENANCE ]] && continue
+    grep -qE "^  [0-9a-f]{64}  ${name//./\\.}$" "$provenance" || bad "$file is not recorded in $provenance"
+  done
+done
+
 if ((fail)); then exit 1; fi
 printf 'structure: ok (%s product crates, no third-party run-time dependencies)\n' "${#product_crates[@]}"

@@ -22,6 +22,7 @@ mainsheet-filters = { path = "../crates/filters" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
 mainsheet-ipc = { path = "../crates/ipc" }
+mainsheet-font = { path = "../crates/font" }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 [[bin]]
@@ -69,6 +70,13 @@ bench = false
 [[bin]]
 name = "ipc"
 path = "fuzz_targets/ipc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "truetype"
+path = "fuzz_targets/truetype.rs"
 test = false
 doc = false
 bench = false

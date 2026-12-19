@@ -135,6 +135,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-font"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-bytes",
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-ipc"
 version = "0.1.0"
 dependencies = [
@@ -157,6 +165,7 @@ dependencies = [
 name = "mainsheet-pdf-draw"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-font",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
 ]
@@ -165,6 +174,7 @@ dependencies = [
 name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-font",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
 ]

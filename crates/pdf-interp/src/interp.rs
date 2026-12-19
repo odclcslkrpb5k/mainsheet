@@ -14,7 +14,10 @@ use mainsheet_raster::{
 
 use crate::colour::{Lookup, Space};
 use crate::features::{Feature, Features};
+use crate::fonts::LoadedFont;
 use crate::resources::Resources;
+
+mod text;
 
 /// The budget charged for each operator, besides one unit per byte read for it: about what
 /// dispatching one costs in time, so that a budget unit means roughly a nanosecond whatever the
@@ -199,6 +202,8 @@ pub fn render_page(
         pending_clip: None,
         forms: Vec::new(),
         xobjects: BTreeMap::new(),
+        fonts: BTreeMap::new(),
+        text: text::TextObject::default(),
         meter: &meter,
     };
     if doc.is_encrypted() {
@@ -237,6 +242,7 @@ struct GState {
     stroke: Colour,
     fill_alpha: f64,
     stroke_alpha: f64,
+    text: text::TextState,
 }
 
 impl GState {
@@ -250,6 +256,7 @@ impl GState {
             stroke: black,
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
+            text: text::TextState::default(),
         }
     }
 }
@@ -307,6 +314,9 @@ struct Interp<'d, 'a, 'm> {
     /// The forms being drawn, innermost last: a form that draws itself is not drawn again.
     forms: Vec<Ref>,
     xobjects: BTreeMap<Ref, XObject>,
+    /// Fonts read, by object: a font shown a million times is read once.
+    fonts: BTreeMap<Ref, Option<Rc<LoadedFont>>>,
+    text: text::TextObject,
     meter: &'m ContentMeter,
 }
 
@@ -428,8 +438,11 @@ impl Interp<'_, '_, '_> {
             }
             b"sh" => self.features.add(Feature::Shading),
             b"BI" => self.features.add(Feature::InlineImage),
-            // Text (M4): shown text is recorded, nothing drawn yet.
-            b"Tj" | b"TJ" | b"'" | b"\"" => self.features.add(Feature::Text),
+            // Text (§9).
+            b"BT" | b"ET" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tf" | b"Tr" | b"Ts" | b"Td"
+            | b"TD" | b"Tm" | b"T*" | b"Tj" | b"TJ" | b"'" | b"\"" => {
+                self.text_operator(op.operator, o, resources)?;
+            }
             // Marked content (§14.6): only optional content changes what is drawn.
             b"BDC" if o.first().and_then(Object::as_name) == Some(b"OC") => {
                 self.features.add(Feature::OptionalContent);
@@ -588,6 +601,23 @@ impl Interp<'_, '_, '_> {
         if path.is_empty() {
             return Ok(());
         }
+        self.paint_path(&path, fill, stroke)?;
+        if let Some(rule) = clip {
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            self.gs.clip =
+                self.gs.clip.intersect_path(w, h, &path, &self.gs.ctm, rule, &mut self.budget)?;
+        }
+        Ok(())
+    }
+
+    /// Fills and strokes `path` (user space) as the graphics state says: its colours, opacity,
+    /// clip and stroke style.
+    fn paint_path(
+        &mut self,
+        path: &Path,
+        fill: Option<FillRule>,
+        stroke: bool,
+    ) -> Result<(), Exhausted> {
         let gs = &self.gs;
         if let Some(rule) = fill {
             if matches!(*gs.fill.space, Space::Pattern) {
@@ -596,7 +626,7 @@ impl Interp<'_, '_, '_> {
                 let paint = Paint { colour: gs.fill.rgb(), alpha: gs.fill_alpha, clip: &gs.clip };
                 mainsheet_raster::fill(
                     &mut self.pixmap,
-                    &path,
+                    path,
                     &gs.ctm,
                     rule,
                     &paint,
@@ -612,18 +642,13 @@ impl Interp<'_, '_, '_> {
                     Paint { colour: gs.stroke.rgb(), alpha: gs.stroke_alpha, clip: &gs.clip };
                 mainsheet_raster::stroke(
                     &mut self.pixmap,
-                    &path,
+                    path,
                     &gs.ctm,
                     &gs.style,
                     &paint,
                     &mut self.budget,
                 )?;
             }
-        }
-        if let Some(rule) = clip {
-            let (w, h) = (self.pixmap.width(), self.pixmap.height());
-            self.gs.clip =
-                self.gs.clip.intersect_path(w, h, &path, &self.gs.ctm, rule, &mut self.budget)?;
         }
         Ok(())
     }

@@ -139,6 +139,15 @@ impl Object {
             _ => None,
         }
     }
+
+    /// A string's bytes, literal or hex.
+    #[must_use]
+    pub fn as_string(&self) -> Option<&[u8]> {
+        match self {
+            Self::String(s) => Some(s),
+            _ => None,
+        }
+    }
 }
 
 /// `r` as an integer if it is whole and within ±2^53, where every integer is exact.

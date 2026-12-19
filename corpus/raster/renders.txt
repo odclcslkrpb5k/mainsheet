@@ -43,3 +43,9 @@ many-shapes.pdf 72 a608edf71558dbfe
 many-shapes.pdf 150 5d1c27167d502b68
 save-depth.pdf 72 8361ac011e687765
 save-depth.pdf 150 8aec88348681fd52
+text-truetype.pdf 72 78b362bc6ff0d83b
+text-truetype.pdf 150 ea8dc5516e7fc610
+text-modes.pdf 72 14335c760ff43a87
+text-modes.pdf 150 c25c226d5e486423
+text-transform.pdf 72 65bd186f2e2a1575
+text-transform.pdf 150 4382990e2fe5e072

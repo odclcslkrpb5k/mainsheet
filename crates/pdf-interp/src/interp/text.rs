@@ -1,0 +1,353 @@
+//! Text (ISO 32000-2 §9): the text state and text object, the operators that set them, and
+//! showing text, glyph by glyph, in the eight rendering modes.
+//!
+//! Each glyph's outline is read once per font (and kept), placed by the text rendering matrix
+//! into user space, and filled or stroked with the graphics state's colours, opacity and
+//! stroke style, so a stroked glyph's line width is in user space as for any path. Modes 4–7
+//! also add the glyph to a clip path, applied when the text object ends.
+
+use std::rc::Rc;
+
+use mainsheet_font::{Fuel, Op, Outline, Point as FontPoint};
+use mainsheet_pdf_syntax::{Object, Ref};
+use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
+
+use super::{Interp, numbers};
+use crate::features::Feature;
+use crate::fonts::LoadedFont;
+use crate::resources::Resources;
+
+/// What showing one glyph costs beyond what the raster core charges for its segments, cells
+/// and pixels: placing it (a path built from the cached outline), its matrix, and the fixed
+/// setup of a fill (a rasterizer, a sort, spans), which for a glyph of a few pixels outweighs
+/// the rest. Measured with the budget-honesty test (tests/scaling.rs, "text") in a release
+/// build: about 4 µs a glyph at 12 pt.
+const GLYPH_COST: u64 = 1024;
+
+/// What reading a font dictionary costs beyond decoding its program (which the document's meter
+/// charges): parsing the program's tables and choosing a glyph for each of 256 codes through
+/// its character map. Measured ("many fonts"): about 26 µs a font in a release build.
+const FONT_COST: u64 = 8192;
+
+/// Most fuel one glyph's outline may take, whatever the page has left: a glyph is a few hundred
+/// points; this bounds a hostile one well below a page's budget.
+const GLYPH_FUEL: u64 = 1 << 20;
+
+/// The text state (§9.3): part of the graphics state, saved and restored with it.
+#[derive(Debug, Clone)]
+pub(super) struct TextState {
+    char_spacing: f64,
+    word_spacing: f64,
+    /// Horizontal scaling, as a factor (Tz 100 is 1).
+    scale: f64,
+    leading: f64,
+    font: Option<Rc<LoadedFont>>,
+    size: f64,
+    render: i64,
+    rise: f64,
+}
+
+impl Default for TextState {
+    fn default() -> Self {
+        Self {
+            char_spacing: 0.0,
+            word_spacing: 0.0,
+            scale: 1.0,
+            leading: 0.0,
+            font: None,
+            size: 0.0,
+            render: 0,
+            rise: 0.0,
+        }
+    }
+}
+
+/// The text object (§9.4): its matrices, and the glyphs collected for a clip.
+#[derive(Debug, Clone)]
+pub(super) struct TextObject {
+    matrix: Transform,
+    line: Transform,
+    clip: Option<Path>,
+}
+
+impl Default for TextObject {
+    fn default() -> Self {
+        Self { matrix: Transform::IDENTITY, line: Transform::IDENTITY, clip: None }
+    }
+}
+
+fn translation(x: f64, y: f64) -> Transform {
+    Transform::new(1.0, 0.0, 0.0, 1.0, x, y)
+}
+
+/// A finite number from `operands`' last entry, or `None`.
+fn finite(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
+}
+
+/// `outline` (font units) placed by `at` into a path.
+fn place(outline: &Outline, at: &Transform) -> Path {
+    let p = |q: &FontPoint| at.apply(Point::new(q.x, q.y));
+    let mut path = Path::new();
+    let mut current = Point::new(0.0, 0.0);
+    for op in &outline.ops {
+        match op {
+            Op::MoveTo(q) => {
+                current = p(q);
+                path.move_to(current);
+            }
+            Op::LineTo(q) => {
+                current = p(q);
+                path.line_to(current);
+            }
+            Op::QuadTo(c, q) => {
+                // A quadratic as the cubic that traces it: controls two thirds of the way from
+                // each end towards the quadratic's control point.
+                let (c, end) = (p(c), p(q));
+                let toward = |from: Point| {
+                    Point::new(
+                        from.x + (c.x - from.x) * (2.0 / 3.0),
+                        from.y + (c.y - from.y) * (2.0 / 3.0),
+                    )
+                };
+                let (c1, c2) = (toward(current), toward(end));
+                path.curve_to(c1, c2, end);
+                current = end;
+            }
+            Op::CurveTo(a, b, q) => {
+                current = p(q);
+                path.curve_to(p(a), p(b), current);
+            }
+            Op::Close => path.close(),
+        }
+    }
+    path
+}
+
+/// `extra` appended to `path`.
+fn append(path: &mut Path, extra: &Path) {
+    use mainsheet_raster::Segment;
+    for segment in extra.segments() {
+        match *segment {
+            Segment::MoveTo(p) => path.move_to(p),
+            Segment::LineTo(p) => path.line_to(p),
+            Segment::CurveTo(a, b, p) => path.curve_to(a, b, p),
+            Segment::Close => path.close(),
+        }
+    }
+}
+
+impl Interp<'_, '_, '_> {
+    /// The text operators: state, positioning and showing.
+    pub(super) fn text_operator(
+        &mut self,
+        operator: &[u8],
+        o: &[Object],
+        resources: &Resources,
+    ) -> Result<(), Exhausted> {
+        let t = &mut self.gs.text;
+        match operator {
+            b"BT" => self.text = TextObject::default(),
+            b"ET" => return self.end_text(),
+            b"Tc" => {
+                t.char_spacing =
+                    numbers::<1>(o).and_then(|[v]| finite(v)).unwrap_or(t.char_spacing);
+            }
+            b"Tw" => {
+                t.word_spacing =
+                    numbers::<1>(o).and_then(|[v]| finite(v)).unwrap_or(t.word_spacing);
+            }
+            b"Tz" => t.scale = numbers::<1>(o).and_then(|[v]| finite(v / 100.0)).unwrap_or(t.scale),
+            b"TL" => t.leading = numbers::<1>(o).and_then(|[v]| finite(v)).unwrap_or(t.leading),
+            b"Ts" => t.rise = numbers::<1>(o).and_then(|[v]| finite(v)).unwrap_or(t.rise),
+            b"Tr" => {
+                if let Some(mode) =
+                    o.last().and_then(Object::as_int).filter(|m| (0..=7).contains(m))
+                {
+                    t.render = mode;
+                }
+            }
+            b"Tf" => {
+                let size = o.last().and_then(Object::as_number).and_then(finite);
+                let name = o.len().checked_sub(2).and_then(|i| o.get(i)).and_then(Object::as_name);
+                if let (Some(size), Some(name)) = (size, name) {
+                    let font = self.font_named(name, resources)?;
+                    self.gs.text.font = font;
+                    self.gs.text.size = size;
+                }
+            }
+            b"Td" => {
+                if let Some([x, y]) = numbers::<2>(o) {
+                    self.move_line(x, y);
+                }
+            }
+            b"TD" => {
+                if let Some([x, y]) = numbers::<2>(o) {
+                    t.leading = -y;
+                    self.move_line(x, y);
+                }
+            }
+            b"T*" => self.next_line(),
+            b"Tm" => {
+                if let Some([a, b, c, d, e, f]) = numbers::<6>(o) {
+                    let m = Transform::new(a, b, c, d, e, f);
+                    if m.is_finite() {
+                        self.text.matrix = m;
+                        self.text.line = m;
+                    }
+                }
+            }
+            b"Tj" => {
+                if let Some(s) = o.last().and_then(Object::as_string) {
+                    self.show(s)?;
+                }
+            }
+            b"'" => {
+                self.next_line();
+                if let Some(s) = o.last().and_then(Object::as_string) {
+                    self.show(s)?;
+                }
+            }
+            b"\"" => {
+                if let Some([aw, ac]) = o.get(..2).and_then(numbers::<2>) {
+                    t.word_spacing = finite(aw).unwrap_or(t.word_spacing);
+                    t.char_spacing = finite(ac).unwrap_or(t.char_spacing);
+                }
+                self.next_line();
+                if let Some(s) = o.last().and_then(Object::as_string) {
+                    self.show(s)?;
+                }
+            }
+            b"TJ" => {
+                if let Some(items) = o.last().and_then(Object::as_array) {
+                    for item in items {
+                        if let Some(s) = item.as_string() {
+                            self.show(s)?;
+                        } else if let Some(n) = item.as_number().and_then(finite) {
+                            let t = &self.gs.text;
+                            let tx = -n / 1000.0 * t.size * t.scale;
+                            self.text.matrix = translation(tx, 0.0).then(&self.text.matrix);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn move_line(&mut self, x: f64, y: f64) {
+        let line = translation(x, y).then(&self.text.line);
+        if line.is_finite() {
+            self.text.line = line;
+            self.text.matrix = line;
+        }
+    }
+
+    fn next_line(&mut self) {
+        let leading = self.gs.text.leading;
+        self.move_line(0.0, -leading);
+    }
+
+    /// The font resource `name`, read once per font object.
+    fn font_named(
+        &mut self,
+        name: &[u8],
+        resources: &Resources,
+    ) -> Result<Option<Rc<LoadedFont>>, Exhausted> {
+        let Some(object) = resources.font(name).cloned() else { return Ok(None) };
+        let key =
+            if let Object::Ref(r) = object { r } else { Ref { num: 0, generation: u16::MAX } };
+        if let Some(found) = self.fonts.get(&key) {
+            return Ok(found.clone());
+        }
+        self.budget.spend(FONT_COST)?;
+        let Ok(Object::Dict(dict)) = self.doc.resolve(&object) else { return Ok(None) };
+        let font = match dict.name(b"Subtype") {
+            Some(b"Type1" | b"TrueType" | b"MMType1") => {
+                Some(Rc::new(LoadedFont::load(self.doc, &dict)))
+            }
+            // Composite and Type 3 fonts come later in M4.
+            _ => None,
+        };
+        if key.generation != u16::MAX {
+            self.fonts.insert(key, font.clone());
+        }
+        Ok(font)
+    }
+
+    /// Shows `string` with the current font: each byte one glyph (simple fonts).
+    fn show(&mut self, string: &[u8]) -> Result<(), Exhausted> {
+        let t = self.gs.text.clone();
+        let Some(font) = t.font.as_ref() else {
+            if !string.is_empty() {
+                self.features.add(Feature::Text);
+            }
+            return Ok(());
+        };
+        for f in font.features.iter() {
+            self.features.add(f);
+        }
+        let em = font.units_per_em();
+        // Glyph space (font units) to text space, before the text matrix (§9.4.4).
+        let glyph = Transform::new(t.size * t.scale / em, 0.0, 0.0, t.size / em, 0.0, t.rise);
+        for &code in string {
+            self.budget.spend(GLYPH_COST)?;
+            if t.render != 3 {
+                self.draw_glyph(font, code, &glyph.then(&self.text.matrix), t.render)?;
+            }
+            let w0 = font.width(code) / 1000.0;
+            let word = if code == b' ' { t.word_spacing } else { 0.0 };
+            let tx = (w0 * t.size + t.char_spacing + word) * t.scale;
+            let next = translation(tx, 0.0).then(&self.text.matrix);
+            if next.is_finite() {
+                self.text.matrix = next;
+            }
+        }
+        Ok(())
+    }
+
+    fn draw_glyph(
+        &mut self,
+        font: &LoadedFont,
+        code: u8,
+        at: &Transform,
+        mode: i64,
+    ) -> Result<(), Exhausted> {
+        let allowance = self.budget.remaining().min(GLYPH_FUEL);
+        let mut fuel = Fuel::new(allowance);
+        let outline = font.outline(code, &mut fuel);
+        self.budget.spend(allowance.saturating_sub(fuel.remaining()))?;
+        let Some(outline) = outline else { return Ok(()) };
+        if outline.ops.is_empty() || !at.is_finite() {
+            return Ok(());
+        }
+        self.budget.spend_usize(outline.ops.len())?;
+        let path = place(&outline, at);
+        let fill = matches!(mode, 0 | 2 | 4 | 6).then_some(FillRule::NonZero);
+        let stroke = matches!(mode, 1 | 2 | 5 | 6);
+        self.paint_path(&path, fill, stroke)?;
+        if mode >= 4 {
+            append(self.text.clip.get_or_insert_with(Path::new), &path);
+        }
+        Ok(())
+    }
+
+    /// Ends the text object: glyphs shown in a clipping mode clip what follows.
+    fn end_text(&mut self) -> Result<(), Exhausted> {
+        if let Some(clip) = self.text.clip.take()
+            && !clip.is_empty()
+        {
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            self.gs.clip = self.gs.clip.intersect_path(
+                w,
+                h,
+                &clip,
+                &self.gs.ctm,
+                FillRule::NonZero,
+                &mut self.budget,
+            )?;
+        }
+        Ok(())
+    }
+}

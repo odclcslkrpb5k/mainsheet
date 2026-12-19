@@ -34,14 +34,33 @@
 # - pdf-render: std's BTreeMap drop internals, instantiated where the helper drops the Document
 #   (its object-stream cache and in-progress set). One more was removed rather than recorded:
 #   Document::begin_render's borrow_mut of the cache is now a try_borrow_mut.
+#
+# Reviewed 2026-12-19, M4 stage B (fonts and text):
+# - font: none. One was removed rather than recorded: an overflow check in std's
+#   Skip::advance_by, from a boxed iter().skip(1) over a contour's points (now slices).
+# - pdf-interp: std's BTreeMap internals, inlined where fonts are read (the /Differences map in
+#   LoadedFont::load) and cached (Interp::font_named, the glyph outline cache), and their drop
+#   glue. The outline cache is borrowed with try_borrow/try_borrow_mut only.
 bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
 filters: mainsheet_filters::decode -> core::panicking::panic_const::panic_const_add_overflow
+pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, alloc::rc::Rc<mainsheet_font::Outline>>>::insert -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, alloc::rc::Rc<mainsheet_font::Outline>>>::insert -> core::panicking::panic
+pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, alloc::rc::Rc<mainsheet_font::Outline>>>::insert -> core::slice::index::slice_index_fail
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, (alloc::rc::Rc<mainsheet_pdf_interp::colour::Space>, mainsheet_pdf_interp::features::Features)>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, alloc::rc::Rc<mainsheet_pdf_interp::interp::StateParams>>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::interp::XObject>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<u16, alloc::rc::Rc<mainsheet_font::Outline>>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<u8, alloc::vec::Vec<u8>>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::slice::index::slice_index_fail
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::slice::index::slice_index_fail
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_borrowed
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_mutably_borrowed
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::option::unwrap_failed

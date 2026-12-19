@@ -6,7 +6,8 @@ use std::fmt;
 /// One thing a page used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Feature {
-    /// Text was shown (fonts are M4).
+    /// Text in a font this renderer cannot draw yet (a CFF, Type 1, composite or Type 3 font):
+    /// it is drawn with a substitute, or not at all.
     Text,
     /// An image `XObject` (M5).
     Image,
@@ -37,10 +38,16 @@ pub enum Feature {
     Damaged,
     /// The page's work allowance ran out.
     Exhausted,
+    /// Text in a font the document does not embed, drawn with a bundled substitute: the oracles
+    /// substitute other fonts (URW in `MuPDF`, Foxit in `PDFium`), so pixels may differ.
+    FontSubstituted,
+    /// Text in a font that is not embedded and has no substitute (Symbol, `ZapfDingbats`): not
+    /// drawn.
+    FontMissing,
 }
 
 impl Feature {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
@@ -56,6 +63,8 @@ impl Feature {
         Self::Encrypted,
         Self::Damaged,
         Self::Exhausted,
+        Self::FontSubstituted,
+        Self::FontMissing,
     ];
 
     #[must_use]
@@ -76,6 +85,8 @@ impl Feature {
             Self::Encrypted => "encrypted",
             Self::Damaged => "damaged",
             Self::Exhausted => "exhausted",
+            Self::FontSubstituted => "font-substituted",
+            Self::FontMissing => "font-missing",
         }
     }
 

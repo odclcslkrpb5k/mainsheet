@@ -19,6 +19,7 @@ mod check;
 mod compare;
 mod fixtures;
 mod png;
+mod subset;
 
 use std::io::Write;
 use std::process::ExitCode;

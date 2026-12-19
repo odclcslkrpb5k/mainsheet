@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 mainsheet-pdf-syntax.workspace = true
 mainsheet-pdf-interp.workspace = true
+mainsheet-font.workspace = true
 
 [lints]
 workspace = true

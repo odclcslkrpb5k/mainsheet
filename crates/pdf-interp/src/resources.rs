@@ -21,6 +21,7 @@ pub(crate) struct Resources {
     xobject: BTreeMap<Vec<u8>, Object>,
     ext_g_state: BTreeMap<Vec<u8>, Object>,
     colour_space: BTreeMap<Vec<u8>, Object>,
+    font: BTreeMap<Vec<u8>, Object>,
     /// Colour spaces and graphics states already read, by name: an operator that names one a
     /// million times reads it once.
     spaces: RefCell<BTreeMap<Vec<u8>, SpaceEntry>>,
@@ -42,6 +43,7 @@ impl Resources {
             (&b"XObject"[..], &mut out.xobject),
             (b"ExtGState", &mut out.ext_g_state),
             (b"ColorSpace", &mut out.colour_space),
+            (b"Font", &mut out.font),
         ] {
             let Some(category) = dict.get(key) else { continue };
             let Ok(Object::Dict(entries)) = doc.resolve(category) else { continue };
@@ -60,6 +62,10 @@ impl Resources {
 
     pub(crate) fn ext_g_state(&self, name: &[u8]) -> Option<&Object> {
         self.ext_g_state.get(name)
+    }
+
+    pub(crate) fn font(&self, name: &[u8]) -> Option<&Object> {
+        self.font.get(name)
     }
 
     pub(crate) fn colour_space(&self, name: &[u8]) -> Option<&Object> {

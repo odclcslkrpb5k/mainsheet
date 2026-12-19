@@ -437,5 +437,108 @@ pub(crate) fn all() -> Vec<Fixture> {
     c.push_str("\n0 0 1 rg 60 60 80 80 re f\n");
     v.push(simple("save-depth.pdf", c));
 
+    text_fixtures(&mut v);
     v
+}
+
+/// Liberation Sans, from which text fixtures embed a subset.
+static SANS: &[u8] = include_bytes!("../../../fonts/liberation/LiberationSans-Regular.ttf");
+
+/// The characters text fixtures show: every embedded subset holds these.
+const CHARSET: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~éàüß";
+
+/// The objects for an embedded TrueType font numbered from `first`: the font dictionary
+/// (`WinAnsi`, its widths from the program), its descriptor, and a subset of Liberation Sans as
+/// `FontFile2` (hex-encoded, so the fixture stays text).
+fn embedded_sans(first: u32) -> Vec<String> {
+    use mainsheet_font::encoding::{Base, unicode};
+    use mainsheet_font::truetype::{CmapKind, Font};
+    let Ok(font) = Font::parse(SANS) else { return Vec::new() };
+    let em = f64::from(font.units_per_em());
+    let mut widths = String::new();
+    for code in 32u8..=255 {
+        let width = Base::WinAnsi
+            .glyph(code)
+            .and_then(unicode)
+            .and_then(|u| font.lookup(CmapKind::WindowsUnicode, u))
+            .and_then(|g| font.advance(g))
+            .map_or(0.0, |a| (f64::from(a) * 1000.0 / em).round());
+        put(&mut widths, format_args!("{width} "));
+    }
+    let program = crate::subset::subset(SANS, CHARSET).unwrap_or_default();
+    let mut hex = String::with_capacity(program.len().saturating_mul(2).saturating_add(1));
+    for byte in &program {
+        put(&mut hex, format_args!("{byte:02X}"));
+    }
+    hex.push('>');
+    let (descriptor, file) = (first.saturating_add(1), first.saturating_add(2));
+    vec![
+        format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /MSHEET+LiberationSans /FirstChar 32 /LastChar 255 /Widths [{widths}] /Encoding /WinAnsiEncoding /FontDescriptor {descriptor} 0 R >>"
+        ),
+        format!(
+            "<< /Type /FontDescriptor /FontName /MSHEET+LiberationSans /Flags 32 /FontBBox [-203 -303 1050 910] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 {file} 0 R >>"
+        ),
+        stream(&format!("/Filter /ASCIIHexDecode /Length1 {}", program.len()), &hex),
+    ]
+}
+
+/// Text fixtures, each embedding the Sans subset as /F1 (objects 5–7).
+fn text_fixtures(v: &mut Vec<Fixture>) {
+    let resources = "/Resources << /Font << /F1 5 0 R >> >>";
+    let text = |name: &'static str, media: &str, content: &str| Fixture {
+        name,
+        page: format!("{media} {resources}"),
+        content: content.to_owned(),
+        objects: embedded_sans(5),
+    };
+    // Sizes, spacing, scaling, leading, rise, and the showing operators.
+    v.push(text(
+        "text-truetype.pdf",
+        "/MediaBox [0 0 300 300]",
+        "BT /F1 8 Tf 10 280 Td (Eight point: the quick brown fox jumps over the lazy dog.) Tj
+         /F1 12 Tf 0 -20 Td (Twelve point, \\351\\340\\374\\337 & {punctuation}!) Tj
+         /F1 24 Tf 0 -34 Td (Large 24pt) Tj
+         /F1 12 Tf 0 -26 Td 2 Tc (Char spacing 2) Tj 0 Tc
+         0 -18 Td 6 Tw (Word spacing six here) Tj 0 Tw
+         0 -18 Td 150 Tz (Wide 150%) Tj 60 Tz 0 -18 Td (Narrow 60%) Tj 100 Tz
+         14 TL T* (After T* with leading 14) Tj (' next line) ' 3 1 (\" spaced) \"
+         0 -20 Td [(Ker) 120 (ning) -400 (gap) 50 (s)] TJ
+         0 -22 Td (Base) Tj 5 Ts (rise) Tj -3 Ts (fall) Tj 0 Ts
+         ET",
+    ));
+    // Rendering modes: fill, stroke, both, invisible, then a text clip over stripes.
+    let mut stripes = String::new();
+    for i in 0..14u8 {
+        let x = 10 + u32::from(i) * 20;
+        put(
+            &mut stripes,
+            format_args!(
+                "{} 0 {} rg {x} 20 10 70 re f
+",
+                f64::from(i) / 13.0,
+                1.0 - f64::from(i) / 13.0
+            ),
+        );
+    }
+    v.push(text(
+        "text-modes.pdf",
+        "/MediaBox [0 0 300 300]",
+        &format!(
+            "1 0 0 RG 0 0 1 rg 1.2 w BT /F1 36 Tf 10 250 Td (Fill) Tj 1 Tr 110 0 Td (Stroke) Tj
+             2 Tr -110 -50 Td (Both) Tj 3 Tr 110 0 Td (Invisible) Tj 0 Tr ET
+             q BT /F1 64 Tf 7 Tr 10 30 Td (CLIP) Tj ET
+{stripes}Q
+             0 g BT /F1 10 Tf 10 120 Td (after the clip, unclipped) Tj ET"
+        ),
+    ));
+    // Text under transforms: rotated and skewed text matrices, a scaled CTM.
+    v.push(text(
+        "text-transform.pdf",
+        "/MediaBox [0 0 300 300]",
+        "BT /F1 18 Tf 0.866 0.5 -0.5 0.866 40 40 Tm (Rotated thirty degrees) Tj ET
+         BT /F1 18 Tf 1 0 0.4 1 20 200 Tm (Skewed italic-ish) Tj ET
+         q 2 0 0 0.5 10 250 cm BT /F1 20 Tf 0 0 Td (Squashed by the CTM) Tj ET Q
+         BT /F1 14 Tf -1 0 0 -1 280 120 Tm (Upside down) Tj ET",
+    ));
 }

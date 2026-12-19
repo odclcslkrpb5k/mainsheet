@@ -13,9 +13,9 @@ export CARGO_TARGET_DIR="$root/.cache/fuzz-target"
 
 # Weights: the whole-document targets reach the most code. pdf_tight and render hunt uncharged
 # work, so they get a short timeout: their allowances are spent in milliseconds.
-targets=(pdf pdf_tight render filters inflate reader ipc)
-weights=(3 2 3 2 1 1 1)
-timeouts=(10 2 2 10 10 10 10)
+targets=(pdf pdf_tight render filters inflate reader ipc truetype)
+weights=(3 2 3 2 1 1 1 2)
+timeouts=(10 2 2 10 10 10 10 10)
 total_weight=0
 for w in "${weights[@]}"; do total_weight=$((total_weight + w)); done
 workers=()
