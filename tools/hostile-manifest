@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Writes corpus/hostile.tsv, the manifest of known-hostile documents (maintainer tool; run it to
+# add a source or move a pin, then review the diff):
+#   ./dev tools/hostile-manifest
+# Each source is a public repository at a pinned commit and a set of paths. The files are fetched
+# (sparse, those paths only) into .cache/hostile-src/, hashed, and listed with their raw URL;
+# tools/corpus-fetch --hostile then fetches them by hash into .cache/hostile/ as .bin files, so
+# no file manager or thumbnailer ever parses one. Nothing here is executed or committed.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+out=corpus/hostile.tsv
+src=.cache/hostile-src
+
+# name|repository|commit|path patterns (space-separated, git pathspecs)|class|note
+sources=(
+  "qpdf|qpdf/qpdf|004d625cca66c7686d732b153e8f116c84753b02|fuzz/qpdf_extra/*|crash-repro|OSS-Fuzz inputs that crashed or hung qpdf, kept as its regression tests (Apache-2.0)"
+  "pdf101|RUB-NDS/PDF101|e0b17870bc2f3cff542b9d7a9ed30d7713c12a49|*.pdf|research|Black Hat USA 2020 'Portable Document Flaws 101': DoS, disclosure, manipulation, per-viewer exploits"
+)
+
+{
+  printf '# Known-hostile documents (docs/plan.md, verification): written by tools/hostile-manifest,\n'
+  printf '# fetched by tools/corpus-fetch --hostile into .cache/hostile/, judged by tools/hostile-check.\n'
+  printf '# Columns, tab-separated: sha256, size, file name, URL, class and source path.\n'
+} >"$out.new"
+
+for entry in "${sources[@]}"; do
+  IFS='|' read -r name repo commit patterns class note <<<"$entry"
+  dir=$src/$name
+  if [[ ! -d "$dir/.git" ]]; then
+    git init -q "$dir"
+    git -C "$dir" remote add origin "https://github.com/$repo.git"
+  fi
+  git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$commit"
+  git -C "$dir" -c core.sparseCheckout=true sparse-checkout set --no-cone "$patterns" >/dev/null
+  git -C "$dir" checkout -q --detach "$commit"
+  printf '# %s: %s @ %s: %s\n' "$name" "$repo" "$commit" "$note" >>"$out.new"
+  git -C "$dir" ls-files -z | while IFS= read -r -d '' path; do
+    file=$dir/$path
+    [[ -f "$file" ]] || continue
+    sum=$(sha256sum <"$file" | cut -c1-64)
+    size=$(stat -c %s "$file")
+    # The class is the source's, refined by PDF101's top-level folders.
+    kind=$class
+    case "$path" in
+      01-testsuite/01-dos/*) kind=dos ;;
+      01-testsuite/02-disclosure/*) kind=disclosure ;;
+      01-testsuite/03-manipulation/*) kind=manipulation ;;
+      02-exploits/*) kind=exploit ;;
+      03-hidden/*) kind=hidden ;;
+    esac
+    url="https://raw.githubusercontent.com/$repo/$commit/$(jq -rn --arg p "$path" '$p | @uri' | sed 's/%2F/\//g')"
+    printf '%s\t%s\t%s-%s.bin\t%s\t%s %s\n' "$sum" "$size" "$name" "${sum:0:16}" "$url" "$kind" "$path"
+  done | LC_ALL=C sort -t$'\t' -k3,3 -u >>"$out.new"
+done
+mv "$out.new" "$out"
+printf 'hostile-manifest: %s documents in %s\n' "$(grep -vc '^#' "$out")" "$out"

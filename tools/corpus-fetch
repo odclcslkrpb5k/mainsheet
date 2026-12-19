@@ -6,10 +6,18 @@
 #
 #   tools/corpus-fetch            fetch what is missing
 #   tools/corpus-fetch --verify   check what is present, fetch nothing
+#   tools/corpus-fetch --hostile [--verify]   the same for corpus/hostile.tsv into .cache/hostile/
+#     (known-hostile documents, kept as .bin; judged only by tools/hostile-check, offline)
 set -euo pipefail
 IFS=$'\n\t'
 cd "$(dirname "$0")/.."
 dir=.cache/corpus
+manifest=corpus/manifest.tsv
+if [[ "${1:-}" == --hostile ]]; then
+  dir=.cache/hostile
+  manifest=corpus/hostile.tsv
+  shift
+fi
 verify_only=0
 [[ "${1:-}" == --verify ]] && verify_only=1
 mkdir -p "$dir"
@@ -43,6 +51,6 @@ while IFS=$'\t' read -r sum size name url _note; do
   fi
   mv -f "$path.part" "$path"
   got=$((got + 1))
-done <corpus/manifest.tsv
+done <"$manifest"
 printf 'corpus-fetch: %d present, %d fetched\n' "$have" "$got"
 exit "$fail"

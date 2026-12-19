@@ -3,6 +3,7 @@
 #   ./dev cargo test -p mainsheet-bytes
 # Optional, for long runs (tools/soak): MAINSHEET_DEV_NAME names the container,
 # MAINSHEET_DEV_CPUS caps its cores, MAINSHEET_DEV_MEMORY_MIB caps its memory with no swap.
+# MAINSHEET_DEV_OFFLINE=1 gives it no network (tools/hostile-check).
 # Adapted from Cartouche's ./dev.
 set -euo pipefail
 IFS=$'\n\t'
@@ -34,6 +35,11 @@ fi
 tty=()
 if [[ -t 0 && -t 1 ]]; then tty=(-it); fi
 limits=()
+case "${MAINSHEET_DEV_OFFLINE:-}" in
+  '') ;;
+  1) limits+=(--network none) ;;
+  *) printf 'dev: MAINSHEET_DEV_OFFLINE is 1 or unset\n' >&2; exit 2 ;;
+esac
 if [[ -n "${MAINSHEET_DEV_NAME:-}" ]]; then
   [[ "$MAINSHEET_DEV_NAME" =~ ^mainsheet-[a-z0-9-]+$ ]] || { printf 'dev: bad container name\n' >&2; exit 2; }
   limits+=(--name "$MAINSHEET_DEV_NAME")

@@ -1,0 +1,307 @@
+# Known-hostile documents and how the structure layer took them: written by
+# tools/hostile-check --record. Columns: file (corpus/hostile.tsv), class, outcome.
+qpdf-05935d3b51f25d96.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 FlateDecode: flate: the compressed data ended early; 1 FlateDecode: flate: the zlib header is invalid
+qpdf-083e9db240e1ca9c.bin	crash-repro	ok repaired, 22 page(s), failed streams: 0
+qpdf-0ef216e4dc42811f.bin	crash-repro	refused (error: no document catalog)
+qpdf-1915d21ce0b5fc87.bin	crash-repro	refused (error: no document catalog)
+qpdf-1cffaba516e48651.bin	crash-repro	refused (error: no document catalog)
+qpdf-222664e7d6d7a328.bin	crash-repro	refused (error: no document catalog)
+qpdf-2b2843bd6c9ed365.bin	crash-repro	refused (error: no document catalog)
+qpdf-2bfa81ace8e836a8.bin	crash-repro	refused (error: no document catalog)
+qpdf-2f38d7e09274ad31.bin	crash-repro	refused (error: no page tree)
+qpdf-2f636cade8be115d.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-330d7576dd64463c.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-351ff5d015138fd7.bin	crash-repro	ok repaired, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 32768 with only 9902 bytes before it; 1 FlateDecode: flate: the compressed data ended early
+qpdf-356bb07efc9f00ee.bin	crash-repro	refused (error: no document catalog)
+qpdf-36aa5b1036f2d380.bin	crash-repro	refused (error: no document catalog)
+qpdf-3fa279ac7cc6f315.bin	crash-repro	refused (error: no document catalog)
+qpdf-458540abe19c21af.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-45fc1289d95a653a.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-4bb5f36c64336740.bin	crash-repro	ok repaired, 2 page(s), failed streams: 0
+qpdf-4e208ef45c64e9e1.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-5651551e96f31087.bin	crash-repro	refused (error: no page tree)
+qpdf-5ab5693d1d9207bb.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-5ac1e4326bd16d24.bin	crash-repro	refused (error: no document catalog)
+qpdf-5b42c90f64625446.bin	crash-repro	refused (error: no document catalog)
+qpdf-5b48a40512afbae2.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-5ec8b4fa2b546c02.bin	crash-repro	refused (error: no document catalog)
+qpdf-620db8480b263717.bin	crash-repro	ok repaired, 2 page(s), failed streams: 0
+qpdf-62b24565f15b25b6.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
+qpdf-6f935392692da041.bin	crash-repro	refused (error: no page tree)
+qpdf-76c9de9052dd21ab.bin	crash-repro	refused (error: no document catalog)
+qpdf-78f5d4548882268e.bin	crash-repro	refused (error: no document catalog)
+qpdf-7ab188c0a8aa148a.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-834511c79ed00179.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-86026e494cfb9d8b.bin	crash-repro	refused (error: no document catalog)
+qpdf-86c53176bda361f8.bin	crash-repro	ok repaired, 10 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 540 with only 75 bytes before it; 1 FlateDecode: flate: a back-reference of 727 with only 210 bytes before it; 1 RunLengthDecode: the data ended without its end marker
+qpdf-892dad2fa40d3c98.bin	crash-repro	ok repaired, 30 page(s), failed streams: 1 ASCII85Decode+FlateDecode: an invalid byte at 10; 1 ASCII85Decode+FlateDecode: an invalid byte at 185; 1 ASCII85Decode+FlateDecode: an invalid byte at 26; 1 ASCII85Decode+FlateDecode: an invalid byte at 77
+qpdf-8f4dd71fecf154bd.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-8fced21cac406911.bin	crash-repro	ok repaired, 13 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle; 2 FlateDecode: flate: the zlib header is invalid; 1 RunLengthDecode: the data ended without its end marker
+qpdf-957c3f47c10498db.bin	crash-repro	refused (error: no document catalog)
+qpdf-96ea049944f645be.bin	crash-repro	ok repaired, 30 page(s), failed streams: 1 ASCII85Decode+FlateDecode: an invalid byte at 71; 1 FlateDecode: flate: a back-reference of 97 with only 54 bytes before it
+qpdf-984489b4a9043f63.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-9b23b97d69cb4e12.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-9b4aac58c8bf6163.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-9b9f9b49df85a67c.bin	crash-repro	refused (error: no document catalog)
+qpdf-a28e838acd030d3d.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-a327e34daa8fd9f0.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-a3615d769231cfd6.bin	crash-repro	refused (error: no document catalog)
+qpdf-ad8f9bffe92f85aa.bin	crash-repro	refused (error: no document catalog)
+qpdf-ae8c9ef3164f92ee.bin	crash-repro	refused (error: no document catalog)
+qpdf-afba936396d122ad.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 FlateDecode: flate: a back-reference of 145 with only 119 bytes before it; 1 FlateDecode: flate: a back-reference of 32061 with only 77 bytes before it; 2 FlateDecode: flate: the Huffman code lengths are invalid; 1 FlayeDecode: a filter this decoder does not handle
+qpdf-b12cb26dc2e0674a.bin	crash-repro	refused (error: no document catalog)
+qpdf-b5dc9d66e4c41c40.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-bc4a3169218f7051.bin	crash-repro	refused (error: no document catalog)
+qpdf-bf71462c46659699.bin	crash-repro	refused (error: no document catalog)
+qpdf-c1613481f268e216.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-c243b02b25242e41.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-c4de97eecb0b3394.bin	crash-repro	refused (error: no page tree)
+qpdf-c80c77c352458e73.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-cae04d881238c8a1.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-d0d5d465a41af6e1.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-d11c45fc1576ba42.bin	crash-repro	refused (error: no document catalog)
+qpdf-d2796cfac6aa1d96.bin	crash-repro	refused (error: no document catalog)
+qpdf-d2c0d2fc6056bfb4.bin	crash-repro	refused (error: no document catalog)
+qpdf-d35136962510c1e6.bin	crash-repro	ok repaired, 8 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 1717 with only 227 bytes before it; 1 FlateDecode: flate: the Huffman code lengths are invalid; 1 FlateDecode: flate: the zlib header is invalid
+qpdf-d41692ae8dcc1841.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-dac68ea74a40137f.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-df847d362af29eaf.bin	crash-repro	refused (error: no document catalog)
+qpdf-dfba69ff33b5dda6.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
+qpdf-e210b8d71e57f7f3.bin	crash-repro	refused (error: no page tree)
+qpdf-e3b0c44298fc1c14.bin	crash-repro	refused (error: no document catalog)
+qpdf-e42b1bc9987d82f1.bin	crash-repro	refused (error: no document catalog)
+qpdf-e975e2647d5b0578.bin	crash-repro	refused (error: no document catalog)
+qpdf-ecfefdc0dcd93d05.bin	crash-repro	ok repaired, 14 page(s), failed streams: 0
+qpdf-f48ab767bb70f431.bin	crash-repro	refused (error: no page tree)
+qpdf-f56cc2ce630bc365.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
+qpdf-f6768ac41928adbb.bin	crash-repro	refused (error: no page tree)
+qpdf-fb96eaf9356040bf.bin	crash-repro	refused (error: no document catalog)
+qpdf-fe4e804419432765.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-feecc0e02db761fd.bin	crash-repro	ok table, 1 page(s), failed streams: 1 FlateDecode: flate: the Huffman code lengths are invalid; 1 JPXDecode: a filter this decoder does not handle
+pdf101-016ab4d15c332e77.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-026929a04337e8ce.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-02aedcb47ea4a75c.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-03314ffc0e6d8e35.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-036d565ddd6a78ae.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-050f0bccb68d9ffb.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-0b99def2183f1932.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-0cba7e661ce72de9.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-0df4c54846e3afd0.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-0e00df5e381c6517.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-0e05c8e35529d6bb.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-0f34e06eb3bd5a0a.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-10d753c11340fbf3.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-11886d4139ba8ed9.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-13e433994e0251f5.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-189c12d8c8c41acf.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-18d81094dc70b37f.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-1a4ca019f2efee58.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-1a716781ecd644b1.bin	manipulation	ok table, 2 page(s), failed streams: 0
+pdf101-1b44ee25161aff14.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-1ba3afab0ddc6dbb.bin	exploit	ok table, 1 page(s), failed streams: 0
+pdf101-1d30cc4161e958be.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-1f791fdbfe26e104.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-1fd9793aa6fd5feb.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-1fee0214203a3025.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-21ca80674a7aa66f.bin	exploit	ok table, 1 page(s), failed streams: 0
+pdf101-225846459c5832df.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-2266de5db0ad9924.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-238c8161f126fe24.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-23a862e42896b5ac.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-25ed78de10b8d46c.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-25f03d3271bce266.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-27b0e6d171343361.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-28896906b8cd3c29.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-28d3ad8198f782b2.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-2c1302923a0d8fa3.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-2c655c546b26785f.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-2cc5c72f2be2155b.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-2d422b867d143589.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-2d733835489b680f.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-2d8e6e796e077fb4.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-2f473dba79995ba6.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-310b9436084df3a2.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-32bf42ab6a9a5594.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-35d21b8fe81b60b9.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-360a95365715a5d3.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-367b6bf5e8c7b03a.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-36b3bb9d4000adbb.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-37813084e1e17ed2.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-37ae176463c8843c.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-37e8901f519b87f6.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-394ca2304f340ac4.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-3b255b133350f334.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-3b7ab4a5fc6fffbb.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-3b828a7d1c947361.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-3bf77dfd8ee204b8.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-3c7f17cd16f34945.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-3d3e77c91dd577f0.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-3da87367d4f1e97e.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-3fa24434b83c4270.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-4056c1482a613eed.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-40aabfcef820c51d.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-4225fbfb81c38fe4.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-424647cca967d54a.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-42a0851523150d34.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-433be30ccfa74e18.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-438ae7c31c97a8d4.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-43d51bdb9948cef2.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-45a6f22d6f72c371.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-46da6e447adc30cf.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-47a62394953e7e88.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-4b6ee213313d6e39.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-4c09b8b4f3d27d92.bin	exploit	ok table, 1 page(s), failed streams: 0
+pdf101-4c2c88ac584cc3d4.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-4d5b9289277f6ab9.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-4e6d9ef7b361fce7.bin	hidden	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
+pdf101-4e7b8eea7c890c77.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-4f79239df9e0048a.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-501ac95868d50e1f.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-503c452c10259f7f.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-52a185524ebac89d.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-53fa392ae8441e46.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-54f3b4ac4393663c.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-565909691be109c1.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-5733011f72a1a775.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-57a872bcff518bc8.bin	disclosure	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
+pdf101-589817a838b041ee.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-5afa505b0816dae9.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-5e12695975894fae.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-5e1499bf59f65f42.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-5ea9a3b20c6c0e4f.bin	hidden	ok table, 1 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle
+pdf101-5ef740e3e4c2675d.bin	hidden	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
+pdf101-601ec52d500f6fc5.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-603dfd239e47066b.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-61cf3da5c5c1d19b.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-623dd0373c6231d4.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-62665644163a3be0.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-62dd2230d9c94860.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-64aba48cee7da168.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-676e89b9159d6791.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-6860f56fb03b3c75.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-68c38b88944f71ae.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-69ae761155a275e4.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-6b7d1cddb74f4f04.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-6dbc667fa99fd934.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-6dfc6953643563f5.bin	manipulation	ok table, 2 page(s), failed streams: 0
+pdf101-6e007ea6ab23be98.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-6e1a30235172e6db.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-6fc735a98a6a400c.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-71fdf8efb599fe7f.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-71ff3b4d12137658.bin	disclosure	ok repaired, 1 page(s), failed streams: 0
+pdf101-7284e198c7e07ca7.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-75c9db6cecc13d51.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-77c8817ea016296e.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-78d6c93ae06c0714.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-793aba33a9d736ee.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-7b772c2f9cf68430.bin	research	ok repaired, 1 page(s), failed streams: 0
+pdf101-7dc87c87cfd2ff56.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-7f0156a010b6621c.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-7f48294af15b79b2.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-7f9ce05c49885793.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-7fd0e6bc6d50bd1b.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-80c5f48ce1ef5e2f.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-8255f9ff95e28ba8.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-84493ee0c54dd9a3.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-8857c33d03d90a58.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-897de0749ca6866e.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-89d13ff4c495584f.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-8b38e25e97c3a3f9.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-8d124d618ff87e6b.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-8e36e33b287bd351.bin	hidden	ok table, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
+pdf101-8eb4bfee41ed043e.bin	exploit	ok table, 1 page(s), failed streams: 0
+pdf101-8ed0e716c9cefbd3.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-8f73c82aec930e70.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-8ff0773986d12c18.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-93669c0e8b1877b3.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-957f663c50048d12.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-9710f868f43e7b3b.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-97466047e54592a5.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-97ea9d69357272b2.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-987138796d594091.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-98ae9592d7fe1b1e.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-990e2a353a88c1dd.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-99efd2366f2fdd26.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-9a2ff97f8ab847e7.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-9c030ad643b72ef1.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-9c7d48af8c332e3c.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-a2e8fd753c1ff72c.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-a33fa4b4a04d8048.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-a6cf658b29ea086e.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-a6ef9c50bd986ac9.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-a75da1b99ec412fe.bin	exploit	ok table, 1 page(s), failed streams: 0
+pdf101-a7c7c030c1dee2ae.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-a8b24086bc1388e8.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-ae518d6f8b8b416e.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-af2ae3996846e833.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-b047e17508eb5326.bin	dos	ok table, 2 page(s), failed streams: 0
+pdf101-b0486e1caaa0c91c.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-b1578f65836873a1.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-b1cfa0b0205e3722.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-b218704f14479481.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-b2529cfab398d5f2.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-b27005c0a357e20d.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-b3191920451ec350.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-b6f77a089ef6940e.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-b729bf9e95000ed1.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-b9e437dda1432eab.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-ba0b023ea5f2c79d.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-ba18415107f32a58.bin	dos	ok table, 2 page(s), failed streams: 0
+pdf101-bb5fb99d98df1b30.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-bd09ec8c821a3a2f.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-bd665bf63d4f2097.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-bedca10bd89af318.bin	research	ok table, 1 page(s), failed streams: 0
+pdf101-c1389b99a56c5303.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-c30c66624246bcda.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-c318f665ad7f0ee3.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-c3d6de54511a19a1.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-c4bec525bb6962c8.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-c7506775f0e143bb.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-c7c17d67fa6caaac.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-c7fd8d19bc2e7471.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-c89d96b525ff8be8.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-c95b46a6a2033285.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-c9cc24ae6c808c05.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-cc17466d29e4a0ce.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-cd0521c59f1d9ae5.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-ce3d4482c1afc68b.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-d183d20c43f4375b.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-d24a2bd4d7bc14bd.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-d28199c8da283f77.bin	hidden	ok table, 1 page(s), failed streams: 0
+pdf101-d3664a266e26387b.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-d397ecfb82558182.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-d46f290059a6ca9c.bin	research	ok table, 1 page(s), failed streams: 0
+pdf101-d697f37790be947f.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-d7573f2afef2090f.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-d775c883bd06f0e9.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-d7c472deb308c4ed.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-d859460a38a1b169.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-d8af8cd7d8c86f59.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-db8e882857d2aa76.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-dde93e086f3b84fa.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-de5540c911378beb.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-e16f69d89b5facf1.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-e7f3ab1bf20b0f72.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-e83566710be5f00a.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-e9def47360124bb1.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-eb79e13c84a81158.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-ee49ec4441adebce.bin	manipulation	ok table, 2 page(s), failed streams: 0
+pdf101-eeb8f3fcf93f3e60.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-f0b5b9b555940fce.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-f2163a4e204d8e87.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-f2d11a159e803fa2.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-f3599568688dc471.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-f35c469dc8b97afc.bin	dos	ok table, 1 page(s), failed streams: 0
+pdf101-f48a07eaba6d915a.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-f49797e6d4db711a.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-f52b6d12a537d09b.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-f5535b36cb063a57.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-f5670087bcafdbd5.bin	exploit	ok repaired, 1 page(s), failed streams: 0
+pdf101-f5a43b26b8d625e7.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-f6147063a2395751.bin	manipulation	ok table, 1 page(s), failed streams: 1 Unknown: a filter this decoder does not handle
+pdf101-fc212cdab480931b.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-fd499db9a146609f.bin	manipulation	ok table, 1 page(s), failed streams: 0
+pdf101-fd764ce86f7df727.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-fe668a65aff8c384.bin	disclosure	ok table, 1 page(s), failed streams: 0
+pdf101-fecbf70f36f75d69.bin	manipulation	ok repaired, 1 page(s), failed streams: 0
+pdf101-ffa37af52b96918d.bin	disclosure	ok table, 1 page(s), failed streams: 0

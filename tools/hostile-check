@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Opens every known-hostile document (corpus/hostile.tsv, fetched by tools/corpus-fetch --hostile)
+# with the structure layer and judges how it went, in a container with no network:
+#   tools/hostile-check            judge, print the summary; exit 1 on any FAIL
+#   tools/hostile-check --check    and compare with docs/accuracy/hostile.txt; exit 1 on a change
+#   tools/hostile-check --record   and write docs/accuracy/hostile.txt
+# Laughed off: pdf-probe prints its one line within 20 s under a 2 GiB address-space cap, whether
+# the document opened (ok) or was refused (error). FAIL: a signal, a timeout, an exit status, or
+# no line. The record keeps each document's outcome (not its timing), so a change of outcome
+# shows up for review. pdf-probe reads files directly; from M3 the confined helper replaces it.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+mode=${1:-print}
+case "$mode" in print | --check | --record) ;; *)
+  printf 'usage: tools/hostile-check [--check | --record]\n' >&2
+  exit 2
+  ;;
+esac
+if [[ "${MAINSHEET_IN_DEV:-}" != 1 ]]; then
+  # The host half: the same script, in the build container, offline.
+  MAINSHEET_DEV_OFFLINE=1 exec ./dev env MAINSHEET_IN_DEV=1 tools/hostile-check "$mode"
+fi
+
+record=docs/accuracy/hostile.txt
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/work/.cache/target}
+cargo build --quiet --release --locked -p mainsheet-pdf-probe
+probe=$CARGO_TARGET_DIR/release/mainsheet-pdf-probe
+dir=.cache/hostile
+tools/corpus-fetch --hostile --verify >/dev/null
+
+results=$(mktemp)
+timings=$(mktemp)
+trap 'rm -f "$results" "$timings"' EXIT
+while IFS=$'\t' read -r sum _size name _url note; do
+  [[ -z "$sum" || "$sum" == \#* ]] && continue
+  class=${note%% *}
+  start=$(date +%s%N)
+  status=0
+  line=$(timeout -s KILL 20 prlimit --as=2147483648 -- "$probe" "$dir/$name" 2>/dev/null) || status=$?
+  took_ms=$((($(date +%s%N) - start) / 1000000))
+  printf '%s\t%s\n' "$took_ms" "$name" >>"$timings"
+  if ((status == 124 || status == 137)); then
+    outcome="FAIL timeout (20 s)"
+  elif ((status == 134)); then
+    outcome="FAIL abort (out of memory under the 2 GiB cap, or a panic that aborted)"
+  elif ((status == 101)); then
+    outcome="FAIL panic"
+  elif ((status != 0)); then
+    outcome="FAIL exit $status"
+  elif [[ $(wc -l <<<"$line") != 1 || "$line" != "$name"$'\t'* ]]; then
+    outcome="FAIL no result line"
+  else
+    # Probe fields: name, ok or error, table or repaired, pages, sizes, failed streams.
+    IFS=$'\t' read -r _n verdict table pages _sizes failed <<<"$line"
+    if [[ "$verdict" == ok ]]; then
+      outcome="ok $table, $pages page(s), failed streams: $failed"
+    else
+      outcome="refused ($verdict)"
+    fi
+  fi
+  printf '%s\t%s\t%s\n' "$name" "$class" "$outcome" >>"$results"
+done <corpus/hostile.tsv
+
+total=$(wc -l <"$results")
+fails=$(grep -c $'\tFAIL' "$results" || true)
+opened=$(grep -c $'\tok ' "$results" || true)
+refused=$(grep -c $'\trefused ' "$results" || true)
+printf 'hostile-check: %s documents: %s opened, %s refused cleanly, %s FAIL\n' "$total" "$opened" "$refused" "$fails"
+printf 'slowest:\n'
+sort -rn "$timings" | head -3 | awk -F'\t' '{ printf "  %6d ms  %s\n", $1, $2 }'
+grep $'\tFAIL' "$results" | sed 's/^/  /' || true
+
+status=0
+((fails == 0)) || status=1
+case "$mode" in
+  --record)
+    {
+      printf '# Known-hostile documents and how the structure layer took them: written by\n'
+      printf '# tools/hostile-check --record. Columns: file (corpus/hostile.tsv), class, outcome.\n'
+      cat "$results"
+    } >"$record"
+    printf 'hostile-check: recorded %s\n' "$record"
+    ;;
+  --check)
+    if ! diff <(grep -v '^#' "$record") "$results"; then
+      printf 'hostile-check: outcomes changed (< recorded, > now); review, then --record\n' >&2
+      status=1
+    fi
+    ;;
+esac
+exit "$status"

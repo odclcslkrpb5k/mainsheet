@@ -197,6 +197,31 @@ inherited descriptors is an `unsafe fn` that only `main` calls, as its first act
 The render helper ships as static musl: it reaches ready in 0.88 ms median against 1.24 ms on
 glibc, and passes the same cases.
 
+### Verifying "bulletproof" (owner decisions, 2026-12-19)
+
+Bulletproof means five properties, for any input:
+1. **Containment:** nothing escapes the helper.
+2. **Robustness:** no crash, no hang, and work linear in size.
+3. **Viewer integrity:** the viewer survives a compromised helper.
+4. **No silent actions.**
+5. **Clean failure.**
+
+Deception (shadow attacks, changes after signing, hidden text) is out of scope: a much-later
+stretch goal.
+
+| Control | Proves | Where |
+|---|---|---|
+| Syscall matrix | the filter on the real kernel (465 attempts per libc) | `tools/sandbox-proof`, gate |
+| Attack classes | 18 families cost the same per byte at n and 8n | `tests/scaling.rs`, gate |
+| Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
+| `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
+| Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
+| Known-hostile corpus | qpdf crash reproducers and PDF101: 305 documents, 0 FAIL | `tools/hostile-check` |
+| From M3 | a trapping diagnostic build; a "red helper" against the viewer; an outside-in harness (no files, network or processes); fixtures for every eliminated feature | |
+
+Live malware (MalwareBazaar) is approved by the owner. It is kept in password-protected
+archives, unpacked only offline in the container, and never committed.
+
 ## 6. Dependency policy
 
 Every dependency is a review finding until it is justified in `docs/dependencies.md` (TC-7). The
