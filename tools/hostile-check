@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Opens every known-hostile document (corpus/hostile.tsv, fetched by tools/corpus-fetch --hostile)
+# Opens every known-hostile document (corpus/hostile.tsv, fetched by tools/corpus-fetch --hostile,
+# and corpus/malware.tsv, live samples fetched by tools/malware-fetch)
 # with the structure layer and judges how it went, in a container with no network:
 #   tools/hostile-check            judge, print the summary; exit 1 on any FAIL
 #   tools/hostile-check --check    and compare with docs/accuracy/hostile.txt; exit 1 on a change
@@ -26,18 +27,20 @@ record=docs/accuracy/hostile.txt
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/work/.cache/target}
 cargo build --quiet --release --locked -p mainsheet-pdf-probe
 probe=$CARGO_TARGET_DIR/release/mainsheet-pdf-probe
-dir=.cache/hostile
 tools/corpus-fetch --hostile --verify >/dev/null
 
 results=$(mktemp)
 timings=$(mktemp)
-trap 'rm -f "$results" "$timings"' EXIT
-while IFS=$'\t' read -r sum _size name _url note; do
-  [[ -z "$sum" || "$sum" == \#* ]] && continue
-  class=${note%% *}
+# Live samples are unpacked here, in the container's own filesystem (gone with the container),
+# one at a time, and deleted after their judgement.
+unpacked=$(mktemp -d)
+trap 'rm -rf "$results" "$timings" "$unpacked"' EXIT
+
+# judge NAME CLASS PATH: runs the probe on PATH and appends NAME's outcome to the results.
+judge() {
+  local name=$1 class=$2 path=$3 start status=0 line outcome took_ms
   start=$(date +%s%N)
-  status=0
-  line=$(timeout -s KILL 20 prlimit --as=2147483648 -- "$probe" "$dir/$name" 2>/dev/null) || status=$?
+  line=$(timeout -s KILL 20 prlimit --as=2147483648 -- "$probe" "$path" 2>/dev/null) || status=$?
   took_ms=$((($(date +%s%N) - start) / 1000000))
   printf '%s\t%s\n' "$took_ms" "$name" >>"$timings"
   if ((status == 124 || status == 137)); then
@@ -48,11 +51,12 @@ while IFS=$'\t' read -r sum _size name _url note; do
     outcome="FAIL panic"
   elif ((status != 0)); then
     outcome="FAIL exit $status"
-  elif [[ $(wc -l <<<"$line") != 1 || "$line" != "$name"$'\t'* ]]; then
+  elif [[ $(wc -l <<<"$line") != 1 || "$line" != "${path##*/}"$'\t'* ]]; then
     outcome="FAIL no result line"
   else
     # Probe fields: name, ok or error, table or repaired, pages, sizes, failed streams.
-    IFS=$'\t' read -r _n verdict table pages _sizes failed <<<"$line"
+    local verdict table pages failed
+    IFS=$'\t' read -r _ verdict table pages _ failed <<<"$line"
     if [[ "$verdict" == ok ]]; then
       outcome="ok $table, $pages page(s), failed streams: $failed"
     else
@@ -60,13 +64,41 @@ while IFS=$'\t' read -r sum _size name _url note; do
     fi
   fi
   printf '%s\t%s\t%s\n' "$name" "$class" "$outcome" >>"$results"
+}
+
+# Research suites and crash reproducers: plain files, checked by corpus-fetch above.
+while IFS=$'\t' read -r sum _size name _url note; do
+  [[ -z "$sum" || "$sum" == \#* ]] && continue
+  judge "$name" "${note%% *}" ".cache/hostile/$name"
 done <corpus/hostile.tsv
+
+# Live malware (tools/malware-fetch): each archive unpacked offline, its sha256 checked, judged,
+# and deleted. A missing archive is skipped and counted; a wrong hash is a FAIL.
+missing=0
+if [[ -f corpus/malware.tsv ]]; then
+  while IFS=$'\t' read -r sum _size name _seen signature _tags; do
+    [[ -z "$sum" || "$sum" == \#* ]] && continue
+    if [[ ! -s ".cache/malware/$name" ]]; then
+      missing=$((missing + 1))
+      continue
+    fi
+    sample="$unpacked/${name%.zip}.bin"
+    if ! 7z x -so -pinfected ".cache/malware/$name" 2>/dev/null >"$sample" ||
+      [[ "$(sha256sum <"$sample" | cut -c1-64)" != "$sum" ]]; then
+      printf '%s\tmalware\tFAIL archive did not unpack to the listed sha256\n' "$name" >>"$results"
+    else
+      judge "$name" "malware:${signature}" "$sample"
+    fi
+    rm -f "$sample"
+  done <corpus/malware.tsv
+fi
 
 total=$(wc -l <"$results")
 fails=$(grep -c $'\tFAIL' "$results" || true)
 opened=$(grep -c $'\tok ' "$results" || true)
 refused=$(grep -c $'\trefused ' "$results" || true)
 printf 'hostile-check: %s documents: %s opened, %s refused cleanly, %s FAIL\n' "$total" "$opened" "$refused" "$fails"
+((missing == 0)) || printf 'hostile-check: %s malware archives listed but not fetched (tools/malware-fetch --have)\n' "$missing"
 printf 'slowest:\n'
 sort -rn "$timings" | head -3 | awk -F'\t' '{ printf "  %6d ms  %s\n", $1, $2 }'
 grep $'\tFAIL' "$results" | sed 's/^/  /' || true

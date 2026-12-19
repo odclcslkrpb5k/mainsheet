@@ -216,11 +216,14 @@ stretch goal.
 | Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
-| Known-hostile corpus | qpdf crash reproducers and PDF101: 305 documents, 0 FAIL | `tools/hostile-check` |
+| Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |
 | From M3 | a trapping diagnostic build; a "red helper" against the viewer; an outside-in harness (no files, network or processes); fixtures for every eliminated feature | |
 
-Live malware (MalwareBazaar) is approved by the owner. It is kept in password-protected
-archives, unpacked only offline in the container, and never committed.
+Live malware (MalwareBazaar) is approved by the owner. `tools/malware-fetch` keeps samples as
+the password-protected archives MalwareBazaar ships. `tools/hostile-check` unpacks each one
+offline, inside the container's own filesystem; checks its sha256; judges it; and deletes it.
+Samples are never committed: `corpus/malware.tsv` lists hashes only. The API key lives outside
+the repository, mode 600, and reaches curl only as a header file.
 
 ## 6. Dependency policy
 

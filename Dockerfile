@@ -69,6 +69,14 @@ RUN : mainsheet-dev \
  && cargo fuzz --version
 ENV FUZZ_NIGHTLY=${FUZZ_NIGHTLY}
 
+# 7-Zip opens the known-hostile archives MalwareBazaar ships (zip, ZipCrypto or AES, password
+# "infected"): only ever in an offline container, into the container's own filesystem.
+RUN : mainsheet-dev \
+ && apt-get update --error-on=any --snapshot "${APT_SNAPSHOT}" \
+ && apt-get install -y --no-install-recommends --snapshot "${APT_SNAPSHOT}" 7zip \
+ && rm -rf /var/lib/apt/lists/* \
+ && 7z i >/dev/null
+
 # Per-run caches live in the bind-mounted tree (gitignored), so the container runs as the host
 # user and nothing is shared between copies of the tree (TS-8).
 ENV MAINSHEET_DEV_CONTAINER=1 CARGO_HOME=/work/.cache/cargo

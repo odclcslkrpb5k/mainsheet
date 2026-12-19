@@ -33,10 +33,10 @@ What M1 established:
   independent adversarial reviews tried to break that; each attack they found is now a
   regression test with a time bound (21 of them). 18 attack *classes* are checked to cost the
   same per byte at every size. Fuzzing, property tests and mutation testing check every decoder.
-- **305 known-hostile documents, 305 laughed off.** qpdf's OSS-Fuzz crash reproducers and the
-  "Portable Document Flaws 101" research suite (denial of service, disclosure, manipulation,
-  exploits) all open or are refused cleanly, the slowest in about 0.1 s
-  ([verdicts](docs/accuracy/hostile.txt)).
+- **405 known-hostile documents, 405 laughed off.** 100 live malicious PDFs from MalwareBazaar,
+  qpdf's OSS-Fuzz crash reproducers and the "Portable Document Flaws 101" research suite
+  (denial of service, disclosure, manipulation, exploits) all open or are refused cleanly, the
+  slowest in about 1 s ([verdicts](docs/accuracy/hostile.txt)).
 
 What M0 established:
 - **The render helper's confinement works and is cheap.** A seccomp filter leaves it only
@@ -109,6 +109,7 @@ You need only Docker. Everything else runs in a pinned container.
 ./dev tools/fuzz 60            # fuzz every target for 60 s each
 tools/soak 8h                  # fuzz every target at once for hours: all cores but one, memory capped
 ./dev tools/corpus-fetch --hostile && tools/hostile-check   # judge the known-hostile set, offline
+tools/malware-fetch 100        # add live samples from MalwareBazaar (needs a key; see the tool)
 ./dev tools/corpus-fetch       # fetch the accuracy corpus (by sha256) into .cache/corpus
 tools/oracle-render IN OUT     # render PDFs with MuPDF and PDFium in an isolated container
 tools/host-settings            # check the GitHub settings against docs/host-settings.md
