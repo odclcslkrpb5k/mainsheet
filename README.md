@@ -32,7 +32,9 @@ What M1 established:
   walked, so total work is linear in the file's size whatever the document asks for. Two
   independent adversarial reviews tried to break that; each attack they found is now a
   regression test with a time bound (21 of them). 18 attack *classes* are checked to cost the
-  same per byte at every size. Fuzzing, property tests and mutation testing check every decoder.
+  same per byte at every size. Fuzzing, property tests and mutation testing check every decoder;
+  an 8-hour soak on 11 cores (about 1.6 billion inputs, seeded with the hostile corpus) found
+  no crash, hang or memory blow-up.
 - **405 known-hostile documents, 405 laughed off.** 100 live malicious PDFs from MalwareBazaar,
   qpdf's OSS-Fuzz crash reproducers and the "Portable Document Flaws 101" research suite
   (denial of service, disclosure, manipulation, exploits) all open or are refused cleanly, the
