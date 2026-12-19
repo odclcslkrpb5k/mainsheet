@@ -8,5 +8,6 @@ mainsheet-flate::inflate 22
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-syntax::document 41
 mainsheet-pdf-syntax::hostile 21
+mainsheet-pdf-syntax::scaling 18
 mainsheet-sandbox 6
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4

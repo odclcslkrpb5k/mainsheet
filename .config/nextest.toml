@@ -1,3 +1,11 @@
 # A test that hangs fails instead of stalling the gate: slow after 30 s, killed after 2 minutes.
 [profile.default]
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# The scaling tests time themselves: one at a time, so they do not slow each other down.
+[test-groups]
+scaling = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'binary(scaling)'
+test-group = 'scaling'

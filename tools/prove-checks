@@ -203,6 +203,11 @@ plant_length_check_scans_comments() {
   perl -0pi -e "s/\.take\(16\)\n(\s+)\.take_while\(\|&&b\| is_white\(b\)\)/.take_while(|&&b| is_white(b) || b == b'%')/" \
     crates/pdf-syntax/src/parser.rs
 }
+plant_dict_keys_deduplicated_quadratically() {
+  # A plausible "fix" for duplicate keys: search the entries so far. Quadratic in the key count.
+  perl -0pi -e 's/(            if entries\.len\(\) >= self\.limits\.max_container_len \{)/            if entries.iter().any(|(k, _)| *k == key) {\n                continue;\n            }\n$1/' \
+    crates/pdf-syntax/src/parser.rs
+}
 plant_overflow_checks_off() {
   sed -i 's/^overflow-checks = true$/overflow-checks = false/' Cargo.toml
 }
@@ -290,6 +295,7 @@ plants=(
   "lengths_resolved_recursively|tests|a_chain_of_indirect_lengths_does_not_recurse"
   "repair_unwindowed|tests|repair_is_linear_in_unterminated_objects"
   "length_check_scans_comments|tests|wrong_lengths_find_endstream_without_rescanning"
+  "dict_keys_deduplicated_quadratically|tests|wide dictionary: cost per byte grew"
   "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
   "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
   "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"
