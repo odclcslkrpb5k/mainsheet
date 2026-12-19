@@ -115,14 +115,63 @@ fn check(dpis: &[f64], root: &std::path::Path, files: &[String]) -> Result<(), S
     Ok(())
 }
 
-fn fixtures(dir: &std::path::Path, check: bool) -> Result<(), String> {
-    let mut stale = Vec::new();
+/// FNV-1a's 64-bit offset basis: the hash it starts from. The FNV authors made it by hashing
+/// their own signature, `chongo <Landon Curt Noll> /\../\`, with FNV-0 (which starts from
+/// zero), so that no hash begins at a value someone picked to look random. Any non-zero start
+/// would work as well; this one is the standard, so these hashes match every other FNV-1a.
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// FNV-1a's 64-bit prime, 2^40 + 2^8 + 0xb3. By the FNV definition it is the smallest prime of
+/// the form 256^5 + 2^8 + b with 0 < b < 2^8, four or five one-bits in b, and
+/// p mod (2^40 − 2^24 − 1) > 2^24 + 2^8 + 2^7. Few set bits keep the multiply cheap while it
+/// still carries each byte up through the high bits of the word.
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+/// FNV-1a, 64 bits (Fowler, Noll and Vo; IETF draft-eastlake-fnv): for each byte, xor it in,
+/// then multiply by the prime. Not cryptographic, and it need not be: it only has to notice a
+/// change in a render, and it needs no dependency.
+fn fnv1a(data: &[u8]) -> u64 {
+    data.iter().fold(FNV_OFFSET_BASIS, |h, &b| (h ^ u64::from(b)).wrapping_mul(FNV_PRIME))
+}
+
+/// The pinned renders: one line per fixture and resolution, the hash of our pixels. When a
+/// change moves pixels on purpose, tools/raster-check is what proves the new ones still match
+/// the oracles; then `fixtures DIR` writes the new hashes.
+fn render_hashes() -> Result<String, String> {
+    let mut out = String::from(
+        "# Hashes (FNV-1a 64) of mainsheet-pdf-draw's renders of the fixtures, pinned by a test.\n\
+         # Regenerate with: ./dev cargo run -p mainsheet-pdf-draw -- fixtures corpus/raster\n\
+         # after tools/raster-check shows the new renders still match the oracles.\n",
+    );
     for f in fixtures::all() {
         let bytes = fixtures::pdf(&f);
-        let path = dir.join(f.name);
+        let doc =
+            Document::open(&bytes, Limits::default()).map_err(|e| format!("{}: {e}", f.name))?;
+        for page in doc.pages().map_err(|e| format!("{}: {e}", f.name))? {
+            for dpi in [72.0, 150.0] {
+                let options = Options { dpi, ..Options::default() };
+                let r =
+                    render_page(&doc, &page, &options).map_err(|e| format!("{}: {e}", f.name))?;
+                let line = format!("{} {dpi} {:016x}\n", f.name, fnv1a(r.pixmap.data()));
+                out.push_str(&line);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn fixtures(dir: &std::path::Path, check: bool) -> Result<(), String> {
+    let mut stale = Vec::new();
+    let hashes = dir.join("renders.txt");
+    let mut files: Vec<(std::path::PathBuf, Vec<u8>, &str)> = fixtures::all()
+        .into_iter()
+        .map(|f| (dir.join(f.name), fixtures::pdf(&f), f.name))
+        .collect();
+    files.push((hashes, render_hashes()?.into_bytes(), "renders.txt"));
+    for (path, bytes, name) in files {
         if check {
             if read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-                stale.push(f.name);
+                stale.push(name);
             }
         } else {
             std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -132,7 +181,8 @@ fn fixtures(dir: &std::path::Path, check: bool) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "fixtures out of date (run mainsheet-pdf-draw fixtures {}): {}",
+            "fixtures or their renders changed (if on purpose, run tools/raster-check, then \
+             mainsheet-pdf-draw fixtures {}): {}",
             dir.display(),
             stale.join(" ")
         ))
@@ -231,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn the_committed_fixtures_are_the_generated_ones() {
+    fn the_fixtures_and_their_renders_are_as_committed() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/raster");
         super::fixtures(&dir, true).unwrap();
     }

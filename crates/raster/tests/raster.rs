@@ -105,6 +105,7 @@ fn direction_does_not_matter_and_fill_rules_differ_on_overlaps() {
 
 #[test]
 fn a_circle_has_the_area_of_a_circle() {
+    // 4/3 · (√2 − 1): the Bézier control distance that best approximates a quarter circle.
     let k = 0.552_284_749_8 * 10.0;
     let (cx, cy, r) = (16.0, 16.0, 10.0);
     let mut path = Path::new();

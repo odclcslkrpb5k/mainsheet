@@ -16,11 +16,18 @@ if ((${#packages[@]} == 0)); then
 fi
 args=()
 for p in "${packages[@]}"; do args+=(--package "$p"); done
+# The raster and interpreter crates are also tested through the pinned fixture renders, which
+# live in mainsheet-pdf-draw: a mutant there runs those tests as well as its own crate's.
+if [[ " ${packages[*]} " == *" mainsheet-raster "* || " ${packages[*]} " == *" mainsheet-pdf-interp "* ]]; then
+  for p in "${packages[@]}" mainsheet-pdf-draw; do args+=(--test-package "$p"); done
+fi
 # A fresh output directory: a run that fails before testing must not report the last run's counts.
 rm -rf .cache/mutants
 # cargo-mutants exits non-zero when it finds missed mutants; that is a result to read, not a
 # failure of the run. A run that produced no outcomes is a failure.
-cargo mutants "${args[@]}" -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
+# --gitignore: each of the -j copies would otherwise carry .cache (corpora, renders, build
+# output: tens of GB), which filled the disk on 2026-12-19.
+cargo mutants "${args[@]}" --gitignore=true -j 3 --test-tool=nextest --timeout-multiplier 3 --output .cache/mutants || true
 out=.cache/mutants/mutants.out
 [[ -s "$out/outcomes.json" ]] || { printf 'mutants: the run produced no outcomes\n' >&2; exit 1; }
 printf 'mutants: %s caught, %s missed, %s timeouts, %s unviable (see %s/missed.txt)\n' \

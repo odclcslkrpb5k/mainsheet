@@ -40,6 +40,9 @@ for dir in "${dirs[@]}"; do
     cargo build --release --locked --quiet -p mainsheet-pdf-draw &&
     .cache/target/release/mainsheet-pdf-draw check "$@"' _ "$dpis" "$out" "${files[@]}" >>"$verdicts"
 done
+# The renders are judged: drop them (at 300 dpi they come to tens of GB). The strips beside each
+# page that is not ok, and the oracles' status files, stay.
+find .cache/raster -name '*.ppm' -delete
 sort -t$'\t' -k2,2 -k3,3n "$verdicts" -o "$verdicts"
 awk -F'\t' '{ printf "%-10s %-28s %3s  %s\n", $1, $2, $3, $4 }' "$verdicts"
 summary=$(cut -f1 "$verdicts" | sort | uniq -c | awk '{ printf "%s %s, ", $1, $2 }' | sed 's/, $//')

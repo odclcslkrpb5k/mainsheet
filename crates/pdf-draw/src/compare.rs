@@ -174,7 +174,12 @@ pub(crate) fn delta_e(p: [u8; 3], q: [u8; 3]) -> f64 {
     if p == q { 0.0 } else { ciede2000(lab(p), lab(q)) }
 }
 
-/// sRGB (D65) to CIELAB.
+/// sRGB (D65) to CIELAB. Every constant here is from a standard, not a choice of ours:
+/// - 0.04045, 12.92, 0.055, 1.055 and 2.4 undo sRGB's transfer curve (IEC 61966-2-1);
+/// - the 3×3 matrix takes linear sRGB to CIE XYZ under its D65 white (the same standard);
+/// - 0.95047 and 1.08883 are D65 white's X and Z (Y is 1), so white maps to L* 100, a* = b* = 0;
+/// - 216/24389 (= (6/29)³) and 24389/27 (= (29/3)³) are CIE's exact forms of the 0.008856 and
+///   903.3 where L*'s cube root meets its linear toe, and 116, 16, 500, 200 scale L*, a*, b*.
 #[expect(clippy::many_single_char_names, reason = "the colour science's own names")]
 fn lab(rgb: [u8; 3]) -> [f64; 3] {
     let lin = rgb.map(|c| {

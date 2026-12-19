@@ -51,6 +51,19 @@ impl Default for StrokeStyle {
     }
 }
 
+/// Inside a flattened curve, consecutive segments turn by small angles. Above this cosine
+/// (a turn under about 26°) the join is a miter: at such angles a miter's tip lies within
+/// 1/cos(13°) ≈ 1.03 half-widths of the vertex, indistinguishable from a round join and far
+/// cheaper. Sharper turns (a cusp) get a round join, as a pen tracing the curve would make.
+const SMOOTH_JOIN_COS: f64 = 0.9;
+
+/// How far beyond the visible box a curve may lie and still be flattened, in pen radii: the
+/// stroke reaches one radius from the path everywhere except at a miter, whose tip reaches up
+/// to the miter limit (in radii). A square cap reaches √2 radii, hence at least 1.5.
+const CULL_RADII_MIN: f64 = 1.5;
+/// And in device pixels on top: the anti-aliased edge spills about a pixel; two is a margin.
+const CULL_PIXELS: f64 = 2.0;
+
 /// Budget per dash: about what cutting one out and allocating it costs in time.
 const DASH_COST: u64 = 16;
 
@@ -164,7 +177,7 @@ pub(crate) fn stroke_edges(
         out_to_device: *ctm,
         tolerance: TOLERANCE / stretch,
         visible: raster.visible(),
-        margin: device_radius * miter_limit.max(1.5) + 2.0,
+        margin: device_radius * miter_limit.max(CULL_RADII_MIN) + CULL_PIXELS,
     };
     let mut lines = polylines(path, &space, budget)?;
     // A pattern repeating in less than a tenth of a pixel cannot be seen: it is drawn solid
@@ -252,7 +265,7 @@ fn stroke_line(
             let (v, inner) = at(i.saturating_add(1));
             let (d0, d1) = (dir(i), dir(i.saturating_add(1)));
             let join = if inner {
-                if d0.dot(d1) > 0.9 { Join::Miter } else { Join::Round }
+                if d0.dot(d1) > SMOOTH_JOIN_COS { Join::Miter } else { Join::Round }
             } else {
                 style.join
             };

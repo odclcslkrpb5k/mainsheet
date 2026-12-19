@@ -57,9 +57,14 @@ fn stream(dict: &str, data: &str) -> String {
     format!("<< {dict} /Length {} >>\nstream\n{data}\nendstream", data.len())
 }
 
+/// The control-point distance, as a fraction of the radius, that makes four cubic Béziers
+/// approximate a circle: 4/3 · (√2 − 1) ≈ 0.5523. It puts each quarter-arc's midpoint exactly on
+/// the circle; elsewhere the curve strays outward by at most 0.027% of the radius.
+const KAPPA: f64 = 0.552_284_749_8;
+
 /// A circle as four Béziers, as a closed subpath.
 fn circle(cx: f64, cy: f64, r: f64) -> String {
-    let k = 0.552_284_749_8 * r;
+    let k = KAPPA * r;
     format!(
         "{} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c h\n",
         cx + r,

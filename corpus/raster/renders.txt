@@ -1,0 +1,45 @@
+# Hashes (FNV-1a 64) of mainsheet-pdf-draw's renders of the fixtures, pinned by a test.
+# Regenerate with: ./dev cargo run -p mainsheet-pdf-draw -- fixtures corpus/raster
+# after tools/raster-check shows the new renders still match the oracles.
+fill-rules.pdf 72 55989489c80a525d
+fill-rules.pdf 150 02509778fb4395df
+curves.pdf 72 a36bc34b4ef3fd89
+curves.pdf 150 aa685d9e4ffcc37d
+stroke-widths.pdf 72 8958b2fd556a958a
+stroke-widths.pdf 150 d69843f714f44586
+caps.pdf 72 c119a1114028cd01
+caps.pdf 150 bd8d3c1fd9bab428
+joins.pdf 72 dfbb5fa3008e21d5
+joins.pdf 150 178af15e07088af3
+dashes.pdf 72 53535f31762a9027
+dashes.pdf 150 0dce984e9da055d2
+transforms.pdf 72 7dde14c5d02b1d3f
+transforms.pdf 150 2b97448c0d075522
+clips.pdf 72 d2a7dd7144393b19
+clips.pdf 150 82a2e0752b661488
+colours.pdf 72 626b7be787dc9027
+colours.pdf 150 9f68f90cd83f66b2
+cmyk.pdf 72 57db8bb088e3f245
+cmyk.pdf 150 37aab1123c4edc8f
+painting.pdf 72 9f701f83b0128768
+painting.pdf 150 e512eb8b0a5a29ae
+forms.pdf 72 21f767e7fb303001
+forms.pdf 150 f49fde05f79a639a
+extgstate.pdf 72 49317345a4b27c83
+extgstate.pdf 150 11a5302867df7793
+degenerate.pdf 72 58329119589514b9
+degenerate.pdf 150 8e88145b5c571578
+rotate-90.pdf 72 b0c1aafc1b03d455
+rotate-90.pdf 150 283e8c1e8353f345
+rotate-180.pdf 72 c37230518257ec11
+rotate-180.pdf 150 62738efe4f90cebd
+rotate-270.pdf 72 b04c7a1f7f215ab9
+rotate-270.pdf 150 d5c79f074dc022b5
+crop-offset.pdf 72 ca015ab3be3cdd1a
+crop-offset.pdf 150 a36a4382f8ed2dee
+chart.pdf 72 8501f66190b1534c
+chart.pdf 150 311f1f5534e33829
+many-shapes.pdf 72 a608edf71558dbfe
+many-shapes.pdf 150 5d1c27167d502b68
+save-depth.pdf 72 8361ac011e687765
+save-depth.pdf 150 8aec88348681fd52

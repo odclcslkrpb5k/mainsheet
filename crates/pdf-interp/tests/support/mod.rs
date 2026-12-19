@@ -54,8 +54,13 @@ pub(crate) fn render(bytes: &[u8], options: &Options) -> Rendered {
     render_page(&doc, &pages[0], options).unwrap()
 }
 
+/// The control-point distance, as a fraction of the radius, that makes four cubic Béziers
+/// approximate a circle: 4/3 · (√2 − 1) ≈ 0.5523. It puts each quarter-arc's midpoint exactly on
+/// the circle; elsewhere the curve strays outward by at most 0.027% of the radius.
+const KAPPA: f64 = 0.552_284_749_8;
+
 pub(crate) fn circle(cx: f64, cy: f64, r: f64) -> String {
-    let k = 0.552_284_749_8 * r;
+    let k = KAPPA * r;
     format!(
         "{} {cy} m {} {} {} {} {cx} {} c {} {} {} {} {} {cy} c {} {} {} {} {cx} {} c {} {} {} {} {} {cy} c h ",
         cx + r,
