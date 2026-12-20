@@ -29,7 +29,7 @@ if gh release view "$hash" --repo "$repo" >/dev/null 2>&1; then die "release $ha
 
 dist=.cache/dist/$hash
 rm -rf "$dist"
-MAINSHEET_VERSION=$hash tools/release-files "$dist"
+MAINSHEET_VERSION=$hash tools/release-files --gated "$dist"
 ssh-keygen -q -Y sign -f "$key" -n mainsheet-release "$dist/SHA256SUMS"
 printf 'mainsheet-release %s\n' "$trusted" >"$dist/.signers"
 ssh-keygen -Y verify -f "$dist/.signers" -I mainsheet-release -n mainsheet-release \

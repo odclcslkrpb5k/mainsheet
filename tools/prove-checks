@@ -180,6 +180,11 @@ plant_repair_disabled() {
 plant_nesting_unlimited() {
   sed -i 's/^        if depth > self\.limits\.max_depth {$/        if depth > self.limits.max_depth.saturating_add(usize::MAX) {/' crates/pdf-syntax/src/parser.rs
 }
+# Releases ship only the programs the gate built for the tree (release 1afe1b2d958d did not).
+plant_release_takes_any_programs() {
+  # shellcheck disable=SC2016 # a literal $built and $stamp in the sed pattern
+  sed -i 's/^  \[\[ "\$built" == "\$(cat "\$stamp")" \]\] ||$/  [[ -n "$built" ]] ||/' tools/release-files
+}
 # Font controls (M4): each depth limit removed, and Type 3's uncoloured glyphs coloured.
 plant_truetype_composites_unlimited() {
   sed -i 's/^        if depth > MAX_COMPOSITE_DEPTH {$/        if depth > MAX_COMPOSITE_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/truetype.rs
@@ -419,6 +424,7 @@ plants=(
   "type1_subrs_unlimited|tests|hostile_fonts_are_refused_or_bounded"
   "type3_nesting_unlimited|tests|a_type3_glyph_showing_itself_stops_and_is_reported"
   "type3_uncoloured_ignored|tests|an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own"
+  "release_takes_any_programs|install \(signed release, into a throwaway prefix, and out\)|took programs the stamp does not name"
   "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
 )
 

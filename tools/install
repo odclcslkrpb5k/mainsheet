@@ -23,5 +23,5 @@ if ((uninstall)); then
 fi
 files=$(mktemp -d)
 trap 'rm -rf "$files"' EXIT
-tools/release-files "$files"
+tools/release-files --gated "$files"
 MAINSHEET_FROM=$files MAINSHEET_PREFIX=$prefix bash install.sh

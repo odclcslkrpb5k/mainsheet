@@ -157,6 +157,10 @@ step "install (signed release, into a throwaway prefix, and out)" tools/test-ins
 printf '\n== all checks passed\n'
 if [[ -n "$tree" && "$(committable_tree || true)" == "$tree" ]]; then
   mkdir -p .cache/gate
-  touch ".cache/gate/$tree"
+  # The stamp holds the hashes of the programs this run built, so a release or install of this
+  # tree ships exactly them (tools/release-files --gated).
+  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf
+    cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum mainsheet-pdf-render) \
+    >".cache/gate/$tree"
   printf 'stamped tree %s\n' "$tree"
 fi

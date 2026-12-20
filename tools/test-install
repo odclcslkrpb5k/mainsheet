@@ -22,6 +22,18 @@ sign() { # key
   ssh-keygen -q -Y sign -f "$1" -n mainsheet-release "$release/SHA256SUMS"
 }
 tools/release-files "$release"
+# --gated ships only the programs the gate's stamp names: a stamp naming others is refused.
+printf '%s  mainsheet-pdf\n%s  mainsheet-pdf-render\n' "$(printf a | sha256sum | cut -d' ' -f1)" \
+  "$(printf b | sha256sum | cut -d' ' -f1)" >"$work/stamp"
+if MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" 2>"$work/said"; then
+  fail "release-files --gated took programs the stamp does not name"
+fi
+grep -qF "not the ones the gate built" "$work/said" || { cat "$work/said" >&2; fail "release-files --gated refused, but not for the hashes"; }
+# And a stamp naming the programs built is accepted.
+(cd .cache/target/release && sha256sum mainsheet-pdf
+  cd ../x86_64-unknown-linux-musl/release && sha256sum mainsheet-pdf-render) >"$work/stamp"
+MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" >/dev/null ||
+  fail "release-files --gated refused the programs its stamp names"
 sign "$work/key"
 pub=$(cut -d' ' -f1,2 "$work/key.pub")
 install() { # expect-success(0/1), what, [the refusal it must give]
