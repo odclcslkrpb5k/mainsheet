@@ -5,16 +5,17 @@ mainsheet-bytes::seeds 1
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
 mainsheet-flate::inflate 22
-mainsheet-font::cff 7
+mainsheet-font::cff 29
 mainsheet-font::encoding 2
-mainsheet-font::truetype 10
-mainsheet-font::type1 7
+mainsheet-font::fuel 2
+mainsheet-font::truetype 24
+mainsheet-font::type1 21
 mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 21
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::scaling 1
-mainsheet-pdf-interp::text 17
+mainsheet-pdf-interp::text 22
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5
 mainsheet-pdf-render::session 5
@@ -27,4 +28,4 @@ mainsheet-raster::raster 49
 mainsheet-red-helper::supervision 12
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
-mainsheet-viewer::view 15
+mainsheet-viewer::view 16

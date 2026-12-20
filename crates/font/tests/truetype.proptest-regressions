@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e93d56cfbd81c67887a6ad639337c7141256ee0d00103685607ad6d79481ca2b # shrinks to segments = [Segment { start: 0, end: 0, delta: 0, glyphs: None }, Segment { start: 65535, end: 65535, delta: 1, glyphs: None }]
+cc e045b00ca54d4bc85b4daf6abee5ebf9b17fac8af44e9fc95585c80416cc2ce4 # shrinks to groups = [(0, 0, 0)]
+cc 4769f5bb1114689c2504cf75df535c863e4d259a2aa1a39d820b0b18c15190b8 # shrinks to contours = [[(false, Same, ShortPositive(0))]], instructions = [], repeat = [false]

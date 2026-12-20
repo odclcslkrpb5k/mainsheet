@@ -10,8 +10,9 @@ exclude_re = [
   # `x | y` where the bits of x and y never overlap, so `^` gives the same value:
   #   adler32: b << 16 | a with a < 65521; Huffman entries: symbol << 4 | length with length <= 15;
   #   hex nibbles: high << 4 | low; LZW: buf << 8 | byte; big-endian fields: acc << 8 | byte;
-  #   set_sample: the target bits were cleared just before.
-  'replace \| with \^ in (adler32|Table::build|Codes<.*>::read|set_sample|decode_hex|Lexer<.*>::name|Lexer<.*>::hex_string|be)',
+  #   set_sample: the target bits were cleared just before. (Type 1 Font::parse: hex nibbles;
+  #   CFF and TrueType parse as Font<D>::parse, not matched.)
+  'replace \| with \^ in (adler32|Table::build|Codes<.*>::read|set_sample|decode_hex|Lexer<.*>::name|Lexer<.*>::hex_string|be|Font::parse)',
   # Debug output of a private cache, never shown.
   'ObjectStreamCache>::fmt',
 ]

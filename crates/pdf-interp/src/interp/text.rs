@@ -12,7 +12,7 @@ use mainsheet_font::{Fuel, Op, Outline, Point as FontPoint};
 use mainsheet_pdf_syntax::{Object, Ref};
 use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 
-use super::{Interp, numbers};
+use super::{Interp, MAX_PATH_SEGMENTS, numbers};
 use crate::features::Feature;
 use crate::fonts::LoadedFont;
 use crate::resources::Resources;
@@ -84,7 +84,7 @@ fn translation(x: f64, y: f64) -> Transform {
     Transform::new(1.0, 0.0, 0.0, 1.0, x, y)
 }
 
-/// A finite number from `operands`' last entry, or `None`.
+/// `v` if it is finite, else `None`.
 fn finite(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
@@ -267,21 +267,27 @@ impl Interp<'_, '_, '_> {
         }
         self.budget.spend(FONT_COST)?;
         let Ok(Object::Dict(dict)) = self.doc.resolve(&object) else { return Ok(None) };
+        let before = self.programs.decoded.get();
         let font = match dict.name(b"Subtype") {
             Some(b"Type1" | b"TrueType" | b"MMType1") => {
-                Some(Rc::new(LoadedFont::load(self.doc, &dict)))
+                Some(Rc::new(LoadedFont::load(self.doc, &self.programs, &dict)))
             }
-            Some(b"Type0") => LoadedFont::load_composite(self.doc, &dict).map(Rc::new),
+            Some(b"Type0") => {
+                LoadedFont::load_composite(self.doc, &self.programs, &dict).map(Rc::new)
+            }
             Some(b"Type3") => LoadedFont::load_type3(self.doc, &dict).map(Rc::new),
             _ => None,
         };
+        // Program bytes decoded for this font, charged as content is: a unit per 64 bytes.
+        self.budget.spend_usize(self.programs.decoded.get().saturating_sub(before) / 64)?;
         if key.generation != u16::MAX {
             self.fonts.insert(key, font.clone());
         }
         Ok(font)
     }
 
-    /// Shows `string` with the current font: each byte one glyph (simple fonts).
+    /// Shows `string` with the current font: its codes split as the font says (a byte each for
+    /// simple fonts, by the `CMap` for composite ones), one glyph each.
     fn show(&mut self, string: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
         let t = self.gs.text.clone();
         let Some(font) = t.font.as_ref() else {
@@ -337,7 +343,7 @@ impl Interp<'_, '_, '_> {
     ) -> Result<(), Exhausted> {
         let allowance = self.budget.remaining().min(GLYPH_FUEL);
         let mut fuel = Fuel::new(allowance);
-        let outline = font.outline(code, &mut fuel);
+        let outline = font.outline(code, &mut fuel, &mut self.cache_room);
         self.budget.spend(allowance.saturating_sub(fuel.remaining()))?;
         let Some(outline) = outline else { return Ok(()) };
         if outline.ops.is_empty() || !at.is_finite() {
@@ -349,7 +355,12 @@ impl Interp<'_, '_, '_> {
         let stroke = matches!(mode, 1 | 2 | 5 | 6);
         self.paint_path(&path, fill, stroke)?;
         if mode >= 4 {
-            append(self.text.clip.get_or_insert_with(Path::new), &path);
+            // The text clip is a path like any other: the same segment cap.
+            let clip = self.text.clip.get_or_insert_with(Path::new);
+            if clip.len().saturating_add(path.len()) > MAX_PATH_SEGMENTS {
+                return Err(Exhausted);
+            }
+            append(clip, &path);
         }
         Ok(())
     }
@@ -404,6 +415,9 @@ impl Interp<'_, '_, '_> {
         );
         let depth = self.stack.len();
         let uncolored = self.uncolored;
+        // Each glyph is coloured until its own d1 says otherwise (a d0 glyph shown inside a d1
+        // glyph sets its own colours).
+        self.uncolored = false;
         self.gs.ctm = at.then(&self.gs.ctm);
         self.type3_depth = self.type3_depth.saturating_add(1);
         let result = self.run(&data, &resources);

@@ -1,7 +1,9 @@
 //! Navigation and layout: pages fit the window, zoomed pages render only what shows, and no
 //! page size a helper reports can make the arithmetic go wrong.
 
-use mainsheet_viewer::{Action, FRAMEBUFFER_SIDE, Layout, MARGIN, View, opening_window, sanitize};
+use mainsheet_viewer::{
+    Action, FRAMEBUFFER_SIDE, Layout, MARGIN, View, describe, opening_window, sanitize,
+};
 
 const LETTER: (f64, f64) = (612.0, 792.0);
 
@@ -276,4 +278,20 @@ fn a_page_just_wider_than_the_room_inside_the_margins_scrolls() {
     let full = 630.0 * 1.25_f64.powi(2);
     let want = (400.0 / 787.5 - 0.5 * 800.0 / full) * full;
     assert!((f64::from(x) - want).abs() <= 2.0, "{x} against {want}");
+}
+
+#[test]
+fn a_page_note_separates_what_is_missing_from_what_was_drawn_differently() {
+    assert_eq!(describe(&[]), None);
+    assert_eq!(describe(&["image", "shading"]).as_deref(), Some("not drawn yet: image, shading"));
+    // A substitute font is drawn: it is not "not drawn yet".
+    assert_eq!(describe(&["font-substituted"]).as_deref(), Some("substitute fonts"));
+    assert_eq!(
+        describe(&["image", "font-substituted", "exhausted"]).as_deref(),
+        Some("not drawn yet: image; substitute fonts; stopped at its work allowance")
+    );
+    assert_eq!(
+        describe(&["damaged", "font-missing"]).as_deref(),
+        Some("not drawn yet: font-missing; damaged, drawn as far as it could be read")
+    );
 }

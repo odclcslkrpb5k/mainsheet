@@ -8,6 +8,10 @@
 /// real `CMap` (Adobe's largest have a few tens of thousands), bounded against a hostile one.
 const MAX_ENTRIES: usize = 100_000;
 
+/// Code-space ranges one `CMap` may hold: real ones have fewer than ten, and every code is
+/// checked against each, so a hostile count would make decoding slow per byte.
+const MAX_SPACES: usize = 256;
+
 /// The longest code a `CMap` may define, in bytes (§9.7.6.2).
 const MAX_CODE_LEN: usize = 4;
 
@@ -222,14 +226,16 @@ impl CMap {
                 (Some(_), a) if a.len() > 3 => args.clear(),
                 _ => {}
             }
-            if cmap.spaces.len().saturating_add(cmap.ranges.len()) > MAX_ENTRIES {
+            if cmap.spaces.len().saturating_add(cmap.ranges.len()) > MAX_ENTRIES
+                || cmap.spaces.len() > MAX_SPACES
+            {
                 return None;
             }
         }
         if cmap.spaces.is_empty() {
             return None;
         }
-        cmap.ranges.sort_by_key(|r| r.0);
+        cmap.ranges = flatten(&cmap.ranges);
         Some(cmap)
     }
 
@@ -258,8 +264,7 @@ impl CMap {
         if self.identity && self.ranges.is_empty() {
             return code;
         }
-        // The last range starting at or before the code; ranges may overlap: later wins, as
-        // in a CMap's own order, approximated by the nearest start.
+        // The ranges are disjoint and sorted (see `flatten`): the one starting at or before.
         let i = self.ranges.partition_point(|r| r.0 <= code);
         let found = i.checked_sub(1).and_then(|i| self.ranges.get(i)).filter(|r| code <= r.1);
         match found {
@@ -268,4 +273,47 @@ impl CMap {
             None => 0,
         }
     }
+}
+
+/// CID ranges in definition order made disjoint and sorted by first code: where ranges
+/// overlap, the later definition wins, as reading the `CMap` in order would have it. Each range
+/// removes or trims the ones it covers and splits at most one, so this is O(n log n).
+fn flatten(ranges: &[(u32, u32, u32)]) -> Vec<(u32, u32, u32)> {
+    use std::collections::BTreeMap;
+    // First code → (last code, CID of the first code).
+    let mut map: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
+    for &(lo, hi, cid) in ranges {
+        if hi < lo {
+            continue;
+        }
+        // The rest of a range cut at `at`: from `at` on, its CIDs continue where they were.
+        let tail = |start: u32, end: u32, first: u32, at: u32| {
+            (at, (end, first.saturating_add(at.saturating_sub(start))))
+        };
+        // One starting before `lo` and reaching it: keep its head, and its tail past `hi`.
+        if let Some((&start, &(end, first))) = map.range(..lo).next_back()
+            && end >= lo
+        {
+            map.insert(start, (lo.saturating_sub(1), first));
+            if end > hi
+                && let Some(after) = hi.checked_add(1)
+            {
+                let (k, v) = tail(start, end, first, after);
+                map.insert(k, v);
+            }
+        }
+        // Those starting within: removed, keeping a tail past `hi`.
+        let inside: Vec<(u32, (u32, u32))> = map.range(lo..=hi).map(|(k, v)| (*k, *v)).collect();
+        for (start, (end, first)) in inside {
+            map.remove(&start);
+            if end > hi
+                && let Some(after) = hi.checked_add(1)
+            {
+                let (k, v) = tail(start, end, first, after);
+                map.insert(k, v);
+            }
+        }
+        map.insert(lo, (hi, cid));
+    }
+    map.into_iter().map(|(lo, (hi, cid))| (lo, hi, cid)).collect()
 }

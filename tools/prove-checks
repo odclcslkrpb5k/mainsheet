@@ -180,6 +180,22 @@ plant_repair_disabled() {
 plant_nesting_unlimited() {
   sed -i 's/^        if depth > self\.limits\.max_depth {$/        if depth > self.limits.max_depth.saturating_add(usize::MAX) {/' crates/pdf-syntax/src/parser.rs
 }
+# Font controls (M4): each depth limit removed, and Type 3's uncoloured glyphs coloured.
+plant_truetype_composites_unlimited() {
+  sed -i 's/^        if depth > MAX_COMPOSITE_DEPTH {$/        if depth > MAX_COMPOSITE_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/truetype.rs
+}
+plant_cff_subrs_unlimited() {
+  sed -i 's/^        if depth > MAX_SUBR_DEPTH {$/        if depth > MAX_SUBR_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/cff.rs
+}
+plant_type1_subrs_unlimited() {
+  sed -i 's/^        if depth > MAX_SUBR_DEPTH {$/        if depth > MAX_SUBR_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/type1.rs
+}
+plant_type3_nesting_unlimited() {
+  sed -i 's/^        if self\.type3_depth >= MAX_TYPE3_DEPTH {$/        if self.type3_depth >= MAX_TYPE3_DEPTH.saturating_add(u32::MAX) {/' crates/pdf-interp/src/interp/text.rs
+}
+plant_type3_uncoloured_ignored() {
+  sed -i 's/^                if !self\.uncolored {$/                if !self.uncolored || self.type3_depth > 0 {/' crates/pdf-interp/src/interp.rs
+}
 plant_page_cycle_unguarded() {
   sed -i 's/^            if !walk\.seen\.insert(r\.num) {$/            if !walk.seen.insert(r.num) \&\& walk.seen.is_empty() {/' crates/pdf-syntax/src/pages.rs
 }
@@ -398,6 +414,11 @@ plants=(
   "reply_id_unchecked|tests|answers_that_do_not_match_the_question_end_the_helper"
   "respawns_unbounded|tests|a_helper_that_crashes_every_time_is_not_restarted_for_ever"
   "framebuffer_unsealed|tests|a_framebuffer_is_writable_and_its_size_is_fixed"
+  "truetype_composites_unlimited|tests|a_glyph_that_includes_itself_stops_at_the_depth_limit"
+  "cff_subrs_unlimited|tests|recursion_and_overflow_are_refused"
+  "type1_subrs_unlimited|tests|hostile_fonts_are_refused_or_bounded"
+  "type3_nesting_unlimited|tests|a_type3_glyph_showing_itself_stops_and_is_reported"
+  "type3_uncoloured_ignored|tests|an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own"
   "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
 )
 

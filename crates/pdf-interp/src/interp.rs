@@ -203,6 +203,8 @@ pub fn render_page(
         forms: Vec::new(),
         xobjects: BTreeMap::new(),
         fonts: BTreeMap::new(),
+        cache_room: crate::fonts::MAX_CACHED_OPS,
+        programs: crate::fonts::Programs::default(),
         text: text::TextObject::default(),
         glyph_procs: BTreeMap::new(),
         glyph_resources: BTreeMap::new(),
@@ -320,6 +322,10 @@ struct Interp<'d, 'a, 'm> {
     xobjects: BTreeMap<Ref, XObject>,
     /// Fonts read, by object: a font shown a million times is read once.
     fonts: BTreeMap<Ref, Option<Rc<LoadedFont>>>,
+    /// Outline operations the page's font caches may still keep.
+    cache_room: usize,
+    /// Font programs read on this page.
+    programs: crate::fonts::Programs,
     text: text::TextObject,
     /// Type 3 glyph procedures decoded, by object; how deep Type 3 glyphs are nested now; and
     /// whether the glyph being drawn is uncoloured (`d1`), so its colour operators are ignored.

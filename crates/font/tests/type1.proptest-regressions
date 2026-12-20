@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2bb1d387ceec6f9f2056f074cc97edf0890ea05918055fc32462d966bcd0a050 # shrinks to g = Glyph { sbx: Num { k: 0, d: 1, form: 0 }, sby: None, wx: Num { k: 0, d: 1, form: 0 }, hint: None, subpaths: [Subpath { form: 0, dx: Num { k: 0, d: 1, form: 0 }, dy: Num { k: 0, d: 1, form: 0 }, segs: [], close: false }] }, len_iv = -1, order = 0, hex = Binary
+cc 02546c1cd4ffef53b4ab048f5ab8c7090c04ff11b030cf9b7b37d8c925a56f16 # shrinks to g = Glyph { sbx: Num { k: 0, d: 1, form: 0 }, sby: None, wx: Num { k: 0, d: 1, form: 0 }, hint: None, subpaths: [Subpath { form: 0, dx: Num { k: 0, d: 1, form: 0 }, dy: Num { k: 0, d: 1, form: 0 }, segs: [(None, Flex { moves: [(Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 }), (Num { k: 0, d: 1, form: 0 }, Num { k: 0, d: 1, form: 0 })], height: Num { k: 0, d: 1, form: 0 } })], close: false }] }, len_iv = 0, order = 0, hex = Binary

@@ -238,6 +238,33 @@ fn identity_codes_are_glyphs_and_widths_come_from_w() {
 }
 
 #[test]
+fn widths_may_be_indirect_numbers() {
+    // Object 10 is the number 500: W's width and DW given through it.
+    let (a, x) = (gid('A'), gid('x'));
+    let pen_with = |extra: &str| {
+        let objects = vec![
+            HELVETICA.to_vec(),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /S /Encoding /Identity-H /DescendantFonts [7 0 R] >>".to_vec(),
+            format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /S /FontDescriptor 8 0 R {extra} >>").into_bytes(),
+            b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 9 0 R >>".to_vec(),
+            stream("", SANS),
+            b"500".to_vec(),
+        ];
+        let content =
+            format!("BT /F2 20 Tf 0 100 Td 3 Tr {} Tj 0 Tr {} Tj ET", hex2(&[a]), hex2(&[x]));
+        let r = render(
+            &document(content.as_bytes(), "<< /Font << /F1 5 0 R /F2 6 0 R >> >>", &objects),
+            &Options::default(),
+        );
+        left_edge(&r, ROWS.0, ROWS.1).unwrap()
+    };
+    let zero = pen_with("/DW 0");
+    assert_eq!(pen_with(&format!("/W [{a} [10 0 R]] /DW 0")), zero + 10, "a W entry");
+    assert_eq!(pen_with(&format!("/W [{a} {a} 10 0 R] /DW 0")), zero + 10, "a W range's width");
+    assert_eq!(pen_with("/DW 10 0 R"), zero + 10, "DW");
+}
+
+#[test]
 fn an_embedded_cmap_splits_mixed_length_codes() {
     // Codes 00–7F are one byte, 8000–FFFF two; 41 is CID 10 and 8041 is CID 20; CIDs map to
     // glyphs through the identity, so CID 10 and 20 are glyphs 10 and 20, widths 1000 and 500.
@@ -262,6 +289,133 @@ fn an_embedded_cmap_splits_mixed_length_codes() {
     let _ = x;
 }
 
+/// The work a page does selecting `n` direct font dictionaries that share one embedded
+/// program (Liberation Sans, ~400 KB).
+fn shared_program_work(n: usize) -> u64 {
+    use std::fmt::Write as _;
+    let font = "<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 6 0 R >>";
+    let (mut content, mut names) = (String::new(), String::new());
+    for i in 0..n {
+        // Writing to a String cannot fail.
+        let _ignored = write!(content, "BT /F{i} 12 Tf (a) Tj ET ");
+        let _ignored = write!(names, "/F{i} {font} ");
+    }
+    let objects = vec![
+        b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 7 0 R >>".to_vec(),
+        stream("", SANS),
+    ];
+    render(
+        &document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &objects),
+        &Options::default(),
+    )
+    .work
+}
+
+#[test]
+fn a_program_shared_by_many_fonts_is_read_and_charged_once() {
+    // Each further font costs its selection (8192 units) and a glyph, but not the program's
+    // bytes again (~6,000 units a read at one unit per 64 bytes).
+    let one = shared_program_work(1);
+    let fifty = shared_program_work(50);
+    assert!(one > u64::try_from(SANS.len() / 64).unwrap(), "the first read is charged: {one}");
+    let per_font = (fifty - one) / 49;
+    assert!(per_font < 8192 + 2000, "{per_font} units per further font");
+}
+
+/// Liberation Sans with its `cmap` replaced by format 0 subtables, one per `(platform,
+/// encoding, glyph for code 0x41)`. (Table checksums are not checked by readers.)
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a test rewrites a font it knows; a bad index is a test failure"
+)]
+fn sans_with_cmaps(maps: &[(u16, u16, u16)]) -> Vec<u8> {
+    let mut cmap = [0u16.to_be_bytes(), u16::try_from(maps.len()).unwrap().to_be_bytes()].concat();
+    // The header (4 bytes), then 8 bytes a record, then the 262-byte format 0 subtables.
+    let first = 4 + 8 * maps.len();
+    for (i, (platform, encoding, _)) in maps.iter().enumerate() {
+        cmap.extend_from_slice(&platform.to_be_bytes());
+        cmap.extend_from_slice(&encoding.to_be_bytes());
+        cmap.extend_from_slice(&u32::try_from(first + 262 * i).unwrap().to_be_bytes());
+    }
+    for (_, _, glyph) in maps {
+        cmap.extend_from_slice(&[0, 0, 1, 6, 0, 0]);
+        let mut glyphs = [0u8; 256];
+        glyphs[0x41] = u8::try_from(*glyph).unwrap();
+        cmap.extend_from_slice(&glyphs);
+    }
+    let mut font = SANS.to_vec();
+    while !font.len().is_multiple_of(4) {
+        font.push(0);
+    }
+    let at = font.len();
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let record = (0..tables).map(|i| 12 + 16 * i).find(|&r| &font[r..r + 4] == b"cmap").unwrap();
+    font[record + 8..record + 12].copy_from_slice(&u32::try_from(at).unwrap().to_be_bytes());
+    font[record + 12..record + 16]
+        .copy_from_slice(&u32::try_from(cmap.len()).unwrap().to_be_bytes());
+    font.extend_from_slice(&cmap);
+    font
+}
+
+/// The ink of `(A)` shown 40 pt in a symbolic (`/Flags 4`) TrueType font with `program`.
+fn symbolic_ink(program: &[u8]) -> u64 {
+    let objects = vec![
+        HELVETICA.to_vec(),
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 7 0 R >>".to_vec(),
+        b"<< /Type /FontDescriptor /FontName /S /Flags 4 /FontFile2 8 0 R >>".to_vec(),
+        stream("", program),
+    ];
+    let r = render(
+        &document(
+            b"BT /F2 40 Tf 10 100 Td (A) Tj ET",
+            "<< /Font << /F1 5 0 R /F2 6 0 R >> >>",
+            &objects,
+        ),
+        &Options::default(),
+    );
+    ink(&r, 0, 600, 300, 700)
+}
+
+#[test]
+fn a_symbolic_font_prefers_the_windows_symbol_map() {
+    let (a, x) = (gid('A'), gid('x'));
+    let as_a = symbolic_ink(&sans_with_cmaps(&[(3, 0, a)]));
+    let as_x = symbolic_ink(&sans_with_cmaps(&[(1, 0, x)]));
+    assert_ne!(as_a, as_x, "A and x differ in ink");
+    // Both present, in either order: (3,0) wins for a symbolic font (§9.6.6.4).
+    assert_eq!(symbolic_ink(&sans_with_cmaps(&[(1, 0, x), (3, 0, a)])), as_a);
+    assert_eq!(symbolic_ink(&sans_with_cmaps(&[(3, 0, a), (1, 0, x)])), as_a);
+}
+
+#[test]
+fn overlapping_cid_ranges_resolve_as_defined_later_wins() {
+    // A broad range over every code, then exceptions: 41 is CID 10 (width 1000), and 42 keeps
+    // the broad range's CID 0x42 = 66 (width 500). Nearest-start lookup gave it CID 0 (DW 0).
+    let cmap = b"1 begincodespacerange <0000> <FFFF> endcodespacerange 1 begincidrange <0000> <FFFF> 0 endcidrange 1 begincidchar <0041> 10 endcidchar";
+    let extra = "/W [10 [1000] 66 [500]] /DW 0";
+    let measure = |hidden: &str| {
+        let r = composite(
+            &format!("BT /F2 20 Tf 0 100 Td 3 Tr {hidden} Tj 0 Tr /F1 20 Tf (x) Tj ET"),
+            "10 0 R",
+            extra,
+            cmap,
+        );
+        left_edge(&r, ROWS.0, ROWS.1).unwrap()
+    };
+    let start = measure("<>");
+    assert_eq!(measure("<0041>"), start + 20, "the exception");
+    assert_eq!(measure("<0042>"), start + 10, "past the exception: the broad range again");
+    // A later broad range overrides an earlier exception.
+    let cmap = b"1 begincodespacerange <0000> <FFFF> endcodespacerange 1 begincidchar <0041> 10 endcidchar 1 begincidrange <0000> <FFFF> 0 endcidrange";
+    let r = composite(
+        "BT /F2 20 Tf 0 100 Td 3 Tr <0041> Tj 0 Tr /F1 20 Tf (x) Tj ET",
+        "10 0 R",
+        "/W [65 [250] 10 [1000]] /DW 0",
+        cmap,
+    );
+    assert_eq!(left_edge(&r, ROWS.0, ROWS.1).unwrap(), start + 5, "CID 65, width 250");
+}
+
 #[test]
 fn unknown_cmaps_and_vertical_writing_are_reported() {
     let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "/UniJIS-UCS2-H", "", b"");
@@ -282,6 +436,14 @@ fn hostile_cmaps_and_width_arrays_stay_bounded() {
     cmap.extend_from_slice(b"endcidchar");
     let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "10 0 R", "", &cmap);
     assert!(r.features.contains(Feature::Text));
+    // Thousands of code-space ranges (each code would be checked against all): refused.
+    let mut cmap = b"5000 begincodespacerange ".to_vec();
+    for i in 0..5000u32 {
+        cmap.extend_from_slice(format!("<{i:04X}> <{i:04X}> ").as_bytes());
+    }
+    cmap.extend_from_slice(b"endcodespacerange");
+    let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "10 0 R", "", &cmap);
+    assert!(r.features.contains(Feature::Text), "{}", r.features);
     // A W array of a million entries: read up to its limit, no more.
     let w = format!("/W [0 [{}]]", "1 ".repeat(1_000_000));
     let r = composite("BT /F2 20 Tf 0 100 Td <0024> Tj ET", "/Identity-H", &w, b"");
@@ -349,6 +511,17 @@ fn an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own()
     let r = type3("BT /F2 100 Tf 10 100 Td (B) Tj ET 300 100 50 50 re f", SQUARE, coloured);
     assert_eq!(colour_at(&r, 50, 150), (0, 255), "blue");
     assert_eq!(colour_at(&r, 320, 120), (255, 0), "red again");
+}
+
+#[test]
+fn a_coloured_glyph_inside_an_uncoloured_one_keeps_its_own_colour() {
+    // A (d1) shows B (d0, blue) through the font's own resources: B is blue, not the red the
+    // outer glyph was shown with.
+    // Glyph space is 1000 units a cell: size 1000 fills it.
+    let a = "1000 0 0 0 1000 1000 d1 BT /F2 1000 Tf 0 0 Td (B) Tj ET";
+    let b = "1000 0 d0 0 0 1 rg 0 0 1000 1000 re f";
+    let r = type3("BT /F2 100 Tf 10 100 Td (A) Tj ET", a, b);
+    assert_eq!(colour_at(&r, 50, 150), (0, 255), "blue");
 }
 
 #[test]

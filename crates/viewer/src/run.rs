@@ -156,11 +156,7 @@ fn render(
     let position = format!("{name} — {}/{}", page.saturating_add(1), view.pages());
     let (shown, title) = match doc.render(page, dpi_milli, viewport) {
         Outcome::Rendered { width, height, features } => {
-            let note = if features.is_empty() {
-                String::new()
-            } else {
-                format!(" (not drawn yet: {})", features.join(", "))
-            };
+            let note = crate::describe(&features).map_or_else(String::new, |n| format!(" ({n})"));
             (Shown::Page { width, height, at: dest }, format!("{position}{note}"))
         }
         Outcome::Failed(why) => (

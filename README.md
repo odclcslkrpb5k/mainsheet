@@ -17,9 +17,33 @@ In priority order, it aims for:
 
 ## Status
 
-**Pre-alpha: it opens PDFs and shows their vector graphics.** Text (M4) and images (M5) are not
-drawn yet; a page that uses them says so in the window title. M0–M3 are done. The design is in
+**Pre-alpha: it opens PDFs and shows their vector graphics and text.** Images (M5) are not drawn
+yet; a page that uses them says so in the window title. M0–M4 are done. The design is in
 [docs/plan.md](docs/plan.md).
+
+What M4 established:
+- **Text is drawn.** TrueType, CFF (bare and in OpenType), Type 1 (including PFB and `eexec`)
+  and Type 3 fonts, simple and composite (CID fonts with embedded CMaps), every text operator and
+  render mode, text as a clipping path. Fonts a document does not embed are drawn with the
+  bundled Liberation fonts, which share the standard fonts' metrics so lines break where they
+  should; the window title says when a substitute stood in. Not yet: the predefined Chinese,
+  Japanese and Korean CMaps, and vertical writing (drawn horizontally, and reported).
+- **Every font reader is written here and held to the same bar.** Fonts are programs: CFF and
+  Type 1 glyphs run in small interpreters. Each has depth limits and a fuel allowance, a page's
+  glyph caches share one bound, and a font that loops, recurses, lies about its lengths or
+  floods its tables is stopped and reported. An independent review found six ways a hostile font
+  could take far more time or memory than its budget paid for; all are fixed and tested. Each
+  reader is tested against an encoder written from the font specification, and mutation testing
+  leaves 7 of 838 changes to the readers uncaught, each judged unobservable.
+- **The first accuracy score.** Of the 320 pdf.js test-corpus pages, **90 match both reference
+  readers** (MuPDF and PDFium) at 72, 150 and 300 dpi, up from 20 at M2, and **none fails**.
+  Two more match one reader exactly where the two disagree on small hinted text (Mainsheet
+  draws unhinted, like MuPDF). The other 226 pages use something not drawn yet (images,
+  annotations, shadings) or a substitute font, whose shapes differ from the references' own
+  substitutes by design, so they are not judged yet
+  ([verdicts](docs/accuracy/raster.txt)).
+- **Still laughing it off.** The 405 known-hostile documents, with fonts now drawn: none
+  crashed or hung the viewer, no helper died ([verdicts](docs/accuracy/laugh-off.txt)).
 
 What M3 established:
 - **A viewer you can run.** `mainsheet file.pdf` opens a window at the page's printed size and
@@ -96,15 +120,15 @@ What M0 established:
 | M1 | PDF syntax: lexer, xref and repair, object streams, filters | done |
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
 | M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
-| M4 | Fonts: TrueType, CFF, Type1, Type3 | next |
-| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | |
+| M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
+| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | next |
 | M6 | Transparency and blend modes | |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score (the share of test-corpus pages that match the oracles) is published from M4,
-when pages with text can be judged; until then see the M2 verdicts above.
+The accuracy score is the share of test-corpus pages that match both oracles: 90 of 320 at M4
+(28%), 0 failing; it grows as each milestone lets more pages be judged.
 
 ## Major choices
 

@@ -45,9 +45,9 @@ fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
 /// A parsed Type 1 font.
 #[derive(Debug, Clone)]
 pub struct Font {
-    /// The decrypted private part; charstrings and subroutines are ranges of it.
-    private: Vec<u8>,
-    len_iv: usize,
+    /// Every subroutine and charstring, decrypted once when the font is parsed (so a call
+    /// costs no more than its fuel); `subrs` and `charstrings` are ranges of it.
+    plain: Vec<u8>,
     subrs: Vec<(usize, usize)>,
     charstrings: Vec<(usize, usize)>,
     names: BTreeMap<Vec<u8>, usize>,
@@ -169,20 +169,33 @@ impl Font {
             rest.to_vec()
         };
         let private = decrypt(&encrypted, EEXEC_KEY, 4);
-        let len_iv = after(&private, b"/lenIV")
-            .and_then(|at| words(&private, at).next().and_then(|(_, w)| int(w)))
-            .filter(|&n| n <= 16)
-            .unwrap_or(4);
+        let len_iv = match after(&private, b"/lenIV").and_then(|at| words(&private, at).next()) {
+            Some((_, b"-1")) => None,
+            word => Some(word.and_then(|(_, w)| int(w)).filter(|&n| n <= 16).unwrap_or(4)),
+        };
         let subrs = read_subrs(&private);
         let (charstrings, names) = read_charstrings(&private)?;
+        // Each range decrypted into one buffer: no larger than twice the private part (the
+        // subroutines are disjoint, and so are the charstrings).
+        let mut plain = Vec::new();
+        let mut decrypt_range = |&(start, end): &(usize, usize)| {
+            let code = private.get(start..end).unwrap_or_default();
+            let from = plain.len();
+            match len_iv {
+                Some(skip) => plain.extend(decrypt(code, CHARSTRING_KEY, skip)),
+                None => plain.extend_from_slice(code),
+            }
+            (from, plain.len())
+        };
+        let subrs = subrs.iter().map(&mut decrypt_range).collect();
+        let charstrings = charstrings.iter().map(&mut decrypt_range).collect();
         Ok(Self {
-            len_iv,
+            plain,
             subrs,
             charstrings,
             names,
             encoding: read_encoding(clear),
             matrix: read_matrix(clear),
-            private,
         })
     }
 
@@ -204,8 +217,8 @@ impl Font {
         self.glyph_by_name(name)
     }
 
-    fn charstring(&self, range: (usize, usize)) -> Option<Vec<u8>> {
-        Some(decrypt(self.private.get(range.0..range.1)?, CHARSTRING_KEY, self.len_iv))
+    fn charstring(&self, range: (usize, usize)) -> Option<&[u8]> {
+        self.plain.get(range.0..range.1)
     }
 
     /// The outline of charstring `index`, in glyph units.
@@ -228,7 +241,7 @@ impl Font {
     ) -> Result<(), Error> {
         let range = *self.charstrings.get(usize::from(index)).ok_or(Error::Malformed)?;
         let code = self.charstring(range).ok_or(Error::Truncated)?;
-        match m.run(self, &code, 0, fuel)? {
+        match m.run(self, code, 0, fuel)? {
             End::Done => Ok(()),
             End::Seac { asb, dx, dy, base, accent } if accents => {
                 let find = |code: u8| {
@@ -321,7 +334,10 @@ fn read_subrs(private: &[u8]) -> Vec<(usize, usize)> {
         if let Some(slot) = out.get_mut(index) {
             *slot = range;
         }
-        // Then `NP` or `noaccess put`.
+        // Then `NP` or `noaccess put`. Each entry moves on, or the reading ends.
+        if end <= at {
+            break;
+        }
         at = end;
     }
     out
@@ -351,7 +367,8 @@ fn read_charstrings(private: &[u8]) -> Result<Charstrings, Error> {
         let Some((range, end)) = binary_after(private, n, *rd_end) else { break };
         names.insert(name.to_vec(), ranges.len());
         ranges.push(range);
-        if ranges.len() >= MAX_ENTRIES {
+        // Each entry moves on, or the reading ends.
+        if ranges.len() >= MAX_ENTRIES || end <= at {
             break;
         }
         at = end;
@@ -527,7 +544,7 @@ impl Machine {
                     let range = *font.subrs.get(index).ok_or(Error::Malformed)?;
                     let sub = font.charstring(range).ok_or(Error::Truncated)?;
                     if let End::Seac { asb, dx, dy, base, accent } =
-                        self.run(font, &sub, depth.saturating_add(1), fuel)?
+                        self.run(font, sub, depth.saturating_add(1), fuel)?
                     {
                         return Ok(End::Seac { asb, dx, dy, base, accent });
                     }

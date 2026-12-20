@@ -168,6 +168,12 @@ fn int(v: f64) -> i64 {
     }
 }
 
+/// A DICT's `FontMatrix` (operator 12 7), if it has six finite numbers.
+fn font_matrix(d: &BTreeMap<u16, Vec<f64>>) -> Option<[f64; 6]> {
+    let m = d.get(&1207)?;
+    <[f64; 6]>::try_from(m.as_slice()).ok().filter(|m| m.iter().all(|v| v.is_finite()))
+}
+
 fn first(d: &BTreeMap<u16, Vec<f64>>, op: u16) -> Option<f64> {
     d.get(&op)?.first().copied()
 }
@@ -220,6 +226,9 @@ pub struct Font<D> {
     privates: Vec<Private>,
     /// CID fonts: each glyph's font DICT.
     fd_select: Option<Vec<u8>>,
+    /// CID fonts: each font DICT's own `FontMatrix`, relative to [`Font::matrix`] (applied to
+    /// its glyphs' outlines); `None` where it has none.
+    fd_matrices: Vec<Option<[f64; 6]>>,
     /// Each glyph's SID (simple fonts) or CID (CID fonts).
     charset: Vec<u16>,
     /// Simple fonts: glyph names to glyphs.
@@ -281,6 +290,8 @@ impl<D: AsRef<[u8]>> Font<D> {
         let cid = top.contains_key(&1230);
         let mut privates = Vec::new();
         let mut fd_select = None;
+        let mut fd_matrices = Vec::new();
+        let top_matrix = font_matrix(&top);
         if cid {
             let fds = at(1236)
                 .map(|o| Index::read(bytes, o))
@@ -289,6 +300,14 @@ impl<D: AsRef<[u8]>> Font<D> {
             for i in 0..fds.len().min(256) {
                 let fd = dict(fds.get(bytes, i).ok_or(Error::Malformed)?)?;
                 privates.push(private(bytes, base, &fd));
+                // A font DICT's matrix comes before the top one's (TN 5176 §18, as FreeType):
+                // with a top matrix, relative to it the FD's is its own; without one, the font
+                // reports the default 0.001 scale, which the FD's matrix replaces (× 1000).
+                let relative = font_matrix(&fd).map(|m| match top_matrix {
+                    Some(_) => m,
+                    None => m.map(|v| v * 1000.0),
+                });
+                fd_matrices.push(relative);
             }
             fd_select = at(1237).map(|o| read_fd_select(bytes, o, glyphs)).transpose()?;
         } else {
@@ -296,19 +315,13 @@ impl<D: AsRef<[u8]>> Font<D> {
         }
         let charset = match first(&top, 15).and_then(offset) {
             None | Some(0) => (0..glyphs).map(|g| u16::try_from(g).unwrap_or(0)).collect(),
-            Some(1 | 2) => (0..glyphs).map(|g| u16::try_from(g).unwrap_or(0)).collect(),
+            // The predefined Expert and ExpertSubset charsets (TN 5176, Appendix C) are not
+            // shipped: their glyphs get no names (SID 0) rather than wrong ones, so a name
+            // selects nothing here and the font's encoding by code still works.
+            Some(1 | 2) => vec![0; glyphs],
             Some(o) => read_charset(bytes, base.checked_add(o).ok_or(Error::Malformed)?, glyphs)?,
         };
-        let matrix = match top.get(&1207) {
-            Some(m) if m.len() == 6 && m.iter().all(|v| v.is_finite()) => {
-                let mut out = [0.0; 6];
-                for (slot, v) in out.iter_mut().zip(m) {
-                    *slot = *v;
-                }
-                out
-            }
-            _ => [0.001, 0.0, 0.0, 0.001, 0.0, 0.0],
-        };
+        let matrix = top_matrix.unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]);
         let mut font = Self {
             data,
             charstrings,
@@ -316,6 +329,7 @@ impl<D: AsRef<[u8]>> Font<D> {
             strings,
             privates,
             fd_select,
+            fd_matrices,
             charset,
             names: BTreeMap::new(),
             cids: BTreeMap::new(),
@@ -462,7 +476,28 @@ impl<D: AsRef<[u8]>> Font<D> {
         let mut machine = Machine::default();
         self.glyph(gid, fuel, &mut machine, true)?;
         machine.close();
-        Ok(Outline { ops: machine.ops })
+        let mut ops = machine.ops;
+        if let Some(Some([a, b, c, d, e, f])) = self.fd_matrices.get(self.fd_of(gid)?) {
+            let t = |p: Point| Point::new(a * p.x + c * p.y + e, b * p.x + d * p.y + f);
+            for op in &mut ops {
+                *op = match *op {
+                    Op::MoveTo(p) => Op::MoveTo(t(p)),
+                    Op::LineTo(p) => Op::LineTo(t(p)),
+                    Op::QuadTo(q, p) => Op::QuadTo(t(q), t(p)),
+                    Op::CurveTo(q, r, p) => Op::CurveTo(t(q), t(r), t(p)),
+                    Op::Close => Op::Close,
+                };
+            }
+        }
+        Ok(Outline { ops })
+    }
+
+    /// The font DICT glyph `gid` uses (0 for simple fonts).
+    fn fd_of(&self, gid: u16) -> Result<usize, Error> {
+        Ok(match &self.fd_select {
+            Some(select) => usize::from(*select.get(usize::from(gid)).ok_or(Error::Malformed)?),
+            None => 0,
+        })
     }
 
     fn glyph(
@@ -474,10 +509,7 @@ impl<D: AsRef<[u8]>> Font<D> {
     ) -> Result<(), Error> {
         let data = self.data.as_ref();
         let code = self.charstrings.get(data, usize::from(gid)).ok_or(Error::Malformed)?;
-        let fd = match &self.fd_select {
-            Some(select) => usize::from(*select.get(usize::from(gid)).ok_or(Error::Malformed)?),
-            None => 0,
-        };
+        let fd = self.fd_of(gid)?;
         let local = self.privates.get(fd).map(|p| &p.subrs);
         let context = Context { data, global: &self.global_subrs, local };
         match m.run(&context, code, 0, fuel)? {
@@ -544,6 +576,12 @@ fn read_fd_select(data: &[u8], at: usize, glyphs: usize) -> Result<Vec<u8>, Erro
                 bounds.push((usize::from(r.u16_be()?), r.u8()?));
             }
             let sentinel = usize::from(r.u16_be()?).min(glyphs);
+            // The first range starts at glyph 0 and each starts after the last (TN 5176,
+            // §19): so the ranges are disjoint and filling them is linear in the glyphs.
+            let increasing = bounds.windows(2).all(|w| matches!(w, [a, b] if a.0 < b.0));
+            if bounds.first().is_some_and(|b| b.0 != 0) || !increasing {
+                return Err(Error::Malformed);
+            }
             for (i, &(start, fd)) in bounds.iter().enumerate() {
                 let end = bounds.get(i.saturating_add(1)).map_or(sentinel, |b| b.0).min(glyphs);
                 for slot in out.get_mut(start.min(end)..end).unwrap_or_default() {

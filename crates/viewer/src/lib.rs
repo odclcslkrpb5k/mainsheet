@@ -282,8 +282,8 @@ fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if !features.is_empty() {
-        warn(&format!("mainsheet: not drawn yet on this page: {}", features.join(", ")));
+    if let Some(note) = describe(&features) {
+        warn(&format!("mainsheet: this page: {note}"));
     }
     let written = match &output {
         Some(path) => std::fs::write(path, &image),
@@ -349,4 +349,30 @@ pub fn main(format: Format) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What a page's features say, for a person: what is not drawn yet, then what was drawn
+/// differently (a substitute font) or only in part (a damaged page, or one stopped at its work
+/// allowance). `None` when there is nothing to say.
+#[must_use]
+pub fn describe(features: &[&str]) -> Option<String> {
+    let mut parts = Vec::new();
+    let missing: Vec<&str> = features
+        .iter()
+        .copied()
+        .filter(|f| !matches!(*f, "font-substituted" | "damaged" | "exhausted"))
+        .collect();
+    if !missing.is_empty() {
+        parts.push(format!("not drawn yet: {}", missing.join(", ")));
+    }
+    for (feature, note) in [
+        ("font-substituted", "substitute fonts"),
+        ("damaged", "damaged, drawn as far as it could be read"),
+        ("exhausted", "stopped at its work allowance"),
+    ] {
+        if features.contains(&feature) {
+            parts.push(note.to_owned());
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }

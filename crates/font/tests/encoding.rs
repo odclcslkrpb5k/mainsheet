@@ -13,7 +13,14 @@ fn the_encodings_select_the_glyphs_annex_d_gives() {
     assert_eq!(Base::ZapfDingbats.glyph(0x21), Some("a1"));
     assert_eq!(Base::Standard.glyph(0x00), None);
     assert_eq!(Base::MacRoman.code_of("Adieresis"), Some(0x80));
-    assert_eq!(Base::named(b"WinAnsiEncoding"), Some(Base::WinAnsi));
+    for (name, base) in [
+        (&b"StandardEncoding"[..], Base::Standard),
+        (b"WinAnsiEncoding", Base::WinAnsi),
+        (b"MacRomanEncoding", Base::MacRoman),
+        (b"MacExpertEncoding", Base::MacExpert),
+    ] {
+        assert_eq!(Base::named(name), Some(base));
+    }
     assert_eq!(Base::named(b"Identity-H"), None);
 }
 
