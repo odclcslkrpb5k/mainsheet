@@ -203,7 +203,97 @@ const CLASSES: &[Class] = &[
         name: "form fan-out",
         make: |n| document(&repeat("/X Do ", n), "<< /XObject << /X 5 0 R >> >>", &fan_out(14)),
     },
+    Class {
+        name: "images drawn small",
+        make: |n| {
+            let pixels: Vec<u8> =
+                (0..256 * 256 * 3).map(|i| u8::try_from(i % 251).unwrap_or(0)).collect();
+            document(
+                &repeat("q 100 0 0 100 50 50 cm /I Do Q ", n),
+                "<< /XObject << /I 5 0 R >> >>",
+                &[stream(
+                    "/Subtype /Image /Width 256 /Height 256 /BitsPerComponent 8 /ColorSpace /DeviceRGB",
+                    &pixels,
+                )],
+            )
+        },
+    },
+    Class {
+        name: "images drawn large",
+        make: |n| {
+            document(
+                &repeat("q 612 0 0 792 0 0 cm /I Do Q ", n),
+                "<< /XObject << /I 5 0 R >> >>",
+                &[stream(
+                    "/Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+                    &[0, 90, 180, 255],
+                )],
+            )
+        },
+    },
+    Class {
+        name: "huge empty images",
+        make: |n| {
+            document(
+                &repeat("q 64 0 0 64 50 50 cm /I Do Q ", n),
+                "<< /XObject << /I 5 0 R >> >>",
+                &[stream(
+                    "/Subtype /Image /Width 4096 /Height 4096 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+                    b"",
+                )],
+            )
+        },
+    },
+    Class {
+        name: "cmyk images",
+        make: |n| image_class(n, "/BitsPerComponent 8 /ColorSpace /DeviceCMYK", 4),
+    },
+    Class {
+        name: "16-bit images",
+        make: |n| image_class(n, "/BitsPerComponent 16 /ColorSpace /DeviceRGB", 6),
+    },
+    Class {
+        name: "devicen keyed images",
+        make: |n| {
+            let names: String =
+                (0..32).flat_map(|i| ["/C".to_owned(), i.to_string(), " ".to_owned()]).collect();
+            let key: String = (0..32).map(|_| "0 9 ").collect();
+            let dict = format!(
+                "/BitsPerComponent 8 /ColorSpace [/DeviceN [{names}] /DeviceGray 6 0 R] /Mask [{key}]"
+            );
+            image_class(n, &dict, 32)
+        },
+    },
+    Class {
+        name: "matted images",
+        make: |n| image_class(n, "/BitsPerComponent 8 /ColorSpace /DeviceCMYK /SMask 6 0 R", 4),
+    },
+    Class {
+        name: "inline images drawn",
+        make: |n| {
+            let mut unit = b"q 20 0 0 20 10 10 cm BI /W 8 /H 8 /BPC 8 /CS /RGB ID ".to_vec();
+            unit.extend((0..192).map(|i| u8::try_from(i * 7 % 256).unwrap_or(0)));
+            unit.extend_from_slice(b" EI Q ");
+            document(&unit.repeat(n), "<< >>", &[])
+        },
+    },
 ];
+
+/// A page drawing a 64 × 64 image of `bytes_per_sample` bytes a sample (`dict`) at its own
+/// size, `n` times; object 6 serves as its tint function or soft mask.
+fn image_class(n: usize, dict: &str, bytes_per_sample: usize) -> Vec<u8> {
+    let pixels: Vec<u8> =
+        (0..64 * 64 * bytes_per_sample).map(|i| u8::try_from(i % 249).unwrap_or(0)).collect();
+    let smask = stream(
+        "/Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [0 0 0 0] /FunctionType 2 /Domain [0 1] /N 1",
+        &[200u8; 64 * 64],
+    );
+    document(
+        &repeat("q 64 0 0 64 50 50 cm /I Do Q ", n),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[stream(&format!("/Subtype /Image /Width 64 /Height 64 {dict}"), &pixels), smask],
+    )
+}
 
 fn timed(bytes: &[u8], options: &Options) -> (Duration, Rendered) {
     let start = clock::Instant::now();

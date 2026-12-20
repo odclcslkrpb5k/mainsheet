@@ -45,7 +45,7 @@ pub(crate) fn pdf(f: &Fixture) -> Vec<u8> {
 }
 
 /// Appends formatted text (writing to a `String` cannot fail).
-fn put(out: &mut String, args: std::fmt::Arguments<'_>) {
+pub(crate) fn put(out: &mut String, args: std::fmt::Arguments<'_>) {
     use std::fmt::Write as _;
     if out.write_fmt(args).is_err() {
         out.clear();
@@ -53,7 +53,7 @@ fn put(out: &mut String, args: std::fmt::Arguments<'_>) {
 }
 
 /// A stream object with its length counted.
-fn stream(dict: &str, data: &str) -> String {
+pub(crate) fn stream(dict: &str, data: &str) -> String {
     format!("<< {dict} /Length {} >>\nstream\n{data}\nendstream", data.len())
 }
 
@@ -438,6 +438,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     v.push(simple("save-depth.pdf", c));
 
     text_fixtures(&mut v);
+    crate::image_fixtures::image_fixtures(&mut v);
     v
 }
 

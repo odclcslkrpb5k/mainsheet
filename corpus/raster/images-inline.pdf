@@ -1,0 +1,36 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 240 200] /Resources << /ColorSpace << /Pal [/Indexed /DeviceRGB 1 <00a0ff ff2060>] >> >> >>
+endobj
+4 0 obj
+<<  /Length 557 >>
+stream
+q 40 0 0 40 10 150 cm BI /W 4 /H 4 /BPC 8 /CS /G /F /AHx ID 00112233445566778899aabbccddeeff> EI Q
+q 40 0 0 40 60 150 cm BI /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /ASCIIHexDecode ID ff000000ff000000ffffffff> EI Q
+q 40 0 0 40 110 150 cm BI /W 2 /H 2 /BPC 8 /CS [/I /RGB 1 <ff8000 0080ff>] /F [/AHx] ID 00010100> EI Q
+0 0.5 0 rg q 40 0 0 40 160 150 cm BI /W 8 /H 2 /IM true /F /AHx ID a55a> EI Q
+q 40 0 0 40 10 90 cm BI /W 2 /H 1 /BPC 8 /CS /Pal /F /AHx ID 0001> EI Q
+q 40 0 0 40 60 90 cm BI /W 3 /H 1 /BPC 8 /CS /G ID  
+	 EI Q
+
+endstream
+endobj
+xref
+0 5
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000288 00000 n 
+trailer
+<< /Size 5 /Root 1 0 R >>
+startxref
+897
+%%EOF

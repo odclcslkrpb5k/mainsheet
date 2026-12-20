@@ -96,6 +96,19 @@ the installer prints the command.
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
 
+**Images (M5).** `mainsheet-pdf-interp` reads an image's samples, decode array, colour space
+and masks (stencil, explicit, colour key, soft with matte) once per object. To draw it, it builds
+a tile: only the part of the image that can show through the clip, converted to RGB with an
+opacity and box-filtered by exact overlap to about the size it is drawn at, so an image drawn
+small is smoothed and a huge image magnified costs only what shows. `mainsheet-raster` paints
+the tile, each device pixel taking the tile pixel under its centre, ties going to the lower
+sample as both oracles do. An image whose sides stay parallel to the device's axes is first
+fitted outward to whole pixels, as MuPDF does, so its edges are sharp and neighbouring images
+leave no seams; any other image gets anti-aliased edges. Every sample read, colour table
+entry and pixel painted is charged to the page's budget before it is done, and tiles are
+allocated fallibly. JPEG data will come from `paranoid-jpeg` (in the shared paranoid-codecs
+repository, decided 2026-12-20); CCITT, JBIG2 and JPEG 2000 are written here.
+
 **Engineer controls on this structure:**
 
 - A structure check rejects any parser crate in the viewer's dependency graph, and rejects x11rb

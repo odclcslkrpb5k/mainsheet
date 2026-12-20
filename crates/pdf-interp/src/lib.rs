@@ -13,7 +13,7 @@
 //! PDF page content (docs/plan.md §4, M2): content streams interpreted into the raster core.
 //!
 //! M2 draws paths: construction, fills, strokes, dashes, clips, the graphics state, device
-//! colour, and form `XObject`s. Anything else a page uses is recorded as a [`Feature`]: it is
+//! colour, and form `XObject`s. M4 adds text, and M5 sampled images with their masks. Anything else a page uses is recorded as a [`Feature`]: it is
 //! skipped, and the accuracy check knows not to judge that page yet.
 //!
 //! A page's work is bounded twice over: the content lexer draws on a [`ContentMeter`] for every
@@ -28,6 +28,7 @@ mod cmap;
 mod colour;
 mod features;
 mod fonts;
+mod image;
 mod interp;
 mod resources;
 

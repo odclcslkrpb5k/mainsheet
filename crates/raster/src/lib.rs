@@ -28,12 +28,14 @@ mod canvas;
 mod coverage;
 mod flatten;
 mod geom;
+mod image;
 mod num;
 mod path;
 mod stroke;
 
 pub use canvas::{Clip, Pixmap, Rgb};
 pub use geom::{Point, Transform};
+pub use image::{Image, draw_image, gridfit, visible_unit};
 pub use path::{Path, Segment};
 pub use stroke::{Cap, Dash, Join, StrokeStyle};
 

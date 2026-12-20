@@ -113,6 +113,19 @@ impl Transform {
         }
     }
 
+    /// The inverse, if there is one: `None` for a matrix that is singular or not finite.
+    #[must_use]
+    pub fn invert(&self) -> Option<Self> {
+        let det = self.a * self.d - self.b * self.c;
+        if !self.is_finite() || !det.is_normal() {
+            return None;
+        }
+        let (a, b, c, d) = (self.d / det, -self.b / det, -self.c / det, self.a / det);
+        let inverse =
+            Self { a, b, c, d, e: -(self.e * a + self.f * c), f: -(self.e * b + self.f * d) };
+        inverse.is_finite().then_some(inverse)
+    }
+
     #[must_use]
     pub fn is_finite(&self) -> bool {
         [self.a, self.b, self.c, self.d, self.e, self.f].iter().all(|v| v.is_finite())

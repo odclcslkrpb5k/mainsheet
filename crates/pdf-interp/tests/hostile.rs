@@ -117,7 +117,8 @@ fn an_inline_image_without_an_end_consumes_the_rest() {
         &[],
     );
     let r = render(&bytes, &Options::default());
-    assert!(r.features.contains(Feature::InlineImage));
+    // No bits per component and no colour space: not an image, so damaged.
+    assert!(r.features.contains(Feature::Damaged));
     assert_eq!(r.pixmap.pixel(5, 785).unwrap().0, RED);
 }
 
@@ -190,7 +191,10 @@ fn what_is_not_drawn_yet_is_named() {
         (
             b"/Im Do",
             "<< /XObject << /Im 5 0 R >> >>",
-            vec![stream("/Subtype /Image /Width 1 /Height 1", b"x")],
+            vec![stream(
+                "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JBIG2Decode",
+                b"x",
+            )],
             Feature::Image,
         ),
         (b"/Sh sh", "<< >>", vec![], Feature::Shading),

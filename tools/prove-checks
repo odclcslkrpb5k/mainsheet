@@ -201,6 +201,20 @@ plant_type3_nesting_unlimited() {
 plant_type3_uncoloured_ignored() {
   sed -i 's/^                if !self\.uncolored {$/                if !self.uncolored || self.type3_depth > 0 {/' crates/pdf-interp/src/interp.rs
 }
+# Image controls (M5): samples underpaid, the side limit gone, the whole image converted
+# whatever shows, and stencil masks painting the wrong samples.
+plant_image_samples_underpaid() {
+  sed -i 's/^        budget\.spend(x\.reads()\.saturating_mul(y\.reads())\.saturating_mul(self\.cost))?;$/        budget.spend(x.reads().saturating_mul(y.reads()).saturating_mul(self.cost.min(1)))?;/' crates/pdf-interp/src/image.rs
+}
+plant_image_side_unbounded() {
+  sed -i 's/^    u32::try_from(n)\.ok()\.filter(|n| (1\.\.=MAX_SIDE)\.contains(n))$/    u32::try_from(n).ok().filter(|n| (1..=MAX_SIDE.saturating_mul(4)).contains(n))/' crates/pdf-interp/src/image.rs
+}
+plant_image_converted_whole() {
+  sed -i 's/^                from: whole(lo \* n - 1\.0, 0, size),$/                from: whole(lo * n - 1.0, 0, 0),/; s/^                to: whole((hi \* n + 1\.0)\.ceil(), 0, size),$/                to: whole((hi * n + 1.0).ceil().max(n), 0, size),/' crates/pdf-interp/src/interp.rs
+}
+plant_stencil_paints_ones() {
+  sed -i 's/^                let painted = image\.value(image\.raw(sx, sy, 0), 0) < 0\.5;$/                let painted = image.value(image.raw(sx, sy, 0), 0) >= 0.5;/' crates/pdf-interp/src/image.rs
+}
 plant_page_cycle_unguarded() {
   sed -i 's/^            if !walk\.seen\.insert(r\.num) {$/            if !walk.seen.insert(r.num) \&\& walk.seen.is_empty() {/' crates/pdf-syntax/src/pages.rs
 }
@@ -424,6 +438,10 @@ plants=(
   "type1_subrs_unlimited|tests|hostile_fonts_are_refused_or_bounded"
   "type3_nesting_unlimited|tests|a_type3_glyph_showing_itself_stops_and_is_reported"
   "type3_uncoloured_ignored|tests|an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own"
+  "image_samples_underpaid|tests|a budget unit costs"
+  "image_side_unbounded|tests|dictionaries_that_describe_no_image_are_damaged"
+  "image_converted_whole|tests|only_the_part_that_shows_is_converted"
+  "stencil_paints_ones|tests|a_stencil_mask_paints_the_fill_colour_where_samples_are_zero"
   "release_takes_any_programs|install \(signed release, into a throwaway prefix, and out\)|took programs the stamp does not name"
   "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
 )

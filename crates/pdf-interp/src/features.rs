@@ -9,9 +9,10 @@ pub enum Feature {
     /// Text in a font this renderer cannot draw yet (a CFF, Type 1, composite or Type 3 font):
     /// it is drawn with a substitute, or not at all.
     Text,
-    /// An image `XObject` (M5).
+    /// An image `XObject`, or an image's soft or explicit mask, in a format not decoded yet:
+    /// DCT (JPEG), JPX (JPEG 2000), `CCITTFax` or JBIG2 (M5). It is not drawn.
     Image,
-    /// An inline image (M5).
+    /// An inline image in a format not decoded yet (M5). It is not drawn.
     InlineImage,
     /// A shading, with `sh` or as a pattern (M5).
     Shading,

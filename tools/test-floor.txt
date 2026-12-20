@@ -14,6 +14,7 @@ mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 21
 mainsheet-pdf-interp::hostile 19
+mainsheet-pdf-interp::images 32
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::text 22
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2

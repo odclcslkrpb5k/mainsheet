@@ -18,6 +18,7 @@
 mod check;
 mod compare;
 mod fixtures;
+mod image_fixtures;
 mod png;
 mod subset;
 

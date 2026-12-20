@@ -1,0 +1,520 @@
+//! Sampled images (ISO 32000-2 §8.9), each expectation from the standard: sample layout and
+//! bit depths, decode arrays, palettes, stencil, explicit, colour-key and soft masks, the
+//! image's placement, how it is drawn smaller than its samples, inline images, and what is
+//! refused.
+
+#[expect(dead_code, reason = "this file uses only part of the shared test writer")]
+mod support;
+
+use mainsheet_pdf_interp::{Feature, Options, Rendered};
+use support::{document, render, stream};
+
+/// A page drawing image object 5 (`dict` and raw `data`) into the square `x, y, size`
+/// (points, page origin bottom left), after `setup`.
+fn draw(setup: &str, dict: &str, data: &[u8], placement: [f64; 3]) -> Rendered {
+    draw_with(setup, dict, data, placement, &[])
+}
+
+fn draw_with(
+    setup: &str,
+    dict: &str,
+    data: &[u8],
+    [x, y, size]: [f64; 3],
+    more: &[Vec<u8>],
+) -> Rendered {
+    let content = format!("{setup} q {size} 0 0 {size} {x} {y} cm /I Do Q");
+    let mut objects = vec![stream(&format!("/Type /XObject /Subtype /Image {dict}"), data)];
+    objects.extend(more.iter().cloned());
+    render(
+        &document(content.as_bytes(), "<< /XObject << /I 5 0 R >> >>", &objects),
+        &Options::default(),
+    )
+}
+
+/// The colour at page point `(x, y)` (72 dpi: one pixel a point, rows from the top).
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn at(r: &Rendered, x: u32, y: u32) -> [u8; 3] {
+    r.pixmap.pixel(x, 792 - 1 - y).unwrap().0
+}
+
+const WHITE: [u8; 3] = [255; 3];
+
+#[test]
+fn eight_bit_grey_samples_run_left_to_right_from_the_top_row() {
+    // 2 × 2: top row 0, 85; bottom row 170, 255. The image fills 100..300 on both axes.
+    let r = draw(
+        "",
+        "/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[0, 85, 170, 255],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 150, 250), [0; 3]);
+    assert_eq!(at(&r, 250, 250), [85; 3]);
+    assert_eq!(at(&r, 150, 150), [170; 3]);
+    assert_eq!(at(&r, 250, 150), [255; 3]);
+    assert!(r.features.is_empty(), "{}", r.features);
+}
+
+#[test]
+fn every_bit_depth_reads_its_samples() {
+    // Four samples of the largest value, then zero; each row padded to a byte (§8.9.3).
+    for (bpc, data) in [
+        (1u8, vec![0b1000_0000u8]),
+        (2, vec![0b1100_0000]),
+        (4, vec![0b1111_0000]),
+        (8, vec![255, 0]),
+        (16, vec![255, 255, 0, 0]),
+    ] {
+        let dict = format!("/Width 2 /Height 1 /BitsPerComponent {bpc} /ColorSpace /DeviceGray");
+        let r = draw("", &dict, &data, [100.0, 100.0, 200.0]);
+        assert_eq!(at(&r, 150, 200), WHITE, "{bpc} bits");
+        assert_eq!(at(&r, 250, 200), [0; 3], "{bpc} bits");
+    }
+}
+
+#[test]
+fn rows_start_on_a_byte_boundary() {
+    // Three 1-bit samples a row: each row takes a byte, its last five bits unused.
+    let r = draw(
+        "",
+        "/Width 3 /Height 2 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        &[0b0101_1111, 0b1010_0000],
+        [0.0, 0.0, 300.0],
+    );
+    assert_eq!(at(&r, 50, 250), [0; 3]);
+    assert_eq!(at(&r, 150, 250), WHITE);
+    assert_eq!(at(&r, 50, 50), WHITE);
+    assert_eq!(at(&r, 150, 50), [0; 3]);
+}
+
+#[test]
+fn a_decode_array_maps_samples_into_its_range() {
+    let r = draw(
+        "",
+        "/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Decode [1 0 0 1 0.5 0.5]",
+        &[0, 0, 0, 255, 255, 255],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 150, 200), [255, 0, 128]);
+    assert_eq!(at(&r, 250, 200), [0, 255, 128]);
+}
+
+#[test]
+fn an_indexed_image_draws_its_palette_and_clamps_indices() {
+    // Two colours; index 3 lies beyond hival and takes the last colour.
+    let r = draw(
+        "",
+        "/Width 3 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 1 <ff0000 0000ff>]",
+        &[0, 1, 3],
+        [0.0, 100.0, 300.0],
+    );
+    assert_eq!(at(&r, 50, 200), [255, 0, 0]);
+    assert_eq!(at(&r, 150, 200), [0, 0, 255]);
+    assert_eq!(at(&r, 250, 200), [0, 0, 255]);
+}
+
+#[test]
+fn a_cmyk_image_converts_as_cmyk_colour_does() {
+    let r = draw(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK",
+        &[255, 0, 0, 0],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 200, 200), [0, 255, 255]);
+}
+
+#[test]
+fn a_stencil_mask_paints_the_fill_colour_where_samples_are_zero() {
+    let dict = "/Width 2 /Height 1 /ImageMask true";
+    let r = draw("1 0 0 rg", dict, &[0b0100_0000], [100.0, 100.0, 200.0]);
+    assert_eq!(at(&r, 150, 200), [255, 0, 0]);
+    assert_eq!(at(&r, 250, 200), WHITE);
+    // Decode [1 0] paints where samples are one.
+    let r =
+        draw("0 0 1 rg", &format!("{dict} /Decode [1 0]"), &[0b0100_0000], [100.0, 100.0, 200.0]);
+    assert_eq!(at(&r, 150, 200), WHITE);
+    assert_eq!(at(&r, 250, 200), [0, 0, 255]);
+}
+
+#[test]
+fn a_stencil_mask_in_a_pattern_colour_is_named_not_drawn() {
+    let r = draw(
+        "/Pattern cs /P scn",
+        "/Width 1 /Height 1 /ImageMask true",
+        &[0],
+        [100.0, 100.0, 200.0],
+    );
+    assert!(r.features.contains(Feature::Pattern));
+    assert_eq!(at(&r, 200, 200), WHITE);
+}
+
+#[test]
+fn a_colour_key_mask_leaves_matching_samples_unpainted() {
+    let r = draw(
+        "0 1 0 rg 0 0 612 792 re f",
+        "/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Mask [10 20]",
+        &[15, 30],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 150, 200), [0, 255, 0]);
+    assert_eq!(at(&r, 250, 200), [30; 3]);
+}
+
+#[test]
+fn an_explicit_mask_finer_than_its_image_keeps_its_detail() {
+    // A one-sample black image; its 2 × 1 mask paints only the left half.
+    let mask =
+        stream("/Type /XObject /Subtype /Image /Width 2 /Height 1 /ImageMask true", &[0b0100_0000]);
+    let r = draw_with(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Mask 6 0 R",
+        &[0],
+        [100.0, 100.0, 200.0],
+        &[mask],
+    );
+    assert_eq!(at(&r, 150, 200), [0; 3]);
+    assert_eq!(at(&r, 250, 200), WHITE);
+}
+
+#[test]
+fn a_soft_mask_gives_each_sample_its_opacity() {
+    let smask = stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[255, 128],
+    );
+    let r = draw_with(
+        "",
+        "/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /SMask 6 0 R",
+        &[0, 0],
+        [100.0, 100.0, 200.0],
+        &[smask],
+    );
+    assert_eq!(at(&r, 150, 200), [0; 3]);
+    assert_eq!(at(&r, 250, 200), [127; 3]);
+}
+
+#[test]
+fn a_matte_is_taken_out_of_preblended_colours() {
+    // Black pre-blended with a white matte at opacity 128/255 is 127; drawn over white it
+    // comes back to 127, not lighter.
+    let smask = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [1]",
+        &[128],
+    );
+    let r = draw_with(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /SMask 6 0 R",
+        &[127],
+        [100.0, 100.0, 200.0],
+        &[smask],
+    );
+    let [v, ..] = at(&r, 200, 200);
+    assert!((126..=128).contains(&v), "{v}");
+}
+
+#[test]
+fn the_fill_opacity_applies_to_images() {
+    let content = "/H gs q 200 0 0 200 100 100 cm /I Do Q";
+    let bytes = document(
+        content.as_bytes(),
+        "<< /XObject << /I 5 0 R >> /ExtGState << /H << /ca 0.5 >> >> >>",
+        &[stream(
+            "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0],
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert_eq!(at(&r, 200, 200), [127; 3]);
+}
+
+#[test]
+fn an_image_is_clipped() {
+    let r = draw(
+        "0 0 150 792 re W n",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[0],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 120, 200), [0; 3]);
+    assert_eq!(at(&r, 200, 200), WHITE);
+}
+
+#[test]
+fn an_axis_aligned_image_is_fitted_outward_to_whole_pixels() {
+    // From 100.3 to 199.6: drawn over pixels 100 to 199 in full, with no anti-aliased edge.
+    let content = "q 99.3 0 0 99.3 100.3 100.3 cm /I Do Q";
+    let bytes = document(
+        content.as_bytes(),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[stream(
+            "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0],
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert_eq!(r.pixmap.pixel(100, 792 - 200).unwrap().0, [0; 3]);
+    assert_eq!(r.pixmap.pixel(199, 792 - 101).unwrap().0, [0; 3]);
+    assert_eq!(r.pixmap.pixel(99, 792 - 150).unwrap().0, WHITE);
+    assert_eq!(r.pixmap.pixel(200, 792 - 150).unwrap().0, WHITE);
+}
+
+#[test]
+fn a_mirrored_image_shows_its_samples_mirrored() {
+    let content = "q -200 0 0 200 300 100 cm /I Do Q";
+    let bytes = document(
+        content.as_bytes(),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[stream(
+            "/Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0, 255],
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert_eq!(at(&r, 150, 200), WHITE);
+    assert_eq!(at(&r, 250, 200), [0; 3]);
+}
+
+#[test]
+fn an_image_drawn_smaller_than_its_samples_averages_them() {
+    // A 1-bit checker of 64 × 64 samples drawn over 16 × 16 pixels: each pixel averages a
+    // 4 × 4 block, half white.
+    let checker: Vec<u8> =
+        (0..64).flat_map(|row| [if row % 2 == 0 { 0x55 } else { 0xaa }; 8]).collect();
+    let r = draw(
+        "",
+        "/Width 64 /Height 64 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        &checker,
+        [100.0, 100.0, 16.0],
+    );
+    for (x, y) in [(101, 101), (108, 108), (115, 114)] {
+        let [v, ..] = at(&r, x, y);
+        assert!((127..=128).contains(&v), "({x}, {y}): {v}");
+    }
+}
+
+#[test]
+fn a_fractional_reduction_weighs_samples_by_overlap() {
+    // Three samples over two pixels: the first pixel is sample 0 and half of sample 1.
+    let r = draw(
+        "",
+        "/Width 3 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[0, 255, 90],
+        [100.0, 100.0, 2.0],
+    );
+    let [left, ..] = at(&r, 100, 100);
+    let [right, ..] = at(&r, 101, 100);
+    assert_eq!(left, 85);
+    assert_eq!(right, 145);
+}
+
+#[test]
+fn short_data_draws_zeros_for_the_rest_and_is_named() {
+    let r = draw(
+        "",
+        "/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[255, 255, 255],
+        [100.0, 100.0, 200.0],
+    );
+    assert!(r.features.contains(Feature::Damaged));
+    assert_eq!(at(&r, 150, 150), WHITE);
+    assert_eq!(at(&r, 250, 150), [0; 3]);
+}
+
+#[test]
+fn an_image_in_a_format_not_decoded_yet_is_named_not_drawn() {
+    let r = draw(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JPXDecode",
+        &[0],
+        [100.0, 100.0, 200.0],
+    );
+    assert!(r.features.contains(Feature::Image), "{}", r.features);
+    assert_eq!(at(&r, 200, 200), WHITE);
+}
+
+#[test]
+fn dictionaries_that_describe_no_image_are_damaged() {
+    for dict in [
+        "/Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        "/Width 0 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        "/Width 2000000 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        "/Width 1 /Height 1 /BitsPerComponent 3 /ColorSpace /DeviceGray",
+        "/Width 1 /Height 1 /BitsPerComponent 8",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /Pattern",
+        "/Width 1 /Height 1 /BitsPerComponent 16 /ColorSpace [/Indexed /DeviceRGB 0 <000000>]",
+    ] {
+        let r = draw("", dict, &[0, 0], [100.0, 100.0, 200.0]);
+        assert!(r.features.contains(Feature::Damaged), "{dict}: {}", r.features);
+        assert_eq!(at(&r, 200, 200), WHITE, "{dict}");
+    }
+}
+
+#[test]
+fn a_huge_image_drawn_small_is_subsampled_within_its_budget() {
+    // 2^40 samples over a page: each pixel reads at most 4 × 4 of them.
+    let r = draw(
+        "",
+        "/Width 1048576 /Height 1048576 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        b"",
+        [0.0, 0.0, 612.0],
+    );
+    assert!(!r.features.contains(Feature::Exhausted), "{}", r.features);
+    assert!(r.work < 1 << 26, "{}", r.work);
+    assert_eq!(at(&r, 300, 300), [0; 3]);
+}
+
+#[test]
+fn a_sheared_image_builds_a_tile_no_larger_than_the_page_allows() {
+    // A thin sheared sliver whose visible part bounds the whole of a 2^30-sample image.
+    let content = "q 65536 65536 65536 65537 0 0 cm /I Do Q";
+    let bytes = document(
+        content.as_bytes(),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[stream(
+            "/Subtype /Image /Width 32768 /Height 32768 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+            b"",
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert!(!r.features.contains(Feature::Exhausted), "{}", r.features);
+}
+
+#[test]
+fn a_singular_transform_draws_nothing() {
+    let content = "q 0 0 0 0 100 100 cm /I Do Q";
+    let bytes = document(
+        content.as_bytes(),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[stream(
+            "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0],
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert_eq!(at(&r, 100, 100), WHITE);
+}
+
+#[test]
+fn an_inline_image_may_not_refer_to_objects() {
+    // Content streams cannot hold references (§8.9.7): a mask or palette named by one would
+    // otherwise be decoded again for every inline image.
+    let bytes = document(
+        b"q 100 0 0 100 100 100 cm BI /W 1 /H 1 /BPC 8 /CS /G /SMask 5 0 R ID \x00 EI Q",
+        "<< >>",
+        &[stream(
+            "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0],
+        )],
+    );
+    let r = render(&bytes, &Options::default());
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+    assert_eq!(at(&r, 150, 150), WHITE);
+}
+
+#[test]
+fn an_image_xobject_names_no_resources() {
+    // The image is cached and drawn from any resources: a named space would mean different
+    // things in different forms.
+    let r = draw(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /Pal",
+        &[0],
+        [100.0, 100.0, 200.0],
+    );
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+}
+
+#[test]
+fn a_short_soft_mask_reads_zeros_for_the_rest() {
+    let smask = stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        &[255],
+    );
+    let r = draw_with(
+        "",
+        "/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /SMask 6 0 R",
+        &[0, 0],
+        [100.0, 100.0, 200.0],
+        &[smask],
+    );
+    assert_eq!(at(&r, 150, 200), [0; 3]);
+    assert_eq!(at(&r, 250, 200), WHITE);
+}
+
+#[test]
+fn a_matte_is_taken_out_in_the_image_colour_space() {
+    // CMYK black (k = 1) pre-blended with a matte of no ink at opacity 128/255 is k = 128/255;
+    // recovered in CMYK it is full black again, drawn at that opacity over white.
+    let smask = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [0 0 0 0]",
+        &[128],
+    );
+    let r = draw_with(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /SMask 6 0 R",
+        &[0, 0, 0, 128],
+        [100.0, 100.0, 200.0],
+        &[smask],
+    );
+    let [v, ..] = at(&r, 200, 200);
+    assert!((126..=128).contains(&v), "{v}");
+}
+
+#[test]
+fn only_the_part_that_shows_is_converted() {
+    // A 4000 × 4000 image magnified so that one sample covers more than the page: building
+    // the visible part reads a few samples, not sixteen million.
+    let r = draw(
+        "",
+        "/Width 4000 /Height 4000 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        b"",
+        [0.0, 0.0, 4_000_000.0],
+    );
+    assert!(!r.features.contains(Feature::Exhausted));
+    assert!(r.work < 1 << 24, "{}", r.work);
+}
+
+#[test]
+fn an_image_drawn_many_times_is_decoded_once() {
+    let draws = |n: usize| {
+        let content = "q 10 0 0 10 0 0 cm /I Do Q ".repeat(n);
+        let pixels = vec![7u8; 64 * 64 * 3];
+        let bytes = document(
+            content.as_bytes(),
+            "<< /XObject << /I 5 0 R >> >>",
+            &[stream(
+                "/Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace /DeviceRGB",
+                &pixels,
+            )],
+        );
+        render(&bytes, &Options::default()).work
+    };
+    let (one, two) = (draws(1), draws(2));
+    // The second draw costs its tile and pixels; decoding (a unit per 64 bytes) is not repeated.
+    assert!(two - one < one, "one {one}, two {two}");
+}
+
+#[test]
+fn inline_images_take_abbreviated_and_full_names() {
+    let content = b"q 100 0 0 100 100 100 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q \
+q 100 0 0 100 300 100 cm BI /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray ID \x00 EI Q \
+q 100 0 0 100 100 300 cm BI /W 1 /H 1 /BPC 8 /CS /P ID \x01 EI Q";
+    let bytes = document(
+        content,
+        "<< /ColorSpace << /P [/Indexed /DeviceRGB 1 <000000 00ff00>] >> >>",
+        &[],
+    );
+    let r = render(&bytes, &Options::default());
+    assert!(r.features.is_empty(), "{}", r.features);
+    assert_eq!(at(&r, 150, 150), [255, 0, 0]);
+    assert_eq!(at(&r, 350, 150), [0; 3]);
+    assert_eq!(at(&r, 150, 350), [0, 255, 0]);
+}
+
+#[test]
+fn an_inline_image_in_a_format_not_decoded_yet_is_named() {
+    let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /DCT ID \xff\xd8 EI", "<< >>", &[]);
+    let r = render(&bytes, &Options::default());
+    assert!(r.features.contains(Feature::InlineImage), "{}", r.features);
+}

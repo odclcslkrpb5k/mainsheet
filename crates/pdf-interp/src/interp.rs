@@ -15,6 +15,7 @@ use mainsheet_raster::{
 use crate::colour::{Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
+use crate::image::{Axis, Image, Region, Source, Unread};
 use crate::resources::Resources;
 
 mod text;
@@ -25,6 +26,12 @@ mod text;
 const OPERATOR_COST: usize = 32;
 /// The budget charged for each form drawn, besides its operators.
 const FORM_COST: u64 = 64;
+/// The budget charged for each image drawn, besides its samples and pixels: placing it and
+/// allocating its tile.
+const IMAGE_COST: u64 = 64;
+/// Tile pixels allowed beyond twice the page's pixel count: room for a small image's whole
+/// tile whatever the page size (64 KiB pixels, 256 KiB of tile).
+const TILE_SLACK: u64 = 1 << 16;
 
 /// Deepest nesting of `q` without `Q`; deeper saves are ignored (and their `Q`s with them).
 const MAX_SAVES: usize = 256;
@@ -285,7 +292,7 @@ struct Form {
 #[derive(Debug, Clone)]
 enum XObject {
     Form(Rc<Form>),
-    Image,
+    Image(Result<Rc<Image>, Unread>),
     Other,
 }
 
@@ -352,7 +359,7 @@ fn last_name(operands: &[Object]) -> Option<&[u8]> {
 }
 
 /// The numbers in an array, or `None` if anything in it is not one.
-fn number_array(object: &Object) -> Option<Vec<f64>> {
+pub(crate) fn number_array(object: &Object) -> Option<Vec<f64>> {
     object.as_array()?.iter().map(Object::as_number).collect()
 }
 
@@ -459,7 +466,7 @@ impl Interp<'_, '_, '_> {
                 }
             }
             b"sh" => self.features.add(Feature::Shading),
-            b"BI" => self.features.add(Feature::InlineImage),
+            b"BI" => self.inline_image(op, resources)?,
             // Text (§9).
             b"BT" | b"ET" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tf" | b"Tr" | b"Ts" | b"Td"
             | b"TD" | b"Tm" | b"T*" | b"Tj" | b"TJ" | b"'" | b"\"" => {
@@ -826,7 +833,9 @@ impl Interp<'_, '_, '_> {
             kind
         };
         match kind {
-            XObject::Image => self.features.add(Feature::Image),
+            XObject::Image(Ok(image)) => self.draw_image(&image)?,
+            XObject::Image(Err(Unread::Unsupported)) => self.features.add(Feature::Image),
+            XObject::Image(Err(Unread::Invalid)) => self.features.add(Feature::Damaged),
             XObject::Other => {}
             XObject::Form(form) => {
                 if form.optional {
@@ -849,17 +858,146 @@ impl Interp<'_, '_, '_> {
         Ok(())
     }
 
-    /// An `XObject` read once: a form decoded, with its attributes; an image only noted.
+    /// An `XObject` read once: a form decoded, with its attributes; an image decoded, with its
+    /// masks.
     fn read_xobject(&mut self, object: &Object) -> Result<XObject, Exhausted> {
         self.budget.spend(1)?;
         let Ok(Object::Stream(stream)) = self.doc.resolve(object) else {
             return Ok(XObject::Other);
         };
         match stream.dict.name(b"Subtype") {
-            Some(b"Image") => Ok(XObject::Image),
+            Some(b"Image") => {
+                let decoded = self.doc.stream_data(&stream);
+                self.budget.spend_usize(decoded.data.len() / 64)?;
+                let image = crate::image::read(
+                    self.doc,
+                    Source::XObject,
+                    &stream.dict,
+                    decoded,
+                    &mut self.budget,
+                    &mut self.features,
+                )?;
+                Ok(XObject::Image(image.map(Rc::new)))
+            }
             Some(b"Form") => Ok(XObject::Form(self.form(&stream)?)),
             _ => Ok(XObject::Other),
         }
+    }
+
+    /// An inline image (§8.9.7): read, drawn, and forgotten.
+    fn inline_image(&mut self, op: &Operation<'_>, resources: &Resources) -> Result<(), Exhausted> {
+        let (Some(Object::Dict(dict)), Some(data)) = (op.operands.first(), op.inline_data) else {
+            self.features.add(Feature::Damaged);
+            return Ok(());
+        };
+        let decoded = self.doc.inline_image_data(dict, data);
+        self.budget.spend_usize(decoded.data.len() / 64)?;
+        match crate::image::read(
+            self.doc,
+            Source::Inline(resources),
+            dict,
+            decoded,
+            &mut self.budget,
+            &mut self.features,
+        )? {
+            Ok(image) => self.draw_image(&image),
+            Err(Unread::Unsupported) => {
+                self.features.add(Feature::InlineImage);
+                Ok(())
+            }
+            Err(Unread::Invalid) => {
+                self.features.add(Feature::Damaged);
+                Ok(())
+            }
+        }
+    }
+
+    /// Draws an image into the unit square under the current transform (§8.9.5): only the
+    /// part that can show is converted, reduced by a whole factor per axis to about the size
+    /// it is drawn at.
+    fn draw_image(&mut self, image: &Image) -> Result<(), Exhausted> {
+        self.budget.spend(IMAGE_COST)?;
+        let fill = if image.is_stencil() {
+            if matches!(*self.gs.fill.space, Space::Pattern) {
+                self.features.add(Feature::Pattern);
+                return Ok(());
+            }
+            self.gs.fill.rgb()
+        } else {
+            Rgb::BLACK
+        };
+        // A singular transform maps the image onto a line or a point: nothing to draw.
+        if self.gs.ctm.invert().is_none() {
+            return Ok(());
+        }
+        let place = mainsheet_raster::gridfit(&self.gs.ctm);
+        let Some([u0, v0, u1, v1]) =
+            mainsheet_raster::visible_unit(&self.pixmap, &self.gs.clip, &place)
+        else {
+            return Ok(());
+        };
+        let (gw, gh) = image.grid;
+        // Along each side, as many tile pixels as device pixels when the image is drawn
+        // smaller than its samples (fitted images are a whole number of pixels), otherwise
+        // one per sample. Tile rows run down from the top of the unit square (v = 1); one
+        // pixel of margin keeps the edges' samples.
+        let side = |grid: u32, device: f64| {
+            if f64::from(grid) > device { whole(device.ceil(), 1, grid) } else { grid }
+        };
+        let axis = |grid: u32, size: u32, lo: f64, hi: f64| {
+            let n = f64::from(size);
+            Axis {
+                grid,
+                size,
+                from: whole(lo * n - 1.0, 0, size),
+                to: whole((hi * n + 1.0).ceil(), 0, size),
+            }
+        };
+        let (mut wide, mut high) =
+            (side(gw, place.a.hypot(place.b)), side(gh, place.c.hypot(place.d)));
+        let mut region =
+            Region { x: axis(gw, wide, u0, u1), y: axis(gh, high, 1.0 - v1, 1.0 - v0) };
+        // A tile is never much larger than the page: a sheared or rotated image's visible part
+        // can bound far more of it than shows, so past the limit the tile is coarser.
+        let limit = u64::from(self.pixmap.width())
+            .saturating_mul(u64::from(self.pixmap.height()))
+            .saturating_mul(2)
+            .saturating_add(TILE_SLACK);
+        let pixels = |r: &Region| {
+            u64::from(r.x.to.saturating_sub(r.x.from))
+                .saturating_mul(u64::from(r.y.to.saturating_sub(r.y.from)))
+        };
+        let count = pixels(&region);
+        if count > limit {
+            #[expect(clippy::cast_precision_loss, reason = "a ratio of pixel counts")]
+            #[expect(clippy::as_conversions, reason = "a ratio of pixel counts")]
+            let shrink = (limit as f64 / count as f64).sqrt();
+            wide = whole(f64::from(wide) * shrink, 1, wide);
+            high = whole(f64::from(high) * shrink, 1, high);
+            region = Region { x: axis(gw, wide, u0, u1), y: axis(gh, high, 1.0 - v1, 1.0 - v0) };
+        }
+        let Some((rgba, width, height)) = image.tile(region, fill, &mut self.budget)? else {
+            return Ok(());
+        };
+        let (Region { x, y }, sx, sy) =
+            (region, f64::from(region.x.size), f64::from(region.y.size));
+        let tile = Transform::new(
+            1.0 / sx,
+            0.0,
+            0.0,
+            -1.0 / sy,
+            f64::from(x.from) / sx,
+            1.0 - f64::from(y.from) / sy,
+        );
+        mainsheet_raster::draw_image(
+            &mut self.pixmap,
+            &mainsheet_raster::Image { width, height, rgba: &rgba },
+            &place,
+            &tile,
+            self.gs.fill_alpha,
+            &self.gs.clip,
+            &mut self.budget,
+        )
     }
 
     fn form(&mut self, stream: &Stream) -> Result<Rc<Form>, Exhausted> {
@@ -925,6 +1063,12 @@ impl Interp<'_, '_, '_> {
         self.pending_clip = pending;
         result
     }
+}
+
+/// `v` rounded down to a whole number in `lo..=hi`; NaN gives `lo`.
+pub(crate) fn whole(v: f64, lo: u32, hi: u32) -> u32 {
+    let v = if v.is_nan() { 0.0 } else { v.floor() };
+    to_u32(v.clamp(0.0, f64::from(u32::MAX))).unwrap_or(0).clamp(lo, hi.max(lo))
 }
 
 fn cap(v: f64) -> Cap {

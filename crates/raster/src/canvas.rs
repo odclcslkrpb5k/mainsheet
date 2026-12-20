@@ -25,6 +25,11 @@ pub struct Pixmap {
     data: Vec<u8>,
 }
 
+/// Budget per image pixel painted: placing it in the image, sampling and blending it, about
+/// what that costs against a solid pixel's one unit (tests/scaling.rs in mainsheet-pdf-interp
+/// measures it).
+const IMAGE_PIXEL_COST: u64 = 4;
+
 /// `a·b/255`, rounded.
 fn mul(a: u8, b: u8) -> u8 {
     let p = u32::from(a).saturating_mul(u32::from(b)).saturating_add(128);
@@ -155,6 +160,61 @@ impl Pixmap {
                         x = x.saturating_add(1);
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Paints `spans` with a colour and opacity per pixel from `sample(x, y)`, times the
+    /// constant opacity `alpha` and the clip's coverage.
+    pub(crate) fn paint_image(
+        &mut self,
+        spans: &Spans,
+        alpha: f64,
+        clip: &Clip,
+        budget: &mut Budget,
+        mut sample: impl FnMut(i32, i32) -> ([u8; 3], u8),
+    ) -> Result<(), Exhausted> {
+        let alpha = if alpha.is_nan() { 1.0 } else { alpha.clamp(0.0, 1.0) };
+        let global = u8::try_from(round_u32(alpha * 255.0)).unwrap_or(u8::MAX);
+        if global == 0 {
+            return Ok(());
+        }
+        let device =
+            PixelBox { x0: 0, y0: 0, x1: u32_to_i32(self.width), y1: u32_to_i32(self.height) };
+        let visible = clip.bounds().map_or(device, |c| c.intersect(&device));
+        for span in &spans.spans {
+            if span.y < visible.y0 || span.y >= visible.y1 {
+                continue;
+            }
+            let x0 = span.x.max(visible.x0);
+            let x1 = span.x.saturating_add(span.len).min(visible.x1);
+            if x0 >= x1 {
+                continue;
+            }
+            let n = u64::try_from(x1.saturating_sub(x0)).unwrap_or(0);
+            budget.spend(n.saturating_mul(IMAGE_PIXEL_COST))?;
+            let a = mul(span.alpha, global);
+            let (Some(start), Some(end)) =
+                (offset(self.width, x0, span.y, 3), offset(self.width, x1, span.y, 3))
+            else {
+                continue;
+            };
+            let Some(row) = self.data.get_mut(start..end) else { continue };
+            let full = clip.shows_fully(span.y, x0, x1);
+            let mut x = x0;
+            for px in row.as_chunks_mut::<3>().0 {
+                let (colour, own) = sample(x, span.y);
+                let shown = if full { a } else { mul(a, clip.coverage(x, span.y)) };
+                let a = mul(shown, own);
+                if a == u8::MAX {
+                    *px = colour;
+                } else if a > 0 {
+                    for (d, s) in px.iter_mut().zip(colour) {
+                        *d = blend(s, *d, a);
+                    }
+                }
+                x = x.saturating_add(1);
             }
         }
         Ok(())

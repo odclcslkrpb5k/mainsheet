@@ -302,6 +302,22 @@ impl<'a> Document<'a> {
         decode_stream(self.data, &resolved, self.limits, &self.meter)
     }
 
+    /// An inline image's data (§8.9.7), decoded through the filters its dictionary names: by
+    /// `/F` and `/DP` or their full names, with abbreviated filter names allowed. Drawn from
+    /// the document's meter, as stream data is.
+    #[must_use]
+    pub fn inline_image_data(&self, dict: &Dict, data: &[u8]) -> Decoded {
+        let mut entries = Vec::new();
+        for (full, short) in [(&b"Filter"[..], &b"F"[..]), (b"DecodeParms", b"DP")] {
+            if let Some(value) = dict.get(full).or_else(|| dict.get(short)) {
+                let value = self.resolve(value).unwrap_or(Object::Null);
+                entries.push((Name(full.to_vec()), value));
+            }
+        }
+        let stream = Stream { dict: Dict(entries), start: 0, len: data.len() };
+        decode_stream(data, &stream, self.limits, &self.meter)
+    }
+
     fn endstream_index(&self) -> &[usize] {
         self.endstreams.get_or_init(|| {
             // One pass over the file, paid for once.

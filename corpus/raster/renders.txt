@@ -53,3 +53,13 @@ text-modes.pdf 72 14335c760ff43a87
 text-modes.pdf 150 c25c226d5e486423
 text-transform.pdf 72 65bd186f2e2a1575
 text-transform.pdf 150 4382990e2fe5e072
+images-depth.pdf 72 6e2a68dcbdfe72ad
+images-depth.pdf 150 1ac678098a070ec0
+images-masks.pdf 72 eb81c6b80ca15b28
+images-masks.pdf 150 8f23ab7032ab0826
+images-transform.pdf 72 c0658f6d46e3e6b8
+images-transform.pdf 150 1fe7773fbd14deca
+images-rotated-page.pdf 72 93ce39ec4c4f3e7b
+images-rotated-page.pdf 150 b73a71c5fe0c9cdc
+images-inline.pdf 72 a81cf53a650a76d5
+images-inline.pdf 150 5f08309ace6646c1
