@@ -526,9 +526,21 @@ pub(crate) fn decode_stream(
             Err(e) => return fail(e),
         };
         let limit = limits.max_stream_bytes.min(meter.decoded_remaining());
-        let decoded = mainsheet_filters::decode(filter, &filter_params, &current, limit);
+        // Flate's blocks are charged as they are read, from what the document has left; then
+        // they are drawn from the meter with the bytes read and written.
+        let mut blocks = 0u64;
+        let allowance = u64::try_from(meter.work_remaining()).unwrap_or(u64::MAX);
+        let decoded = mainsheet_filters::decode_metered(
+            filter,
+            &filter_params,
+            &current,
+            limit,
+            allowance,
+            &mut blocks,
+        );
         meter.spend_decoded(decoded.data.len());
-        if !meter.work(current.len().saturating_add(decoded.data.len())) {
+        let blocks = usize::try_from(blocks).unwrap_or(usize::MAX);
+        if !meter.work(current.len().saturating_add(decoded.data.len()).saturating_add(blocks)) {
             return fail(mainsheet_filters::Error::OutputLimit { limit });
         }
         if decoded.problem == Some(mainsheet_filters::Error::Unsupported) {

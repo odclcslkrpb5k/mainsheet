@@ -70,7 +70,7 @@
 bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
 filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
-filters: mainsheet_filters::decode -> core::panicking::panic_const::panic_const_add_overflow
+filters: mainsheet_filters::decode_metered -> core::panicking::panic_const::panic_const_add_overflow
 font: <[f64]>::rotate_right -> core::panicking::panic
 font: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
 font: <alloc::collections::btree::map::IntoIter<u16, alloc::vec::Vec<f64>>>::dying_next -> core::option::unwrap_failed

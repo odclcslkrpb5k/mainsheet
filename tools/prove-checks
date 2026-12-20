@@ -164,6 +164,9 @@ plant_arena_reuses_across_classes() {
 plant_codec_threads_enabled() {
   sed -i 's/^paranoid-jpeg\.workspace = true$/paranoid-jpeg = { workspace = true, features = ["threads"] }/' crates/pdf-interp/Cargo.toml
 }
+plant_flate_blocks_uncharged() {
+  sed -i 's/^            let out = paranoid_inflate::zlib_metered(input, limit, max_work, work);$/            let out = paranoid_inflate::zlib_metered(input, limit, !0, \&mut (max_work \& *work));/' crates/filters/src/lib.rs
+}
 plant_lzw_early_change_ignored() {
   sed -i 's/^            let variant = paranoid_lzw::Variant::pdf(params\.early_change);$/            let variant = paranoid_lzw::Variant::pdf(!params.early_change);/' crates/filters/src/lib.rs
 }
@@ -406,6 +409,7 @@ plants=(
   "filter_allows_fd3|tests|allows_only_reads_and_writes_on_the_three_standard_descriptors"
   "arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded"
   "lzw_early_change_ignored|tests|round_trips"
+  "flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build"
   "codec_threads_enabled|structure|the threads feature of a paranoid codec is on"
   "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
   "xref_prev_loop_unguarded|tests|a_prev_loop_ends"

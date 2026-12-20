@@ -130,9 +130,25 @@ impl Decoded {
 /// Decodes `input` through one filter, with its parameters, keeping at most `limit` bytes.
 #[must_use]
 pub fn decode(filter: Filter, params: &Params, input: &[u8], limit: usize) -> Decoded {
+    decode_metered(filter, params, input, limit, u64::MAX, &mut 0)
+}
+
+/// [`decode`], with Flate's deflate blocks charged as they are read against `max_work` and added
+/// to `work` (paranoid-inflate's meter: an empty dynamic block is about 11 bytes and three table
+/// builds, some 50 times an ordinary byte's cost). The bytes read and written are the caller's to
+/// charge. Past the allowance, Flate stops with [`Error::Flate`] of `WorkLimit`.
+#[must_use]
+pub fn decode_metered(
+    filter: Filter,
+    params: &Params,
+    input: &[u8],
+    limit: usize,
+    max_work: u64,
+    work: &mut u64,
+) -> Decoded {
     let decoded = match filter {
         Filter::Flate => {
-            let out = paranoid_inflate::zlib(input, limit);
+            let out = paranoid_inflate::zlib_metered(input, limit, max_work, work);
             // A wrong checksum over complete data is common in real files and harmless here.
             let problem = match out.problem {
                 Some(paranoid_inflate::Error::ChecksumMismatch { .. }) | None => None,

@@ -854,3 +854,65 @@ fn image_data_stops_before_a_final_dct_filter_with_its_own_parameters() {
     assert_eq!(data, b"A");
     assert!(params.is_none());
 }
+
+/// A zlib stream of `blocks` empty dynamic-Huffman blocks (literal 0 and end-of-block with 1-bit
+/// codes, one distance code), then an empty final fixed block.
+fn empty_dynamic_blocks(blocks: usize) -> Vec<u8> {
+    // The order code-length code lengths are sent in (RFC 1951 §3.2.7).
+    const ORDER: [usize; 18] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1];
+    let mut bits: Vec<bool> = Vec::new();
+    let mut put = |value: u32, count: u32| {
+        for i in 0..count {
+            bits.push((value >> i) & 1 == 1);
+        }
+    };
+    for _ in 0..blocks {
+        put(0, 1); // not final
+        put(2, 2); // dynamic
+        put(0, 5); // 257 literal/length codes
+        put(0, 5); // 1 distance code
+        put(14, 4); // 18 code-length code lengths
+        for symbol in ORDER {
+            put(u32::from(symbol == 1 || symbol == 18), 3);
+        }
+        put(0, 1); // literal 0: length 1
+        put(1, 1); // 18: 138 zeros
+        put(127, 7);
+        put(1, 1); // 18: 117 zeros
+        put(106, 7);
+        put(0, 1); // end of block: length 1
+        put(0, 1); // the distance code: length 1
+        put(1, 1); // end of block
+    }
+    put(1, 1); // final
+    put(1, 2); // fixed
+    put(0, 7); // end of block
+    let mut out = vec![0x78, 0x01];
+    out.extend(
+        bits.chunks(8).map(|byte| byte.iter().rev().fold(0u8, |b, &bit| (b << 1) | u8::from(bit))),
+    );
+    out.extend([0, 0, 0, 1]); // the Adler-32 of nothing
+    out
+}
+
+#[test]
+fn empty_deflate_blocks_are_charged_for_the_tables_they_build() {
+    // 100 000 empty dynamic blocks, 1.1 MB: reading and writing it costs about a million units,
+    // building its 300 000 tables about a hundred times that (paranoid-inflate's
+    // DYNAMIC_BLOCK_WORK, 1024 a block). An allowance of 64 a byte cannot pay for the tables.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
+        .object(2, "<</Type /Pages /Kids [] /Count 0>>");
+    pdf.stream(3, "/Filter /FlateDecode", &empty_dynamic_blocks(100_000));
+    pdf.classic_xref("<</Size 4 /Root 1 0 R>>", 0);
+    let tight = Limits { work_floor: 1 << 20, ..Limits::default() };
+    let doc = Document::open(&pdf.bytes, tight).unwrap();
+    let Object::Stream(s) = obj(&doc, 3) else { panic!("object 3 is not a stream") };
+    let data = doc.stream_data(&s);
+    assert!(data.problem.is_some(), "the tables were not charged");
+    // The default floor (256 Mi units) pays for them: the stream is valid and empty.
+    let doc = open(&pdf.bytes);
+    let Object::Stream(s) = obj(&doc, 3) else { panic!("object 3 is not a stream") };
+    let data = doc.stream_data(&s);
+    assert_eq!((data.problem, data.data.len()), (None, 0));
+}
