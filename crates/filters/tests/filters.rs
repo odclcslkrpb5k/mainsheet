@@ -411,7 +411,7 @@ fn a_truncated_last_row_decodes_what_is_there_and_says_so() {
 #[test]
 fn every_error_has_a_message() {
     let errors = [
-        Error::Flate(mainsheet_flate::Error::Truncated),
+        Error::Flate(paranoid_inflate::Error::Truncated),
         Error::MissingEnd,
         Error::BadInput { at: 3 },
         Error::BadCode { at: 4 },

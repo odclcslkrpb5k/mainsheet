@@ -12,7 +12,8 @@ license.workspace = true
 test = false
 
 [dependencies]
-mainsheet-flate.workspace = true
+paranoid-inflate.workspace = true
+paranoid-lzw.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

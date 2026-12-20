@@ -15,7 +15,7 @@ test = false
 mainsheet-filters.workspace = true
 
 [dev-dependencies]
-mainsheet-flate.workspace = true
+paranoid-inflate.workspace = true
 proptest.workspace = true
 miniz_oxide.workspace = true
 

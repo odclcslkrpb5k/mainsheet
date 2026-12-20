@@ -159,14 +159,13 @@ plant_arena_reuses_across_classes() {
     crates/sandbox/src/arena.rs
 }
 # --- M1: codecs and PDF structure ------------------------------------------------------------
-plant_inflate_distance_unchecked() {
-  sed -i 's/^                \.checked_sub(distance)$/                .checked_sub(distance.min(available))/' crates/flate/src/lib.rs
-}
-plant_inflate_limit_ignored() {
-  sed -i 's/^        if wanted > self\.limit {$/        if wanted > self.limit.saturating_add(usize::MAX) {/' crates/flate/src/lib.rs
+# Inflate's own plants moved to paranoid-codecs with it (2026-12-20); this one checks that
+# Mainsheet passes PDF's EarlyChange through.
+plant_codec_threads_enabled() {
+  sed -i 's/^paranoid-jpeg\.workspace = true$/paranoid-jpeg = { workspace = true, features = ["threads"] }/' crates/pdf-interp/Cargo.toml
 }
 plant_lzw_early_change_ignored() {
-  sed -i 's/^        Filter::Lzw => lzw::decode(input, params\.early_change, limit),$/        Filter::Lzw => lzw::decode(input, true, limit),/' crates/filters/src/lib.rs
+  sed -i 's/^            let variant = paranoid_lzw::Variant::pdf(params\.early_change);$/            let variant = paranoid_lzw::Variant::pdf(!params.early_change);/' crates/filters/src/lib.rs
 }
 plant_png_up_uses_left() {
   sed -i 's/^                    2 => x\.wrapping_add(b),$/                    2 => x.wrapping_add(c),/' crates/filters/src/predictor.rs
@@ -406,9 +405,8 @@ plants=(
   "take_reads_one_short|tests|reads_in_order_and_reports_the_end|any_sequence_of_reads_stays_in_bounds"
   "filter_allows_fd3|tests|allows_only_reads_and_writes_on_the_three_standard_descriptors"
   "arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded"
-  "inflate_distance_unchecked|tests|a_reference_before_the_start_is_refused"
-  "inflate_limit_ignored|tests|the_limit_stops_output_exactly_there|a_bomb_is_stopped_at_the_limit"
   "lzw_early_change_ignored|tests|round_trips"
+  "codec_threads_enabled|structure|the threads feature of a paranoid codec is on"
   "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
   "xref_prev_loop_unguarded|tests|a_prev_loop_ends"
   "repair_disabled|tests|wrong_offsets_are_repaired_by_scanning|a_file_with_no_table_at_all_is_repaired"

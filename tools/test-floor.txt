@@ -4,7 +4,6 @@ mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
-mainsheet-flate::inflate 22
 mainsheet-font::cff 29
 mainsheet-font::encoding 2
 mainsheet-font::fuel 2

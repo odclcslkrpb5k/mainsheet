@@ -19,7 +19,6 @@
 use std::fmt;
 
 mod ascii;
-mod lzw;
 mod predictor;
 mod run_length;
 
@@ -70,7 +69,7 @@ impl Default for Params {
 /// Why decoding stopped before a clean end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    Flate(mainsheet_flate::Error),
+    Flate(paranoid_inflate::Error),
     /// The input ended without its end-of-data marker; everything before it was kept.
     MissingEnd,
     /// A byte that the encoding does not allow.
@@ -133,15 +132,25 @@ impl Decoded {
 pub fn decode(filter: Filter, params: &Params, input: &[u8], limit: usize) -> Decoded {
     let decoded = match filter {
         Filter::Flate => {
-            let out = mainsheet_flate::zlib(input, limit);
+            let out = paranoid_inflate::zlib(input, limit);
             // A wrong checksum over complete data is common in real files and harmless here.
             let problem = match out.problem {
-                Some(mainsheet_flate::Error::ChecksumMismatch { .. }) | None => None,
+                Some(paranoid_inflate::Error::ChecksumMismatch { .. }) | None => None,
                 Some(e) => Some(Error::Flate(e)),
             };
             Decoded::new(out.data, problem)
         }
-        Filter::Lzw => lzw::decode(input, params.early_change, limit),
+        Filter::Lzw => {
+            let variant = paranoid_lzw::Variant::pdf(params.early_change);
+            let out = paranoid_lzw::decode(input, variant, limit);
+            let problem = out.problem.map(|e| match e {
+                paranoid_lzw::Error::MissingEnd => Error::MissingEnd,
+                paranoid_lzw::Error::BadCode { at } => Error::BadCode { at },
+                paranoid_lzw::Error::OutputLimit { limit } => Error::OutputLimit { limit },
+                paranoid_lzw::Error::AllocationFailed => Error::AllocationFailed,
+            });
+            Decoded::new(out.data, problem)
+        }
         Filter::Ascii85 => ascii::decode_85(input, limit),
         Filter::AsciiHex => ascii::decode_hex(input, limit),
         Filter::RunLength => run_length::decode(input, limit),

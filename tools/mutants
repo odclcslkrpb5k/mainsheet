@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 unset CARGO_TARGET_DIR
 packages=("$@")
 if ((${#packages[@]} == 0)); then
-  packages=(mainsheet-bytes mainsheet-flate mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp)
+  packages=(mainsheet-bytes mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp)
 fi
 args=()
 for p in "${packages[@]}"; do args+=(--package "$p"); done

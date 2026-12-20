@@ -55,7 +55,7 @@ awk '
   /^\[workspace\.dependencies\]$/ { deps = 1; next }
   /^\[/ { deps = 0 }
   deps && /^[a-zA-Z0-9_-]+ *=/ && !/path *=/ {
-    codecs = $0 ~ /^paranoid-jpeg = \{ git = "https:\/\/github\.com\/odclcslkrpb5k\/paranoid-codecs", rev = "[0-9a-f]+" \}$/
+    codecs = $0 ~ /^paranoid-[a-z]+ = \{ git = "https:\/\/github\.com\/odclcslkrpb5k\/paranoid-codecs", rev = "[0-9a-f]+" \}$/
     if (!codecs && $0 !~ /version *= *"=/ && $0 !~ /^[a-zA-Z0-9_-]+ *= *"=/) {
       printf "structure: Cargo.toml: not an exact pin: %s\n", $0; bad = 1 } }
   END { exit bad }' Cargo.toml || fail=1
@@ -105,8 +105,10 @@ done <<<"$uses"
 #    crates built on mainsheet-display may reach, and the family's codecs, which come only from
 #    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md).
 x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
-codecs_rev=$(sed -nE 's|^paranoid-jpeg = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml)
-[[ -n "$codecs_rev" ]] || bad "Cargo.toml: paranoid-jpeg is not pinned to a full commit of paranoid-codecs"
+codecs_revs=$(sed -nE 's|^paranoid-[a-z]+ = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml | sort -u)
+codecs_rev=$(head -n1 <<<"$codecs_revs")
+[[ -n "$codecs_rev" ]] || bad "Cargo.toml: the codecs are not pinned to a full commit of paranoid-codecs"
+(($(grep -c . <<<"$codecs_revs") <= 1)) || bad "Cargo.toml: the codecs are pinned to more than one commit: $(paste -sd ' ' <<<"$codecs_revs")"
 codecs_source="(https://github.com/odclcslkrpb5k/paranoid-codecs?rev=$codecs_rev#${codecs_rev:0:8})"
 cargo fetch --locked --quiet
 for dir in "${product_crates[@]}"; do
@@ -114,7 +116,7 @@ for dir in "${product_crates[@]}"; do
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
-  for codec in paranoid-jpeg paranoid-pixels; do
+  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-lzw; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
   if grep -q '^mainsheet-display ' <<<"$tree"; then
@@ -128,7 +130,7 @@ done
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|flate|bytes) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|bytes)|paranoid-[a-z]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do
@@ -138,6 +140,17 @@ done
 for manifest in crates/*/Cargo.toml; do
   case "$manifest" in crates/display/Cargo.toml | crates/probe/Cargo.toml) continue ;; esac
   if grep -qE '^x11rb' "$manifest"; then bad "$manifest: only crates/display may use x11rb"; fi
+done
+
+# 5d. No thread from a codec (docs/plan.md §5; owner, 2026-12-20): the render helper's strict
+#     seccomp permits no clone, so paranoid-codecs' optional `threads` feature is never on, by
+#     any route, in any product crate's graph.
+for dir in "${product_crates[@]}"; do
+  name=$(sed -nE 's/^name = "([^"]+)"/\1/p' "$dir/Cargo.toml" | head -n1)
+  if cargo tree --locked -e features --target x86_64-unknown-linux-gnu -p "$name" --prefix none \
+    | grep -qF 'feature "threads"'; then
+    bad "$name: the threads feature of a paranoid codec is on: the render helper may not create threads"
+  fi
 done
 
 # 5c. The reviewed lists in docs/dependencies.md name exactly the third-party crates the shipped

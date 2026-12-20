@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 mode=${1:-print}
 record=docs/panic-sites.txt
 target=.cache/panic-sites-target
-crates=(mainsheet-bytes mainsheet-flate mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp
+crates=(mainsheet-bytes mainsheet-filters mainsheet-pdf-syntax mainsheet-raster mainsheet-pdf-interp
   mainsheet-ipc mainsheet-pdf-render mainsheet-font)
 
 # Panic entry points: core's panicking module, and the std and alloc functions that end in one.
@@ -46,7 +46,9 @@ inventory() {
       }' "$ll" |
       c++filt |
       # Hashes and generic arguments vary with unrelated changes: drop them.
-      sed -E 's/::h[0-9a-f]{16}//g; s/\[[0-9a-f]{16}\]//g' |
+      # A crate's disambiguator follows its name and prints without leading zeros (1 to 16 hex
+      # digits): only that shape, so that a slice type such as `[f64]` is kept.
+      sed -E 's/::h[0-9a-f]{16}//g; s/([A-Za-z_][A-Za-z0-9_]*)\[[0-9a-f]{1,16}\]::/\1::/g' |
       # A crate with no panic sites is fine: grep's "nothing selected" status must not end the
       # loop (under pipefail it would, silently, at the first such crate).
       { grep -E $'\t('"$entries"')' || true; } |

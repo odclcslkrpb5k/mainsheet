@@ -86,7 +86,7 @@ fn empty_fixed_blocks_cost_no_more_than_their_size() {
     for (i, b) in bits.iter().enumerate() {
         packed[i / 8] |= b << (i % 8);
     }
-    let out = within_seconds(5, || mainsheet_flate::inflate(&packed, 1 << 20));
+    let out = within_seconds(5, || paranoid_inflate::inflate(&packed, 1 << 20));
     assert_eq!(out.problem, None);
     assert_eq!(out.data, b"");
 }

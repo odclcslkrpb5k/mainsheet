@@ -10,7 +10,7 @@ add one. Each entry names:
 
 ## Runtime crates
 
-The crates that touch document bytes (`mainsheet-bytes`, `-flate`, `-filters`, `-pdf-syntax`,
+The crates that touch document bytes (`mainsheet-bytes`, `-filters`, `-pdf-syntax`,
 `-pdf-interp`, `-raster`, `-ipc`, `-pdf-render`) and the sandbox depend on nothing outside the
 workspace. The render helper links no third-party code at all. `tools/check-structure` rule 5
 enforces this; rule 5b keeps x11rb inside `mainsheet-display` and out of every helper.
@@ -20,14 +20,18 @@ Raw syscalls are made with inline `asm!` in `crates/sandbox/src/sys.rs`, not thr
 exit, prctl, close_range, prlimit64, memfd_create, fcntl, ftruncate, lseek, mmap, poll and dup2.
 
 **The family's shared codecs (owner, 2026-12-20).** `mainsheet-pdf-interp` decodes JPEG
-(`DCTDecode`) data with `paranoid-jpeg`, from the family's `paranoid-codecs` repository
+(`DCTDecode`) data with `paranoid-jpeg`, and `mainsheet-filters` decodes `FlateDecode` and
+`LZWDecode` with `paranoid-inflate` and `paranoid-lzw` (Mainsheet's own inflate and LZW, moved
+there on 2026-12-20 so that Cartouche's PNG and GIF share them), all from the family's
+`paranoid-codecs` repository
 (github.com/odclcslkrpb5k/paranoid-codecs), pinned to one full commit in `Cargo.toml`. It is not
 third-party code in the sense above: it is written to the same standard as this repository
 (no `unsafe` at all, no dependencies but its sibling `paranoid-pixels`, the paranoid lint set,
 a no-panic inventory, fuzzing, mutation testing, planted-bug proofs), its output matches
 libjpeg-turbo exactly at every DCT scale, and every bound it has (side, pixels, block visits) is
 set here from the page's budget. `tools/check-structure` rule 5 admits exactly
-`paranoid-jpeg` and `paranoid-pixels` at the pinned commit and nothing else from that source;
+the codec crates at the one pinned commit and nothing else from that source; rule 5d refuses
+the codecs' optional `threads` feature anywhere (the render helper may not create threads);
 `deny.toml` allows that one git source. Moving the pin is a review: read the codecs diff
 between the commits, then rerun the raster check and the hostile corpus. MIT, by the owner;
 its IDCT is derived from the Independent JPEG Group's software, acknowledged in
@@ -35,8 +39,10 @@ THIRD-PARTY-NOTICES.
 
 | Crate | Pinned commit | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-jpeg` | `226d3f6b` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
-| `paranoid-pixels` | `226d3f6b` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
+| `paranoid-jpeg` | `2936b40a` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
+| `paranoid-pixels` | `2936b40a` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
+| `paranoid-inflate` | `2936b40a` | `mainsheet-filters`, `mainsheet-pdf-syntax` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
+| `paranoid-lzw` | `2936b40a` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
 
 The viewer side has one dependency: the X11 protocol.
 
@@ -84,7 +90,7 @@ These are never linked into a program.
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
 | `proptest` | =1.12.0 | `mainsheet-bytes` tests | Property tests for every parser (TS-16). The family already uses and vets it (Cartouche, Jackstay). `default-features = false`, `std` only. It brings rand, rand_chacha, rand_xorshift, regex-syntax, unarray, bitflags, num-traits and others, plus libc through getrandom, test side only. | quickcheck: less control over shrinking and strategies |
-| `miniz_oxide` | =0.9.1 | `mainsheet-flate`, `mainsheet-filters` and `mainsheet-pdf-syntax` tests; the `inflate` fuzz target | The reference deflate, for differential tests of our inflate: everything it compresses, at every level, must inflate back exactly, and wherever both decode arbitrary input cleanly they must agree. It also writes the compressed streams the PDF tests build. Pure Rust, `default-features = false` with `with-alloc`, which brings only `adler2`. Licence MIT OR Zlib OR Apache-2.0. | Committed test vectors only: they cannot cover every compression level and random input |
+| `miniz_oxide` | =0.9.1 | `mainsheet-filters`, `mainsheet-pdf-syntax`, `mainsheet-pdf` and `mainsheet-pdf-render` tests | Writes the compressed streams the PDF tests build (the differential tests of inflate itself moved to paranoid-codecs with it). Pure Rust, `default-features = false` with `with-alloc`, which brings only `adler2`. Licence MIT OR Zlib OR Apache-2.0. | Committed test vectors only: they cannot cover every compression level and random input |
 | `libfuzzer-sys` | =0.4.13 | `fuzz/` (own workspace and lockfile) | cargo-fuzz's libFuzzer binding (TS-16). It builds libFuzzer (C++) with `cc` at build time and is licensed NCSA, a reviewed exception in `deny.toml`. Never shipped. | honggfuzz, afl.rs: no simpler, and the family standardised on cargo-fuzz |
 
 ## Spike-only crates
