@@ -1,0 +1,15 @@
+JPEG inputs for the images-jpeg.pdf raster fixture (crates/pdf-draw/src/image_fixtures.rs).
+
+Source: fixtures/photo-bacon.jpg in github.com/odclcslkrpb5k/paranoid-codecs, a photo of the
+owner's dog taken by the owner, cleared by them for public distribution (2026-12-20), with its
+metadata stripped. Made in that repository's build container with libjpeg-turbo 2.1.5:
+
+  djpeg -scale 1/16 -ppm photo-bacon.jpg > small.ppm         (500 x 282)
+  baseline.jpg     cjpeg -quality 85 small.ppm
+  progressive.jpg  jpegtran -progressive baseline.jpg
+  grey.jpg         cjpeg -quality 85 -grayscale small.ppm
+  444.jpg          cjpeg -quality 85 -sample 1x1 small.ppm
+  rgb.jpg          cjpeg -quality 85 -rgb small.ppm
+  restart.jpg      cjpeg -quality 85 -restart 1 small.ppm
+  truncated.jpg    the first 60% of baseline.jpg
+  mask.jpg         cjpeg -quality 90 -grayscale of paranoid-codecs-bench synthetic 64 64 3

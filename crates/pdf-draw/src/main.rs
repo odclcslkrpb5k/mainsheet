@@ -260,7 +260,9 @@ mod tests {
             let pages = doc.pages().unwrap();
             assert_eq!(pages.len(), 1, "{}", f.name);
             let rendered = render_page(&doc, &pages[0], &Options::default()).unwrap();
-            assert_eq!(rendered.features.to_string(), "-", "{}", f.name);
+            // The truncated JPEG is damaged on purpose, and says so; nothing else is missing.
+            let expected = if f.name == "images-jpeg-truncated.pdf" { "damaged" } else { "-" };
+            assert_eq!(rendered.features.to_string(), expected, "{}", f.name);
         }
     }
 

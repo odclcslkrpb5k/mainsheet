@@ -514,7 +514,49 @@ q 100 0 0 100 100 300 cm BI /W 1 /H 1 /BPC 8 /CS /P ID \x01 EI Q";
 
 #[test]
 fn an_inline_image_in_a_format_not_decoded_yet_is_named() {
-    let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /DCT ID \xff\xd8 EI", "<< >>", &[]);
+    let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /JPXDecode ID \x00 EI", "<< >>", &[]);
     let r = render(&bytes, &Options::default());
     assert!(r.features.contains(Feature::InlineImage), "{}", r.features);
+}
+
+#[test]
+fn a_mask_not_flagged_as_an_image_mask_gives_opacity() {
+    // A 1-bit DeviceGray /Mask without /ImageMask: white shows the image, black hides it (as
+    // both oracles draw pdf.js issue 6621), the reverse of an image mask.
+    let mask = stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        &[0b0100_0000],
+    );
+    let r = draw_with(
+        "",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Mask 6 0 R",
+        &[0],
+        [100.0, 100.0, 200.0],
+        &[mask],
+    );
+    assert_eq!(at(&r, 150, 200), WHITE);
+    assert_eq!(at(&r, 250, 200), [0; 3]);
+}
+
+/// One row of the page, `y` points from the bottom, pixels `x0..x1`, as grey levels.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn row(r: &Rendered, y: u32, x0: u32, x1: u32) -> Vec<u8> {
+    (x0..x1).map(|x| r.pixmap.pixel(x, 792 - 1 - y).unwrap().0[0]).collect()
+}
+
+#[test]
+fn an_image_enlarged_up_to_twice_is_smoothed_as_mupdf_smooths() {
+    // Black then white (two rows of it, so both axes are enlarged alike), drawn 4 pixels wide: MuPDF's bilinear blend (positions half a sample
+    // back, 14-bit fixed point, truncated) gives 0, 63, 191, 255. PDFium agrees.
+    let dict = "/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray";
+    let r = draw("", dict, &[0, 255, 0, 255], [100.0, 100.0, 4.0]);
+    assert_eq!(row(&r, 101, 100, 104), [0, 63, 191, 255]);
+    // Enlarged 2.5 times: drawn as blocks, as both oracles do (the middle pixel's centre lies
+    // exactly between the samples: the tie goes to the first).
+    let r = draw("", dict, &[0, 255, 0, 255], [100.0, 100.0, 5.0]);
+    assert_eq!(row(&r, 101, 100, 105), [0, 0, 0, 255, 255]);
+    // Unless it asks for interpolation.
+    let r = draw("", &format!("{dict} /Interpolate true"), &[0, 255, 0, 255], [100.0, 100.0, 5.0]);
+    let smooth = row(&r, 101, 100, 105);
+    assert!(smooth.iter().any(|&v| v != 0 && v != 255), "{smooth:?}");
 }

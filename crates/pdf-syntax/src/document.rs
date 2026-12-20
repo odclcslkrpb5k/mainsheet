@@ -307,6 +307,34 @@ impl<'a> Document<'a> {
     /// the document's meter, as stream data is.
     #[must_use]
     pub fn inline_image_data(&self, dict: &Dict, data: &[u8]) -> Decoded {
+        let stream = Stream { dict: self.inline_filters(dict), start: 0, len: data.len() };
+        decode_stream(data, &stream, self.limits, &self.meter)
+    }
+
+    /// An image stream's data for its image codec: decoded through every filter but a last
+    /// one that is an image codec (`DCTDecode`), which is returned with its parameters for the
+    /// caller to run. Without such a filter, the data is decoded through them all.
+    #[must_use]
+    pub fn image_data(&self, stream: &Stream) -> ImageData {
+        let mut resolved = stream.clone();
+        for key in [&b"Filter"[..], b"DecodeParms"] {
+            if let Some(value @ Object::Ref(_)) = stream.dict.get(key) {
+                let value = self.resolve(value).unwrap_or(Object::Null);
+                resolved.dict.0.push((Name(key.to_vec()), value));
+            }
+        }
+        self.split_codec(self.data, resolved)
+    }
+
+    /// [`Document::image_data`] for an inline image's dictionary and data.
+    #[must_use]
+    pub fn inline_image_codec_data(&self, dict: &Dict, data: &[u8]) -> ImageData {
+        let stream = Stream { dict: self.inline_filters(dict), start: 0, len: data.len() };
+        self.split_codec(data, stream)
+    }
+
+    /// An inline image's filters and their parameters, under their full names.
+    fn inline_filters(&self, dict: &Dict) -> Dict {
         let mut entries = Vec::new();
         for (full, short) in [(&b"Filter"[..], &b"F"[..]), (b"DecodeParms", b"DP")] {
             if let Some(value) = dict.get(full).or_else(|| dict.get(short)) {
@@ -314,8 +342,47 @@ impl<'a> Document<'a> {
                 entries.push((Name(full.to_vec()), value));
             }
         }
-        let stream = Stream { dict: Dict(entries), start: 0, len: data.len() };
-        decode_stream(data, &stream, self.limits, &self.meter)
+        Dict(entries)
+    }
+
+    /// Decodes `stream` (in `data`) through its filters, stopping before a last image codec.
+    fn split_codec(&self, data: &[u8], mut stream: Stream) -> ImageData {
+        // The filters and their parameters as aligned lists (a lone filter or dictionary is a
+        // list of one), each entry resolved: a filter named by a reference is still a filter.
+        let list = |key: &[u8]| -> Vec<Object> {
+            match stream.dict.get(key).map(|v| self.resolve(v).unwrap_or(Object::Null)) {
+                Some(Object::Array(items)) => {
+                    items.iter().map(|v| self.resolve(v).unwrap_or(Object::Null)).collect()
+                }
+                Some(Object::Null) | None => Vec::new(),
+                Some(other) => vec![other],
+            }
+        };
+        let mut filters = list(b"Filter");
+        let mut params = list(b"DecodeParms");
+        let is_dct = |o: &Object| matches!(o.as_name(), Some(b"DCTDecode" | b"DCT"));
+        if !filters.last().is_some_and(is_dct) {
+            return ImageData {
+                data: decode_stream(data, &stream, self.limits, &self.meter),
+                codec: None,
+            };
+        }
+        // The codec's parameters are those at its own place in the list; the rest go with the
+        // filters before it.
+        let at = filters.len().saturating_sub(1);
+        filters.truncate(at);
+        let codec_params = if params.len() > at { params.swap_remove(at) } else { Object::Null };
+        params.truncate(at);
+        stream.dict.0.retain(|(k, _)| k.as_bytes() != b"Filter" && k.as_bytes() != b"DecodeParms");
+        if !filters.is_empty() {
+            stream.dict.0.push((Name(b"Filter".to_vec()), Object::Array(filters)));
+            stream.dict.0.push((Name(b"DecodeParms".to_vec()), Object::Array(params)));
+        }
+        let codec_params = if let Object::Dict(d) = codec_params { d } else { Dict(Vec::new()) };
+        ImageData {
+            data: decode_stream(data, &stream, self.limits, &self.meter),
+            codec: Some((ImageCodec::Dct, codec_params)),
+        }
     }
 
     fn endstream_index(&self) -> &[usize] {
@@ -398,6 +465,22 @@ fn endstream_in_index(document: &Document<'_>, data: &[u8], from: usize) -> Opti
     } else {
         NoResolver.endstream_after(data, from)
     }
+}
+
+/// An image codec run by the caller, not here: its output depends on the size an image is
+/// drawn at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageCodec {
+    /// `DCTDecode`: baseline and progressive JPEG.
+    Dct,
+}
+
+/// An image's data, decoded through its filters up to its image codec, if it has one, with
+/// that codec's parameters (`/DecodeParms`).
+#[derive(Debug)]
+pub struct ImageData {
+    pub data: Decoded,
+    pub codec: Option<(ImageCodec, Dict)>,
 }
 
 /// Decodes a stream's data through its `/Filter` chain with `/DecodeParms`. Every stage pays

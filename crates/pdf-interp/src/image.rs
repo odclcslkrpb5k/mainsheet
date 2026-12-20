@@ -163,6 +163,8 @@ pub(crate) struct Image {
     /// The grid tiles are built on: the larger of the image's and its mask's size on each
     /// axis, so a mask finer than its image keeps its detail.
     pub(crate) grid: (u32, u32),
+    /// Whether it asks to be interpolated (`/Interpolate`): smoothed however far enlarged.
+    pub(crate) interpolate: bool,
     /// Budget per sample position a tile reads: what reading and converting one costs here.
     cost: u64,
 }
@@ -211,6 +213,15 @@ fn has_reference(object: &Object) -> bool {
     }
 }
 
+/// The layout of samples decoded by an image codec (JPEG): their size and components, a byte
+/// each.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Shape {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) components: usize,
+}
+
 /// Why an image is not drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unread {
@@ -239,6 +250,7 @@ pub(crate) fn read(
     source: Source<'_>,
     dict: &Dict,
     decoded: Decoded,
+    shape: Option<Shape>,
     budget: &mut Budget,
     features: &mut Features,
 ) -> Result<Result<Image, Unread>, Exhausted> {
@@ -255,7 +267,12 @@ pub(crate) fn read(
     else {
         return Ok(Err(Unread::Invalid));
     };
+    // Decoded JPEG samples have their own size at the scale they were decoded at.
+    let (width, height) = shape.map_or((width, height), |s| (s.width, s.height));
     let stencil = matches!(get(b"ImageMask", b"IM"), Some(Object::Bool(true)));
+    if stencil && shape.is_some() {
+        return Ok(Err(Unread::Invalid));
+    }
     let decode_array = get(b"Decode", b"D").and_then(|d| crate::interp::number_array(&d));
     let image = if stencil {
         let decode = match decode_array.as_deref() {
@@ -265,20 +282,19 @@ pub(crate) fn read(
         let Some(samples) = Samples::new(width, height, 1, 1, decoded.data, decode) else {
             return Ok(Err(Unread::Invalid));
         };
-        let cost = SAMPLE_COST.saturating_add(COMPONENT_COST);
-        Image { samples, kind: Kind::Stencil, alpha: Alpha::Opaque, grid: (width, height), cost }
+        Image::stencil(samples)
     } else {
-        let Some(bpc) = get(b"BitsPerComponent", b"BPC")
-            .and_then(|b| b.as_int())
-            .and_then(|b| u8::try_from(b).ok())
-            .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16))
-        else {
-            return Ok(Err(Unread::Invalid));
+        let bpc = match shape {
+            Some(_) => Some(8),
+            None => get(b"BitsPerComponent", b"BPC")
+                .and_then(|b| b.as_int())
+                .and_then(|b| u8::try_from(b).ok())
+                .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16)),
         };
+        let Some(bpc) = bpc else { return Ok(Err(Unread::Invalid)) };
         let Some(cs) = get(b"ColorSpace", b"CS") else { return Ok(Err(Unread::Invalid)) };
-        let space = match source {
-            Source::XObject => Space::parse(&cs, &mut NoNames(doc), features),
-            Source::Inline(resources) => Space::parse(&cs, &mut (doc, resources), features),
+        let Some(space) = image_space(doc, source, &cs, shape, features) else {
+            return Ok(Err(Unread::Invalid));
         };
         if let Space::Indexed { lookup, .. } = &space {
             budget.spend_usize(lookup.len() / 64)?;
@@ -324,8 +340,17 @@ pub(crate) fn read(
             Alpha::Opaque | Alpha::Key(_) => (width, height),
         };
         let cost = sample_cost(&table, &alpha, comps);
-        Image { samples, kind: Kind::Colour { space, table }, alpha, grid, cost }
+        Image {
+            samples,
+            kind: Kind::Colour { space, table },
+            alpha,
+            grid,
+            interpolate: false,
+            cost,
+        }
     };
+    let mut image = image;
+    image.interpolate = matches!(get(b"Interpolate", b"I"), Some(Object::Bool(true)));
     if damaged || !image.samples.complete() {
         features.add(Feature::Damaged);
     }
@@ -353,6 +378,34 @@ fn sample_cost(table: &Table, alpha: &Alpha, comps: usize) -> u64 {
         }),
     };
     SAMPLE_COST.saturating_add(colour).saturating_add(masking)
+}
+
+/// An image's colour space, read through `source`'s names. Decoded JPEG samples (`shape`) win
+/// over a colour space that disagrees with their component count, as other readers do: the
+/// device space with as many components, noted as damaged. `None` if there is none.
+fn image_space(
+    doc: &Document<'_>,
+    source: Source<'_>,
+    cs: &Object,
+    shape: Option<Shape>,
+    features: &mut Features,
+) -> Option<Space> {
+    let space = match source {
+        Source::XObject => Space::parse(cs, &mut NoNames(doc), features),
+        Source::Inline(resources) => Space::parse(cs, &mut (doc, resources), features),
+    };
+    match shape {
+        Some(s) if s.components != space.components() => {
+            features.add(Feature::Damaged);
+            match s.components {
+                1 => Some(Space::Gray),
+                3 => Some(Space::Rgb),
+                4 => Some(Space::Cmyk),
+                _ => None,
+            }
+        }
+        _ => Some(space),
+    }
 }
 
 /// The precomputed conversion for `space`'s samples, where they are small enough to table.
@@ -402,22 +455,49 @@ fn alpha(
     features: &mut Features,
 ) -> Result<Alpha, Exhausted> {
     let get = |key: &[u8]| dict.get(key).and_then(|v| doc.resolve(v).ok());
+    // A mask's samples, with their size when a JPEG gave them (eight bits, one component).
     let mut stream_data = |s: &mainsheet_pdf_syntax::Stream, features: &mut Features| {
-        let decoded = doc.stream_data(s);
-        budget.spend_usize(decoded.data.len() / 64)?;
-        let unsupported = decoded.problem == Some(FilterError::Unsupported);
-        note_mask_problem(decoded.problem, features);
-        Ok((decoded.data, unsupported))
+        let image = doc.image_data(s);
+        budget.spend_usize(image.data.data.len() / 64)?;
+        let mut unsupported = image.data.problem == Some(FilterError::Unsupported);
+        note_mask_problem(image.data.problem, features);
+        let mut size = None;
+        let mut data = image.data.data;
+        if let Some((_, params)) = image.codec {
+            match crate::jpeg::decode(&data, &params, paranoid_jpeg::Scale::Full, budget)? {
+                crate::jpeg::Outcome::Image(j) if j.components == 1 => {
+                    if !j.complete {
+                        features.add(Feature::Damaged);
+                    }
+                    size = Some((j.width, j.height));
+                    data = j.samples;
+                }
+                crate::jpeg::Outcome::TooLarge => {
+                    features.add(Feature::Image);
+                    unsupported = true;
+                }
+                crate::jpeg::Outcome::Image(_) | crate::jpeg::Outcome::Invalid => {
+                    features.add(Feature::Damaged);
+                    unsupported = true;
+                }
+            }
+        }
+        Ok((data, unsupported, size))
     };
     if let Some(Object::Stream(s)) = get(b"SMask") {
         let mask_get = |full: &[u8]| entry(doc, &s.dict, full, full);
-        let (data, unsupported) = stream_data(&s, features)?;
-        let width = side(mask_get(b"Width"));
-        let height = side(mask_get(b"Height"));
-        let bpc = mask_get(b"BitsPerComponent")
-            .and_then(|b| b.as_int())
-            .and_then(|b| u8::try_from(b).ok())
-            .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16));
+        let (data, unsupported, size) = stream_data(&s, features)?;
+        let (width, height, bpc) = match size {
+            Some((w, h)) => (Some(w), Some(h), Some(8)),
+            None => (
+                side(mask_get(b"Width")),
+                side(mask_get(b"Height")),
+                mask_get(b"BitsPerComponent")
+                    .and_then(|b| b.as_int())
+                    .and_then(|b| u8::try_from(b).ok())
+                    .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16)),
+            ),
+        };
         let decode =
             match mask_get(b"Decode").and_then(|d| crate::interp::number_array(&d)).as_deref() {
                 Some([lo, hi]) => vec![[*lo, *hi]],
@@ -437,7 +517,7 @@ fn alpha(
     match get(b"Mask") {
         Some(Object::Stream(s)) => {
             let mask_get = |full: &[u8]| entry(doc, &s.dict, full, full);
-            let (data, unsupported) = stream_data(&s, features)?;
+            let (data, unsupported, size) = stream_data(&s, features)?;
             let decode = match mask_get(b"Decode")
                 .and_then(|d| crate::interp::number_array(&d))
                 .as_deref()
@@ -445,9 +525,35 @@ fn alpha(
                 Some([lo, hi]) => vec![[*lo, *hi]],
                 _ => vec![[0.0, 1.0]],
             };
-            Ok(match (side(mask_get(b"Width")), side(mask_get(b"Height"))) {
-                (Some(w), Some(h)) if !unsupported => {
-                    Samples::new(w, h, 1, 1, data, decode).map_or(Alpha::Opaque, Alpha::Mask)
+            let (width, height) = size.map_or_else(
+                || (side(mask_get(b"Width")), side(mask_get(b"Height"))),
+                |(w, h)| (Some(w), Some(h)),
+            );
+            if matches!(mask_get(b"ImageMask"), Some(Object::Bool(true))) {
+                // An image mask is one bit a sample (§8.9.6.3), painted where it decodes to 0: a
+                // JPEG cannot be one.
+                return Ok(match (width, height) {
+                    (Some(w), Some(h)) if !unsupported && size.is_none() => {
+                        Samples::new(w, h, 1, 1, data, decode).map_or(Alpha::Opaque, Alpha::Mask)
+                    }
+                    _ => Alpha::Opaque,
+                });
+            }
+            // A mask that is not flagged as an image mask is a greyscale image: both oracles
+            // take its samples as opacity, as a soft mask's (pdf.js issue 6621: a 1-bit
+            // DeviceGray mask on a JPEG, white where the seal shows).
+            let bpc = if size.is_some() {
+                Some(8)
+            } else {
+                mask_get(b"BitsPerComponent")
+                    .and_then(|b| b.as_int())
+                    .and_then(|b| u8::try_from(b).ok())
+                    .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16))
+            };
+            Ok(match (width, height, bpc) {
+                (Some(w), Some(h), Some(bpc)) if !unsupported => {
+                    Samples::new(w, h, bpc, 1, data, decode)
+                        .map_or(Alpha::Opaque, |samples| Alpha::Soft { samples, matte: None })
                 }
                 _ => Alpha::Opaque,
             })
@@ -575,6 +681,22 @@ pub(crate) struct Region {
 }
 
 impl Image {
+    /// A stencil mask (`/ImageMask`): one bit a sample, painting the fill colour.
+    fn stencil(samples: Samples) -> Self {
+        let grid = (samples.width, samples.height);
+        let cost = SAMPLE_COST.saturating_add(COMPONENT_COST);
+        Self { samples, kind: Kind::Stencil, alpha: Alpha::Opaque, grid, interpolate: false, cost }
+    }
+
+    /// The bytes its samples and masks hold.
+    pub(crate) fn bytes(&self) -> usize {
+        let mask = match &self.alpha {
+            Alpha::Mask(m) | Alpha::Soft { samples: m, .. } => m.data.len(),
+            Alpha::Opaque | Alpha::Key(_) => 0,
+        };
+        self.samples.data.len().saturating_add(mask)
+    }
+
     pub(crate) fn is_stencil(&self) -> bool {
         matches!(self.kind, Kind::Stencil)
     }

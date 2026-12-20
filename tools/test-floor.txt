@@ -14,14 +14,15 @@ mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 21
 mainsheet-pdf-interp::hostile 19
-mainsheet-pdf-interp::images 32
+mainsheet-pdf-interp::images 34
+mainsheet-pdf-interp::jpeg 14
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::text 22
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5
 mainsheet-pdf-render::session 5
 mainsheet-pdf-syntax::content 11
-mainsheet-pdf-syntax::document 41
+mainsheet-pdf-syntax::document 42
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 18
 mainsheet-pdf::cli 10

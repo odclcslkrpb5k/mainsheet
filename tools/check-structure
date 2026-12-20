@@ -49,12 +49,14 @@ for dir in crates/*/; do
   grep -qxF "$dir" <<<"$members" || bad "Cargo.toml: $dir is not in default-members"
 done
 
-# 2. Every external requirement is an exact `=` pin (TC-3).
+# 2. Every external requirement is an exact `=` pin (TC-3), or the family's codecs pinned to a
+#    commit (rule 5 checks it is a full one).
 awk '
   /^\[workspace\.dependencies\]$/ { deps = 1; next }
   /^\[/ { deps = 0 }
   deps && /^[a-zA-Z0-9_-]+ *=/ && !/path *=/ {
-    if ($0 !~ /version *= *"=/ && $0 !~ /^[a-zA-Z0-9_-]+ *= *"=/) {
+    codecs = $0 ~ /^paranoid-jpeg = \{ git = "https:\/\/github\.com\/odclcslkrpb5k\/paranoid-codecs", rev = "[0-9a-f]+" \}$/
+    if (!codecs && $0 !~ /version *= *"=/ && $0 !~ /^[a-zA-Z0-9_-]+ *= *"=/) {
       printf "structure: Cargo.toml: not an exact pin: %s\n", $0; bad = 1 } }
   END { exit bad }' Cargo.toml || fail=1
 
@@ -100,14 +102,21 @@ done <<<"$uses"
 
 # 5. Product crates use no third-party crate at run time (docs/plan.md §3, §6): their normal
 #    dependency tree holds workspace crates only, except the reviewed X11 stack, which only
-#    crates built on mainsheet-display may reach (docs/dependencies.md).
+#    crates built on mainsheet-display may reach, and the family's codecs, which come only from
+#    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md).
 x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
+codecs_rev=$(sed -nE 's|^paranoid-jpeg = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml)
+[[ -n "$codecs_rev" ]] || bad "Cargo.toml: paranoid-jpeg is not pinned to a full commit of paranoid-codecs"
+codecs_source="(https://github.com/odclcslkrpb5k/paranoid-codecs?rev=$codecs_rev#${codecs_rev:0:8})"
 cargo fetch --locked --quiet
 for dir in "${product_crates[@]}"; do
   name=$(sed -nE 's/^name = "([^"]+)"/\1/p' "$dir/Cargo.toml" | head -n1)
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
+  for codec in paranoid-jpeg paranoid-pixels; do
+    foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
+  done
   if grep -q '^mainsheet-display ' <<<"$tree"; then
     for stack in "${x11_stack[@]}"; do foreign=$(grep -v "^$stack v" <<<"$foreign" || true); done
   fi
@@ -141,10 +150,22 @@ src_root=${src_roots[0]}
 with_unsafe=() with_build=()
 while IFS= read -r crate; do
   [[ -n "$crate" ]] || continue
-  dir=$src_root$(sed -E 's/ v/-/' <<<"$crate")
+  if [[ "$crate" == "paranoid-"*" $codecs_source" ]]; then
+    # The family's codecs: their package directory in cargo's checkout of the pinned commit.
+    roots=("${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/paranoid-codecs-*/"${codecs_rev:0:7}")
+    package=${crate%% v*}
+    dir=${roots[0]}/crates/${package#paranoid-}
+  else
+    dir=$src_root$(sed -E 's/ v/-/' <<<"$crate")
+  fi
   [[ -d "$dir" ]] || { bad "cannot find the source of $crate at $dir"; continue; }
   name=${crate%% v*}
-  if grep -rqE '\bunsafe\b' "$dir/src" 2>/dev/null; then with_unsafe+=("$name"); fi
+  # The word in code, not in a comment (paranoid-jpeg's docs say it has no `unsafe`). Counted
+  # to the end, never `grep -q`: an early exit would kill the pipeline's writers and, under
+  # pipefail, read as "none found".
+  code=$( (grep -rhE '\bunsafe\b' "$dir/src" 2>/dev/null || true) | sed -E 's://.*$::' |
+    grep -cE '\bunsafe\b' || true)
+  if ((code > 0)); then with_unsafe+=("$name"); fi
   if [[ -e "$dir/build.rs" ]]; then with_build+=("$name"); fi
 done <<<"$shipped"
 # shellcheck disable=SC2016 # the backticks are literal: the table's code spans

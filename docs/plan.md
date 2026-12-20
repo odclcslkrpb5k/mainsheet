@@ -101,13 +101,22 @@ and masks (stencil, explicit, colour key, soft with matte) once per object. To d
 a tile: only the part of the image that can show through the clip, converted to RGB with an
 opacity and box-filtered by exact overlap to about the size it is drawn at, so an image drawn
 small is smoothed and a huge image magnified costs only what shows. `mainsheet-raster` paints
-the tile, each device pixel taking the tile pixel under its centre, ties going to the lower
-sample as both oracles do. An image whose sides stay parallel to the device's axes is first
-fitted outward to whole pixels, as MuPDF does, so its edges are sharp and neighbouring images
-leave no seams; any other image gets anti-aliased edges. Every sample read, colour table
-entry and pixel painted is charged to the page's budget before it is done, and tiles are
-allocated fallibly. JPEG data will come from `paranoid-jpeg` (in the shared paranoid-codecs
-repository, decided 2026-12-20); CCITT, JBIG2 and JPEG 2000 are written here.
+the tile with MuPDF 1.27's sampling, copied exactly (its 14-bit fixed-point positions and
+truncations): nearest sample, or a bilinear blend when the image is enlarged or turned but not
+enlarged more than twice (unless `/Interpolate`). An image whose sides stay parallel to the
+device's axes is first fitted outward to whole pixels, as MuPDF does, so its edges are sharp
+and neighbouring images leave no seams; any other image gets anti-aliased edges. Sampling
+starts from the page's origin (or a rectangular clip), never from what is visible, so a
+viewport is exactly that part of the whole page. Every sample read, colour table entry and
+pixel painted is charged to the page's budget before it is done, and tiles are allocated
+fallibly.
+
+JPEG data is decoded by `paranoid-jpeg` (the shared paranoid-codecs repository, decided
+2026-12-20) at the smallest DCT scale that still covers the device pixels it is drawn over,
+and kept per scale in a page-wide cache. The decoder meters its own work step by step; it is
+allowed what the page has left and the page pays what it reports, whatever the outcome. Its
+memory is bounded from the frame before it starts. Both oracles decode with libjpeg-turbo,
+which `paranoid-jpeg` matches exactly. CCITT, JBIG2 and JPEG 2000 are written here.
 
 **Engineer controls on this structure:**
 

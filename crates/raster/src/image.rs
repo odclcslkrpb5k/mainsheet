@@ -6,16 +6,12 @@
 //! laid side by side leave no seams. Any other image has anti-aliased edges, by exact area.
 
 use crate::coverage::{PixelBox, Rasterizer};
-use crate::num::u32_to_i32;
+use crate::num::{floor_i32, u32_to_i32};
 use crate::{Budget, Clip, Exhausted, FillRule, Path, Pixmap, Point, Transform, flatten};
 
 /// How far a placed edge may lie past a pixel boundary and still be taken as on it, in device
 /// pixels: `MuPDF`'s `MY_EPSILON` in `fz_gridfit_matrix`.
 const GRIDFIT_SLACK: f64 = 0.001;
-/// A device pixel centre this close to a boundary between two image pixels takes the one
-/// before it, as both oracles do: far below any position that is not exactly on the boundary,
-/// far above the rounding of the inverse transform.
-const TIE: f64 = 1e-9;
 
 /// Image pixels, four bytes each (red, green, blue, opacity, not premultiplied), rows top to
 /// bottom. The colour of a pixel with opacity 0 is never used.
@@ -83,18 +79,53 @@ pub fn visible_unit(pixmap: &Pixmap, clip: &Clip, place: &Transform) -> Option<[
     (u0 < u1 && v0 < v1).then_some([u0, v0, u1, v1])
 }
 
+/// Fraction bits of the fixed-point sample positions when smoothing: `MuPDF`'s `PREC`
+/// (draw-affine.c), whose truncations are copied exactly so that smoothed pixels match.
+const PREC: u32 = 14;
+/// One sample in fixed point, and half of one.
+const ONE: i64 = 1 << PREC;
+const HALF: i64 = 1 << (PREC - 1);
+/// How far an image may be enlarged and still be smoothed, unless it asks for interpolation
+/// (`/Interpolate`): `MuPDF`'s rule (draw-affine.c, `fz_paint_image_imp`), which `PDFium`
+/// agrees with to within a level on 0.03% of pixels (measured 2026-12-20): beyond it, samples
+/// are drawn as blocks.
+const MAX_SMOOTHED_MAGNIFICATION: f64 = 2.0;
+
+/// Whether an image whose full width and height are `size` tile pixels is smoothed when placed
+/// by `place`: when it is enlarged or turned, and not enlarged beyond
+/// [`MAX_SMOOTHED_MAGNIFICATION`] (unless `interpolate`).
+fn smoothed(place: &Transform, size: (f64, f64), interpolate: bool) -> bool {
+    let rectilinear = (place.b == 0.0 && place.c == 0.0) || (place.a == 0.0 && place.d == 0.0);
+    let (mx, my) = (place.a.hypot(place.b) / size.0, place.c.hypot(place.d) / size.1);
+    let wanted = !rectilinear || mx > 1.0 || my > 1.0;
+    let too_large = mx > MAX_SMOOTHED_MAGNIFICATION || my > MAX_SMOOTHED_MAGNIFICATION;
+    wanted && (interpolate || !too_large)
+}
+
+/// `a` to `b` by `f` (in 1/[`ONE`]), truncated as `MuPDF`'s `lerp`.
+fn lerp(a: i64, b: i64, f: i64) -> i64 {
+    a.saturating_add(b.saturating_sub(a).saturating_mul(f) >> PREC)
+}
+
 /// Paints `image` into the unit square placed by `place` (already gridfitted): `tile` maps the
-/// image's pixel coordinates (x right, y down, one unit a pixel) into the unit square. Each
-/// device pixel shows the image pixel under its centre, at the image's opacity times `alpha`,
-/// through `clip`.
+/// image's pixel coordinates (x right, y down, one unit a pixel) into the unit square, and
+/// `full` is the whole image's size in those pixels (a tile may hold only part of it), and
+/// `origin` the page's top left in device pixels (a viewport's are offset from it). Each
+/// device pixel shows the image pixel under its centre, or a bilinear blend of the four
+/// nearest when the image is smoothed (see [`smoothed`]; `interpolate` is the image's
+/// `/Interpolate`), at the image's opacity times `alpha`, through `clip`.
 ///
 /// # Errors
 /// [`Exhausted`] when the budget runs out; what was painted until then stays.
+#[expect(clippy::too_many_arguments, reason = "the image, where it goes, and how it is seen")]
 pub fn draw_image(
     pixmap: &mut Pixmap,
     image: &Image<'_>,
     place: &Transform,
     tile: &Transform,
+    full: (f64, f64),
+    interpolate: bool,
+    origin: (i32, i32),
     alpha: f64,
     clip: &Clip,
     budget: &mut Budget,
@@ -113,27 +144,108 @@ pub fn draw_image(
     let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), clip.bounds());
     flatten::fill_edges(&square, place, &mut raster, budget)?;
     let spans = raster.sweep(FillRule::NonZero, budget)?;
-    let last = |v: f64, n: usize| index(v).min(n.saturating_sub(1));
-    pixmap.paint_image(&spans, alpha, clip, budget, |x, y| {
-        let centre = to_image.apply(Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5));
-        let at = last(centre.y, height).saturating_mul(width).saturating_add(last(centre.x, width));
-        let at = at.saturating_mul(4);
+    let pixel = |x: usize, y: usize| {
+        let at = y.min(height.saturating_sub(1)).saturating_mul(width);
+        let at = at.saturating_add(x.min(width.saturating_sub(1))).saturating_mul(4);
         match image.rgba.get(at..at.saturating_add(4)) {
-            Some(&[red, green, blue, opacity]) => ([red, green, blue], opacity),
-            _ => ([0, 0, 0], 0),
+            Some(&[red, green, blue, opacity]) => [red, green, blue, opacity],
+            _ => [0; 4],
         }
+    };
+    let smooth = smoothed(place, full, interpolate);
+    // MuPDF's sample positions (draw-affine.c, fz_paint_image_imp): the device-to-image
+    // transform in 14-bit fixed point, truncated; the position of the first pixel of the
+    // image's box (cut to the clip) at its centre, truncated; every other pixel a whole number
+    // of truncated steps from it. Its truncations decide which sample a pixel takes, so they
+    // are copied exactly.
+    let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+        .map(|(x, y)| place.apply(Point::new(x, y)));
+    let low = |pick: fn(&Point) -> f64| corners.iter().map(pick).fold(f64::INFINITY, f64::min);
+    // The box starts where the image does, cut to the page (`origin`, its top left in these
+    // device pixels: not the pixmap's, which a viewport moves) and to a rectangular clip, as
+    // MuPDF's scissor cuts it; never to what happens to be visible, so a viewport of a page
+    // samples exactly as the whole page does.
+    let (sx, sy) = clip.rect_start().unwrap_or(origin);
+    let x0 = floor_i32(low(|p| p.x)).max(origin.0).max(sx);
+    let y0 = floor_i32(low(|p| p.y)).max(origin.1).max(sy);
+    let m = &to_image;
+    let (fa, fb, fc, fd) = (fixed(m.a), fixed(m.b), fixed(m.c), fixed(m.d));
+    let start = |a: f64, c: f64, e: f64| {
+        let (x, y) = (f64::from(x0), f64::from(y0));
+        fixed(a * x + c * y + e + f64::midpoint(a, c))
+    };
+    let (u0, v0) = (start(m.a, m.c, m.e), start(m.b, m.d, m.f));
+    let (w, h) =
+        (i64::try_from(width).unwrap_or(i64::MAX), i64::try_from(height).unwrap_or(i64::MAX));
+    pixmap.paint_image(&spans, alpha, clip, budget, |x, y| {
+        let (dx, dy) = (i64::from(x.saturating_sub(x0)), i64::from(y.saturating_sub(y0)));
+        let along = u0.saturating_add(dx.saturating_mul(fa)).saturating_add(dy.saturating_mul(fc));
+        let down = v0.saturating_add(dx.saturating_mul(fb)).saturating_add(dy.saturating_mul(fd));
+        if !smooth {
+            let (ui, vi) = (along >> PREC, down >> PREC);
+            if ui < 0 || ui >= w || vi < 0 || vi >= h {
+                return ([0; 3], 0);
+            }
+            let index = |i: i64| usize::try_from(i).unwrap_or(0);
+            let [red, green, blue, opacity] = pixel(index(ui), index(vi));
+            return ([red, green, blue], opacity);
+        }
+        // Bilinear: half a sample back, painted only where the blend lies on the image, the
+        // four neighbours clamped to it, colours blended premultiplied by their opacity.
+        let (along, down) = (along.saturating_sub(HALF), down.saturating_sub(HALF));
+        let (sw, sh) = ((w << PREC).saturating_add(HALF), (h << PREC).saturating_add(HALF));
+        if along.saturating_add(HALF) < 0
+            || along.saturating_add(ONE) >= sw
+            || down.saturating_add(HALF) < 0
+            || down.saturating_add(ONE) >= sh
+        {
+            return ([0; 3], 0);
+        }
+        let (uf, vf) = (along & (ONE - 1), down & (ONE - 1));
+        let (ui, vi) = (along >> PREC, down >> PREC);
+        let at = |du: i64, dv: i64| {
+            let clamp = |i: i64| usize::try_from(i.max(0)).unwrap_or(usize::MAX);
+            let [red, green, blue, opacity] =
+                pixel(clamp(ui.saturating_add(du)), clamp(vi.saturating_add(dv)));
+            let pre = |c: u8| i64::from(premultiply(c, opacity));
+            [pre(red), pre(green), pre(blue), i64::from(opacity)]
+        };
+        let corners = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+        let mut out = [0i64; 4];
+        for (k, o) in out.iter_mut().enumerate() {
+            let [tl, tr, bl, br] = corners.map(|s| s.get(k).copied().unwrap_or(0));
+            *o = lerp(lerp(tl, tr, uf), lerp(bl, br, uf), vf);
+        }
+        let [red, green, blue, opacity] = out;
+        let opacity = u8::try_from(opacity.clamp(0, 255)).unwrap_or(0);
+        let colour = |c: i64| unpremultiply(c, opacity);
+        ([colour(red), colour(green), colour(blue)], opacity)
     })
 }
 
-/// `v` floored to an index, exact ties going down ([`TIE`]): negative and NaN to 0, beyond
-/// `usize` to its largest.
-fn index(v: f64) -> usize {
+/// `v` in fixed point, truncated toward zero as `MuPDF`'s `(int)` cast does; saturating.
+fn fixed(v: f64) -> i64 {
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "float-to-int `as` saturates (negative to 0) and maps NaN to 0, which is the intent"
+        reason = "float-to-int `as` truncates toward zero and saturates, as MuPDF's cast does"
     )]
-    let i = (v - TIE).floor() as usize;
-    i
+    let f = (v * f64::from(1u32 << PREC)) as i64;
+    f
+}
+
+/// `c` scaled by `a`/255, rounded as `MuPDF`'s `fz_mul255`.
+fn premultiply(c: u8, a: u8) -> u8 {
+    let x = u32::from(c).saturating_mul(u32::from(a)).saturating_add(128);
+    u8::try_from(x.saturating_add(x >> 8) >> 8).unwrap_or(u8::MAX)
+}
+
+/// A premultiplied channel back to a colour at opacity `a`.
+fn unpremultiply(c: i64, a: u8) -> u8 {
+    if a == 0 {
+        return 0;
+    }
+    let c = c.clamp(0, i64::from(a)).saturating_mul(255);
+    let rounded = c.saturating_add(i64::from(a >> 1)).checked_div(i64::from(a)).unwrap_or(0);
+    u8::try_from(rounded).unwrap_or(u8::MAX)
 }

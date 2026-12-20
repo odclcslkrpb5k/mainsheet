@@ -269,6 +269,88 @@ const CLASSES: &[Class] = &[
         make: |n| image_class(n, "/BitsPerComponent 8 /ColorSpace /DeviceCMYK /SMask 6 0 R", 4),
     },
     Class {
+        name: "inline jpegs",
+        make: |n| {
+            let mut unit =
+                b"q 64 0 0 64 50 50 cm BI /W 64 /H 64 /BPC 8 /CS /G /F /DCT ID ".to_vec();
+            unit.extend_from_slice(MASK_JPEG);
+            unit.extend_from_slice(b" EI Q ");
+            document(&unit.repeat(n), "<< >>", &[])
+        },
+    },
+    Class {
+        name: "jpeg scans",
+        make: |n| {
+            let jpeg = repeated_scans(n);
+            document(
+                b"q 62 0 0 35 0 0 cm /I Do Q",
+                "<< /XObject << /I 5 0 R >> >>",
+                &[stream(
+                    "/Subtype /Image /Width 500 /Height 282 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+                    &jpeg,
+                )],
+            )
+        },
+    },
+    Class {
+        name: "jpegs failing late",
+        make: |n| {
+            // Inline, so never cached: repeated scans, then a Huffman table of no class.
+            let mut jpeg = repeated_scans(40);
+            jpeg.truncate(jpeg.len() - 2);
+            jpeg.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x13, 0x20]);
+            jpeg.extend_from_slice(&[0; 16]);
+            jpeg.extend_from_slice(&[0xFF, 0xD9]);
+            let mut unit =
+                b"q 62 0 0 35 0 0 cm BI /W 500 /H 282 /BPC 8 /CS /RGB /F /DCT ID ".to_vec();
+            unit.extend_from_slice(&jpeg);
+            unit.extend_from_slice(b" EI Q ");
+            document(&unit.repeat(n), "<< >>", &[])
+        },
+    },
+    Class {
+        name: "huffman tables",
+        make: |n| {
+            // The mask JPEG with n segments of 3855 empty Huffman tables each before its frame.
+            let mut jpeg = MASK_JPEG.get(..2).unwrap_or_default().to_vec();
+            for _ in 0..n {
+                jpeg.extend_from_slice(&[0xFF, 0xC4, 0xFF, 0xFF]);
+                for t in 0..3855u32 {
+                    jpeg.push(u8::try_from(t % 2 * 16).unwrap_or(0));
+                    jpeg.extend_from_slice(&[0; 16]);
+                }
+            }
+            jpeg.extend_from_slice(MASK_JPEG.get(2..).unwrap_or_default());
+            let mut unit = b"q 64 0 0 64 0 0 cm BI /W 64 /H 64 /BPC 8 /CS /G /F /DCT ID ".to_vec();
+            unit.extend_from_slice(&jpeg);
+            unit.extend_from_slice(b" EI Q");
+            document(&unit, "<< >>", &[])
+        },
+    },
+    Class {
+        name: "jpegs drawn small",
+        make: |n| {
+            // Each its own object, so none is a cached decode: an eighth-scale decode each.
+            let names: String = (0..n)
+                .flat_map(|i| ["/I".to_owned(), i.to_string(), format!(" {} 0 R ", 5 + i)])
+                .collect();
+            let content: String = (0..n)
+                .flat_map(|i| {
+                    ["q 62 0 0 35 0 0 cm /I".to_owned(), i.to_string(), " Do Q ".to_owned()]
+                })
+                .collect();
+            let objects: Vec<Vec<u8>> = (0..n)
+                .map(|_| {
+                    stream(
+                        "/Subtype /Image /Width 500 /Height 282 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+                        PHOTO_JPEG,
+                    )
+                })
+                .collect();
+            document(content.as_bytes(), &format!("<< /XObject << {names}>> >>"), &objects)
+        },
+    },
+    Class {
         name: "inline images drawn",
         make: |n| {
             let mut unit = b"q 20 0 0 20 10 10 cm BI /W 8 /H 8 /BPC 8 /CS /RGB ID ".to_vec();
@@ -293,6 +375,28 @@ fn image_class(n: usize, dict: &str, bytes_per_sample: usize) -> Vec<u8> {
         "<< /XObject << /I 5 0 R >> >>",
         &[stream(&format!("/Subtype /Image /Width 64 /Height 64 {dict}"), &pixels), smask],
     )
+}
+
+static MASK_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/mask.jpg");
+static PHOTO_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/baseline.jpg");
+static PROGRESSIVE_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/progressive.jpg");
+
+/// The progressive photo with its first scan repeated `n` more times.
+#[expect(clippy::indexing_slicing, reason = "a test helper over a known fixture")]
+fn repeated_scans(n: usize) -> Vec<u8> {
+    let p = PROGRESSIVE_JPEG;
+    let start = (2..p.len() - 1).find(|&i| p[i] == 0xFF && p[i + 1] == 0xDA).unwrap_or(0);
+    let header = usize::from(u16::from_be_bytes([p[start + 2], p[start + 3]]));
+    let mut end = start + 2 + header;
+    while !(p[end] == 0xFF && p[end + 1] != 0 && !(0xD0..=0xD7).contains(&p[end + 1])) {
+        end += 1;
+    }
+    let mut out = p[..end].to_vec();
+    for _ in 0..n {
+        out.extend_from_slice(&p[start..end]);
+    }
+    out.extend_from_slice(&p[end..]);
+    out
 }
 
 fn timed(bytes: &[u8], options: &Options) -> (Duration, Rendered) {

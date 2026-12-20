@@ -82,6 +82,78 @@ pub(crate) fn image_fixtures(v: &mut Vec<Fixture>) {
     masks(v);
     transforms(v);
     inline(v);
+    jpegs(v);
+}
+
+/// The JPEG fixtures' inputs (corpus/raster/jpeg/, made by libjpeg-turbo's cjpeg and jpegtran
+/// from a downscaled crop of fixtures/photo-bacon.jpg in paranoid-codecs; see
+/// corpus/raster/jpeg/PROVENANCE).
+static BASELINE: &[u8] = include_bytes!("../../../corpus/raster/jpeg/baseline.jpg");
+static PROGRESSIVE: &[u8] = include_bytes!("../../../corpus/raster/jpeg/progressive.jpg");
+static GREY: &[u8] = include_bytes!("../../../corpus/raster/jpeg/grey.jpg");
+static FULL_CHROMA: &[u8] = include_bytes!("../../../corpus/raster/jpeg/444.jpg");
+static RGB: &[u8] = include_bytes!("../../../corpus/raster/jpeg/rgb.jpg");
+static RESTART: &[u8] = include_bytes!("../../../corpus/raster/jpeg/restart.jpg");
+static TRUNCATED: &[u8] = include_bytes!("../../../corpus/raster/jpeg/truncated.jpg");
+static MASK: &[u8] = include_bytes!("../../../corpus/raster/jpeg/mask.jpg");
+
+/// A JPEG image `XObject`: hex text, then `DCTDecode` (a filter chain, which also tests
+/// decoding everything before the JPEG codec).
+fn jpeg(width: u32, height: u32, dict: &str, data: &[u8]) -> String {
+    stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] {dict}"
+        ),
+        &hex(data),
+    )
+}
+
+/// JPEGs of every kind: baseline, progressive, greyscale, full chroma, RGB without a
+/// transform, restart markers, `/ColorTransform 0` on YCbCr data, with a JPEG soft mask, inverted by a decode array,
+/// drawn small and rotated, and inline. Each is drawn at half its size, so 72 dpi decodes at a
+/// reduced DCT scale and 150 and 300 dpi at full scale.
+fn jpegs(v: &mut Vec<Fixture>) {
+    let rgb = "/ColorSpace /DeviceRGB";
+    let objects = vec![
+        jpeg(500, 282, rgb, BASELINE),
+        jpeg(500, 282, rgb, PROGRESSIVE),
+        jpeg(500, 282, "/ColorSpace /DeviceGray", GREY),
+        jpeg(500, 282, rgb, FULL_CHROMA),
+        jpeg(500, 282, rgb, RGB),
+        jpeg(500, 282, rgb, RESTART),
+        jpeg(500, 282, &format!("{rgb} /DecodeParms [null << /ColorTransform 0 >>]"), BASELINE),
+        jpeg(500, 282, &format!("{rgb} /SMask 14 0 R"), BASELINE),
+        jpeg(500, 282, &format!("{rgb} /Decode [1 0 1 0 1 0]"), BASELINE),
+        jpeg(64, 64, "/ColorSpace /DeviceGray", MASK),
+    ];
+    let mut c = stripes(540, 860);
+    for (i, n) in (5..14).enumerate() {
+        let (col, row) = (i % 2, i / 2);
+        let x = 15.0 + 260.0 * f64::from(u32::try_from(col).unwrap_or(0));
+        let y = 705.0 - 150.0 * f64::from(u32::try_from(row).unwrap_or(0));
+        c.push_str(&place(&format!("I{n}"), x, y, 250.0, 141.0));
+    }
+    // Drawn small (an eighth-scale decode at 72 dpi), and rotated.
+    c.push_str(&place("I5", 290.0, 90.0, 62.0, 35.0));
+    c.push_str("q 1 0 0 1 380 20 cm 0.94 0.34 -0.34 0.94 0 0 cm 140 0 0 79 0 0 cm /I5 Do Q\n");
+    // Inline: the small mask JPEG, and the photo with an abbreviated filter chain.
+    c.push_str("q 60 0 0 60 290 10 cm BI /W 64 /H 64 /BPC 8 /CS /G /F [/AHx /DCT] ID ");
+    c.push_str(&hex(MASK));
+    c.push_str(" EI Q\n");
+    v.push(Fixture {
+        name: "images-jpeg.pdf",
+        page: format!("/MediaBox [0 0 540 860] {}", resources(9, "")),
+        content: c,
+        objects,
+    });
+    // Truncated: drawn as far as its data goes. A damaged page is not judged, so it has a page
+    // of its own, to be looked at.
+    v.push(Fixture {
+        name: "images-jpeg-truncated.pdf",
+        page: format!("/MediaBox [0 0 270 160] {}", resources(1, "")),
+        content: place("I5", 10.0, 10.0, 250.0, 141.0),
+        objects: vec![jpeg(500, 282, rgb, TRUNCATED)],
+    });
 }
 
 /// Every bit depth, decode arrays, palettes and CMYK, each drawn much larger than its samples.

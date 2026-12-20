@@ -1,6 +1,7 @@
 //! The content-stream interpreter (ISO 32000-2 §8): the graphics state and its stack, path
 //! construction and painting, clipping, colour, and form `XObject`s.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -15,7 +16,7 @@ use mainsheet_raster::{
 use crate::colour::{Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
-use crate::image::{Axis, Image, Region, Source, Unread};
+use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::resources::Resources;
 
 mod text;
@@ -29,6 +30,10 @@ const FORM_COST: u64 = 64;
 /// The budget charged for each image drawn, besides its samples and pixels: placing it and
 /// allocating its tile.
 const IMAGE_COST: u64 = 64;
+/// Bytes of decoded JPEG samples a page keeps for redrawing: 64 MiB (a 12 MP photo at half
+/// scale several times over), so that it, the largest decode (128 MiB) and the page fit in the
+/// smallest arena the render helper gets (256 MiB).
+const MAX_CACHED_IMAGE_BYTES: usize = 64 << 20;
 /// Tile pixels allowed beyond twice the page's pixel count: room for a small image's whole
 /// tile whatever the page size (64 KiB pixels, 256 KiB of tile).
 const TILE_SLACK: u64 = 1 << 16;
@@ -115,8 +120,12 @@ impl std::fmt::Display for RenderError {
 impl std::error::Error for RenderError {}
 
 /// The page's device: the transform from default user space to pixels, and the pixel size.
-/// As in `MuPDF`: the crop box is scaled and rotated, its bounds rounded outward to whole
-/// pixels (with a thousandth of slack), and the result moved to the origin.
+/// As in `MuPDF` (`pdf_page_transform`, then `fz_round_rect`) and `PDFium`: the crop box is
+/// scaled and rotated and its corner moved exactly to the origin, so the page's top left is
+/// pixel (0, 0); only the size is rounded up to whole pixels (with a thousandth of slack). A
+/// page whose size is not a whole number of pixels has its partial pixels at the right and
+/// bottom. (Rounding the corner instead moved the whole page by up to a pixel: measured on a
+/// page 860 points tall at 300 dpi, 2026-12-20.)
 fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
     let s = dpi / 72.0 * page.user_unit;
     let base = match page.rotate {
@@ -132,11 +141,9 @@ fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
     let y0 = corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
     let x1 = corners.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
     let y1 = corners.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
-    let (ix0, iy0) = ((x0 + 0.001).floor(), (y0 + 0.001).floor());
-    let (ix1, iy1) = ((x1 - 0.001).ceil(), (y1 - 0.001).ceil());
-    let w = to_u32(ix1 - ix0)?;
-    let h = to_u32(iy1 - iy0)?;
-    let ctm = base.then(&Transform::new(1.0, 0.0, 0.0, 1.0, -ix0, -iy0));
+    let w = to_u32((x1 - x0 - 0.001).ceil())?;
+    let h = to_u32((y1 - y0 - 0.001).ceil())?;
+    let ctm = base.then(&Transform::new(1.0, 0.0, 0.0, 1.0, -x0, -y0));
     Some((ctm, w.max(1), h.max(1)))
 }
 
@@ -218,6 +225,11 @@ pub fn render_page(
         type3_depth: 0,
         uncolored: false,
         meter: &meter,
+        image_room: MAX_CACHED_IMAGE_BYTES,
+        origin: (
+            i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
+            i32::try_from(y).map_or(i32::MIN, i32::saturating_neg),
+        ),
     };
     if doc.is_encrypted() {
         interp.features.add(Feature::Encrypted);
@@ -293,8 +305,23 @@ struct Form {
 enum XObject {
     Form(Rc<Form>),
     Image(Result<Rc<Image>, Unread>),
+    Jpeg(Rc<Jpeg>),
     Other,
 }
+
+/// A JPEG image `XObject`: its data up to the DCT filter and its frame, read once; decoded at
+/// each scale it is drawn at, and kept per scale.
+#[derive(Debug)]
+struct Jpeg {
+    dict: Dict,
+    data: Vec<u8>,
+    params: Dict,
+    frame: crate::jpeg::Frame,
+    scales: RefCell<Vec<(paranoid_jpeg::Scale, Decode)>>,
+}
+
+/// An image decoded from a JPEG at one scale, or why it could not be.
+type Decode = Result<Rc<Image>, Unread>;
 
 /// A dash setting from a graphics state dictionary: a pattern, or solid.
 #[derive(Debug, Clone)]
@@ -342,6 +369,11 @@ struct Interp<'d, 'a, 'm> {
     type3_depth: u32,
     uncolored: bool,
     meter: &'m ContentMeter,
+    /// Bytes of decoded JPEG samples the page may still keep for redrawing; past it, a JPEG is
+    /// decoded again (and paid for again) each time it is drawn.
+    image_room: usize,
+    /// The page's top left in the pixmap's pixels: (0, 0), or offset by a viewport.
+    origin: (i32, i32),
 }
 
 /// The last `N` operands as numbers, if there are that many and they are numbers.
@@ -834,6 +866,7 @@ impl Interp<'_, '_, '_> {
         };
         match kind {
             XObject::Image(Ok(image)) => self.draw_image(&image)?,
+            XObject::Jpeg(jpeg) => self.draw_jpeg(&jpeg)?,
             XObject::Image(Err(Unread::Unsupported)) => self.features.add(Feature::Image),
             XObject::Image(Err(Unread::Invalid)) => self.features.add(Feature::Damaged),
             XObject::Other => {}
@@ -867,13 +900,30 @@ impl Interp<'_, '_, '_> {
         };
         match stream.dict.name(b"Subtype") {
             Some(b"Image") => {
-                let decoded = self.doc.stream_data(&stream);
-                self.budget.spend_usize(decoded.data.len() / 64)?;
+                let image = self.doc.image_data(&stream);
+                self.budget.spend_usize(image.data.data.len() / 64)?;
+                if let Some((_, params)) = image.codec {
+                    if image.data.problem.is_some() {
+                        self.features.add(Feature::Damaged);
+                    }
+                    let Some(frame) = crate::jpeg::probe(&image.data.data, &mut self.budget)?
+                    else {
+                        return Ok(XObject::Image(Err(Unread::Invalid)));
+                    };
+                    return Ok(XObject::Jpeg(Rc::new(Jpeg {
+                        dict: stream.dict.clone(),
+                        data: image.data.data,
+                        params,
+                        frame,
+                        scales: RefCell::new(Vec::new()),
+                    })));
+                }
                 let image = crate::image::read(
                     self.doc,
                     Source::XObject,
                     &stream.dict,
-                    decoded,
+                    image.data,
+                    None,
                     &mut self.budget,
                     &mut self.features,
                 )?;
@@ -890,19 +940,108 @@ impl Interp<'_, '_, '_> {
             self.features.add(Feature::Damaged);
             return Ok(());
         };
-        let decoded = self.doc.inline_image_data(dict, data);
-        self.budget.spend_usize(decoded.data.len() / 64)?;
-        match crate::image::read(
-            self.doc,
-            Source::Inline(resources),
-            dict,
-            decoded,
-            &mut self.budget,
-            &mut self.features,
-        )? {
+        let image = self.doc.inline_image_codec_data(dict, data);
+        self.budget.spend_usize(image.data.data.len() / 64)?;
+        let read = if let Some((_, params)) = image.codec {
+            if image.data.problem.is_some() {
+                self.features.add(Feature::Damaged);
+            }
+            let Some(frame) = crate::jpeg::probe(&image.data.data, &mut self.budget)? else {
+                self.features.add(Feature::Damaged);
+                return Ok(());
+            };
+            let scale = self.jpeg_scale(frame);
+            self.jpeg_image(dict, &image.data.data, &params, scale, Source::Inline(resources))?
+        } else {
+            crate::image::read(
+                self.doc,
+                Source::Inline(resources),
+                dict,
+                image.data,
+                None,
+                &mut self.budget,
+                &mut self.features,
+            )?
+        };
+        match read {
             Ok(image) => self.draw_image(&image),
             Err(Unread::Unsupported) => {
                 self.features.add(Feature::InlineImage);
+                Ok(())
+            }
+            Err(Unread::Invalid) => {
+                self.features.add(Feature::Damaged);
+                Ok(())
+            }
+        }
+    }
+
+    /// The DCT scale a JPEG of `frame` is decoded at under the current transform: the smallest
+    /// whose output still covers the device pixels it is drawn over.
+    fn jpeg_scale(&self, frame: crate::jpeg::Frame) -> paranoid_jpeg::Scale {
+        let place = mainsheet_raster::gridfit(&self.gs.ctm);
+        let (w, h) = (place.a.hypot(place.b).ceil(), place.c.hypot(place.d).ceil());
+        crate::jpeg::scale_for(frame, whole(w, 1, u32::MAX), whole(h, 1, u32::MAX))
+    }
+
+    /// A JPEG decoded at `scale` and read as an image with `dict`'s colour space, decode array
+    /// and masks.
+    fn jpeg_image(
+        &mut self,
+        dict: &Dict,
+        data: &[u8],
+        params: &Dict,
+        scale: paranoid_jpeg::Scale,
+        source: Source<'_>,
+    ) -> Result<Result<Image, Unread>, Exhausted> {
+        let decoded = match crate::jpeg::decode(data, params, scale, &mut self.budget)? {
+            crate::jpeg::Outcome::Image(decoded) => decoded,
+            crate::jpeg::Outcome::Invalid => return Ok(Err(Unread::Invalid)),
+            // Not drawn, and named as an image not drawn.
+            crate::jpeg::Outcome::TooLarge => return Ok(Err(Unread::Unsupported)),
+        };
+        if !decoded.complete {
+            self.features.add(Feature::Damaged);
+        }
+        let shape =
+            Shape { width: decoded.width, height: decoded.height, components: decoded.components };
+        let samples = mainsheet_pdf_syntax::Decoded { data: decoded.samples, problem: None };
+        crate::image::read(
+            self.doc,
+            source,
+            dict,
+            samples,
+            Some(shape),
+            &mut self.budget,
+            &mut self.features,
+        )
+    }
+
+    /// Draws a JPEG image `XObject`, decoded at the scale it is drawn at, once per scale while
+    /// the page's image cache has room.
+    fn draw_jpeg(&mut self, jpeg: &Jpeg) -> Result<(), Exhausted> {
+        if self.gs.ctm.invert().is_none() {
+            return Ok(());
+        }
+        let scale = self.jpeg_scale(jpeg.frame);
+        let cached = jpeg.scales.borrow().iter().find(|(s, _)| *s == scale).map(|(_, i)| i.clone());
+        let image = if let Some(image) = cached {
+            image
+        } else {
+            let image = self
+                .jpeg_image(&jpeg.dict, &jpeg.data, &jpeg.params, scale, Source::XObject)?
+                .map(Rc::new);
+            let size = image.as_ref().map_or(0, |i| i.bytes());
+            if size <= self.image_room {
+                self.image_room = self.image_room.saturating_sub(size);
+                jpeg.scales.borrow_mut().push((scale, image.clone()));
+            }
+            image
+        };
+        match image {
+            Ok(image) => self.draw_image(&image),
+            Err(Unread::Unsupported) => {
+                self.features.add(Feature::Image);
                 Ok(())
             }
             Err(Unread::Invalid) => {
@@ -955,6 +1094,8 @@ impl Interp<'_, '_, '_> {
         };
         let (mut wide, mut high) =
             (side(gw, place.a.hypot(place.b)), side(gh, place.c.hypot(place.d)));
+        // The tile's size before any shrinking to fit the page decides smoothing.
+        let natural = (f64::from(wide), f64::from(high));
         let mut region =
             Region { x: axis(gw, wide, u0, u1), y: axis(gh, high, 1.0 - v1, 1.0 - v0) };
         // A tile is never much larger than the page: a sheared or rotated image's visible part
@@ -994,6 +1135,9 @@ impl Interp<'_, '_, '_> {
             &mainsheet_raster::Image { width, height, rgba: &rgba },
             &place,
             &tile,
+            natural,
+            image.interpolate,
+            self.origin,
             self.gs.fill_alpha,
             &self.gs.clip,
             &mut self.budget,

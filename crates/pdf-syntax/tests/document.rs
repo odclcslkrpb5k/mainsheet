@@ -807,3 +807,50 @@ fn page_tree_depth_and_user_unit_bounds() {
     let r = Rect { x0: 5.0, y0: 10.0, x1: 15.0, y1: 30.0 };
     assert_eq!((r.width(), r.height()), (10.0, 20.0));
 }
+
+/// The image data and codec parameters of stream object 4, whose dictionary entries are
+/// `filters`; object 5 is a name for a filter given by reference.
+#[cfg(test)]
+fn codec_split(filters: &str, data: &[u8]) -> (Vec<u8>, Option<mainsheet_pdf_syntax::Dict>) {
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
+        .object(2, "<</Type /Pages /Kids [] /Count 0>>")
+        .object(5, "/DCTDecode")
+        .stream(4, filters, data);
+    pdf.classic_xref("<</Size 6 /Root 1 0 R>>", 0);
+    let doc = open(&pdf.bytes);
+    let Object::Stream(stream) = obj(&doc, 4) else { panic!("object 4 is a stream") };
+    let image = doc.image_data(&stream);
+    (image.data.data, image.codec.map(|(_, params)| params))
+}
+
+#[test]
+fn image_data_stops_before_a_final_dct_filter_with_its_own_parameters() {
+    let ct = |params: &Option<mainsheet_pdf_syntax::Dict>| {
+        params.as_ref().and_then(|p| p.int(b"ColorTransform"))
+    };
+    // A chain: the hex filter runs, the DCT filter's parameters are the second entry.
+    let (data, params) =
+        codec_split("/Filter [/AHx /DCT] /DecodeParms [null <</ColorTransform 0>>]", b"ff d8>");
+    assert_eq!(data, [0xff, 0xd8]);
+    assert_eq!(ct(&params), Some(0));
+    // More parameters than filters: the codec's are still those at its own place.
+    let (_, params) = codec_split(
+        "/Filter [/AHx /DCTDecode] /DecodeParms [null <</ColorTransform 1>> <</ColorTransform 0>>]",
+        b"00>",
+    );
+    assert_eq!(ct(&params), Some(1));
+    // A lone filter with a lone dictionary.
+    let (data, params) =
+        codec_split("/Filter /DCTDecode /DecodeParms <</ColorTransform 0>>", b"\xff\xd8");
+    assert_eq!(data, [0xff, 0xd8]);
+    assert_eq!(ct(&params), Some(0));
+    // A filter named by a reference is still the DCT filter.
+    let (data, params) = codec_split("/Filter [/AHx 5 0 R]", b"ff>");
+    assert_eq!(data, [0xff]);
+    assert!(params.is_some());
+    // No DCT filter: everything decodes, and there is no codec.
+    let (data, params) = codec_split("/Filter /AHx", b"41>");
+    assert_eq!(data, b"A");
+    assert!(params.is_none());
+}

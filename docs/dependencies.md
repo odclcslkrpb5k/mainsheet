@@ -19,6 +19,25 @@ Raw syscalls are made with inline `asm!` in `crates/sandbox/src/sys.rs`, not thr
 `rustix`. That code covers the calls the helper and the viewer's supervision need: read, write,
 exit, prctl, close_range, prlimit64, memfd_create, fcntl, ftruncate, lseek, mmap, poll and dup2.
 
+**The family's shared codecs (owner, 2026-12-20).** `mainsheet-pdf-interp` decodes JPEG
+(`DCTDecode`) data with `paranoid-jpeg`, from the family's `paranoid-codecs` repository
+(github.com/odclcslkrpb5k/paranoid-codecs), pinned to one full commit in `Cargo.toml`. It is not
+third-party code in the sense above: it is written to the same standard as this repository
+(no `unsafe` at all, no dependencies but its sibling `paranoid-pixels`, the paranoid lint set,
+a no-panic inventory, fuzzing, mutation testing, planted-bug proofs), its output matches
+libjpeg-turbo exactly at every DCT scale, and every bound it has (side, pixels, block visits) is
+set here from the page's budget. `tools/check-structure` rule 5 admits exactly
+`paranoid-jpeg` and `paranoid-pixels` at the pinned commit and nothing else from that source;
+`deny.toml` allows that one git source. Moving the pin is a review: read the codecs diff
+between the commits, then rerun the raster check and the hostile corpus. MIT, by the owner;
+its IDCT is derived from the Independent JPEG Group's software, acknowledged in
+THIRD-PARTY-NOTICES.
+
+| Crate | Pinned commit | Used by | Why | Alternatives rejected |
+|---|---|---|---|---|
+| `paranoid-jpeg` | `226d3f6b` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
+| `paranoid-pixels` | `226d3f6b` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
+
 The viewer side has one dependency: the X11 protocol.
 
 | Crate | Version | Used by | Why | Alternatives rejected |

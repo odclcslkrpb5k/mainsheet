@@ -212,6 +212,21 @@ plant_image_side_unbounded() {
 plant_image_converted_whole() {
   sed -i 's/^                from: whole(lo \* n - 1\.0, 0, size),$/                from: whole(lo * n - 1.0, 0, 0),/; s/^                to: whole((hi \* n + 1\.0)\.ceil(), 0, size),$/                to: whole((hi * n + 1.0).ceil().max(n), 0, size),/' crates/pdf-interp/src/interp.rs
 }
+plant_jpeg_allowance_unbounded() {
+  sed -i 's/^        limits(budget\.remaining()),$/        limits(budget.remaining().saturating_mul(1 << 20)),/' crates/pdf-interp/src/jpeg.rs
+}
+plant_jpeg_memory_unbounded() {
+  sed -i 's/^    if memory(&info, scale) > MAX_DECODE_BYTES {$/    if memory(\&info, scale) > MAX_DECODE_BYTES.saturating_mul(1 << 20) {/' crates/pdf-interp/src/jpeg.rs
+}
+plant_adobe_marker_ignored() {
+  sed -i 's/^        (Some(flag), _) => flag != 0,$/        (Some(flag), _) => flag != 0 || params.get(b"ColorTransform").is_some(),/' crates/pdf-interp/src/jpeg.rs
+}
+plant_jpeg_scale_ignored() {
+  sed -i 's/^        crate::jpeg::scale_for(frame, whole(w, 1, u32::MAX), whole(h, 1, u32::MAX))$/        crate::jpeg::scale_for(frame, whole(w * 8.0, 1, u32::MAX), whole(h, 1, u32::MAX))/' crates/pdf-interp/src/interp.rs
+}
+plant_smoothing_unbounded() {
+  sed -i 's/^const MAX_SMOOTHED_MAGNIFICATION: f64 = 2\.0;$/const MAX_SMOOTHED_MAGNIFICATION: f64 = 4.0;/' crates/raster/src/image.rs
+}
 plant_stencil_paints_ones() {
   sed -i 's/^                let painted = image\.value(image\.raw(sx, sy, 0), 0) < 0\.5;$/                let painted = image.value(image.raw(sx, sy, 0), 0) >= 0.5;/' crates/pdf-interp/src/image.rs
 }
@@ -442,6 +457,11 @@ plants=(
   "image_side_unbounded|tests|dictionaries_that_describe_no_image_are_damaged"
   "image_converted_whole|tests|only_the_part_that_shows_is_converted"
   "stencil_paints_ones|tests|a_stencil_mask_paints_the_fill_colour_where_samples_are_zero"
+  "jpeg_allowance_unbounded|tests|a_decode_stops_at_what_the_page_has_left"
+  "jpeg_memory_unbounded|tests|a_progressive_jpeg_too_large_to_hold_is_refused_before_allocating"
+  "adobe_marker_ignored|tests|an_adobe_marker_decides_the_transform_over_colour_transform"
+  "jpeg_scale_ignored|tests|a_jpeg_drawn_at_half_its_size_is_decoded_at_half_scale"
+  "smoothing_unbounded|tests|an_image_enlarged_up_to_twice_is_smoothed_as_mupdf_smooths"
   "release_takes_any_programs|install \(signed release, into a throwaway prefix, and out\)|took programs the stamp does not name"
   "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
 )

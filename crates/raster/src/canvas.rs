@@ -328,6 +328,15 @@ impl Clip {
         }
     }
 
+    /// Where a rectangular clip starts, in whole pixels (the floor of its corner), not cut to
+    /// the device: where `MuPDF`'s scissor starts an image's box.
+    pub(crate) fn rect_start(&self) -> Option<(i32, i32)> {
+        match &self.shape {
+            Some(Shape::Rect(a)) => Some((floor_i32(a.x0), floor_i32(a.y0))),
+            None | Some(Shape::Mask(_)) => None,
+        }
+    }
+
     /// Whether nothing at all can show through this clip.
     #[must_use]
     pub fn is_empty(&self) -> bool {

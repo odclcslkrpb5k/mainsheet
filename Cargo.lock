@@ -177,6 +177,7 @@ dependencies = [
  "mainsheet-font",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
+ "paranoid-jpeg",
 ]
 
 [[package]]
@@ -268,6 +269,19 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "paranoid-jpeg"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=226d3f6b8e929b6a1a8112a339db0ca1d904cfd0#226d3f6b8e929b6a1a8112a339db0ca1d904cfd0"
+dependencies = [
+ "paranoid-pixels",
+]
+
+[[package]]
+name = "paranoid-pixels"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=226d3f6b8e929b6a1a8112a339db0ca1d904cfd0#226d3f6b8e929b6a1a8112a339db0ca1d904cfd0"
 
 [[package]]
 name = "proptest"

@@ -30,7 +30,7 @@ mod parser;
 mod xref;
 
 pub use content::{Content, ContentMeter, Operation};
-pub use document::Document;
+pub use document::{Document, ImageCodec, ImageData};
 pub use mainsheet_filters::{Decoded, Error as FilterError};
 pub use object::{Dict, Name, Object, Ref, Stream, int_to_real, whole_real};
 pub use pages::{Page, Rect};

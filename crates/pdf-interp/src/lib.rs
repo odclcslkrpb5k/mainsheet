@@ -30,6 +30,7 @@ mod features;
 mod fonts;
 mod image;
 mod interp;
+mod jpeg;
 mod resources;
 
 pub use features::{Feature, Features};
