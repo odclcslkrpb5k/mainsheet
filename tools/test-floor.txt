@@ -5,6 +5,7 @@ mainsheet-bytes::seeds 1
 mainsheet-color::cie 3
 mainsheet-color::cmyk 3
 mainsheet-color::function 6
+mainsheet-color::icc 3
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
 mainsheet-font::cff 29
@@ -14,7 +15,7 @@ mainsheet-font::truetype 24
 mainsheet-font::type1 21
 mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
-mainsheet-pdf-interp::features 28
+mainsheet-pdf-interp::features 29
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 35
 mainsheet-pdf-interp::jpeg 14

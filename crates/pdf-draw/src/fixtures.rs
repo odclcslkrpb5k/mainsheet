@@ -301,6 +301,42 @@ pub(crate) fn all() -> Vec<Fixture> {
     }
     v.push(simple("cmyk.pdf", c));
 
+    // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
+    // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
+    // them through lcms2; this MuPDF build, without colour management, as DeviceRGB and
+    // DeviceGray.
+    let hex = |bytes: &[u8]| {
+        let mut h = String::new();
+        for b in bytes {
+            put(&mut h, format_args!("{b:02X}"));
+        }
+        h.push('>');
+        h
+    };
+    let mut c = String::new();
+    for (i, rgb) in ["0.5 0.5 0.5", "0.2 0.6 0.9", "1 0 0", "0 1 0"].iter().enumerate() {
+        let x = 10 + 45 * i;
+        put(&mut c, format_args!("/W cs {rgb} sc {x} 150 35 35 re f\n"));
+    }
+    for (i, g) in ["0.2", "0.5", "0.8"].iter().enumerate() {
+        let x = 10 + 45 * i;
+        put(&mut c, format_args!("/K cs {g} sc {x} 100 35 35 re f\n"));
+    }
+    c.push_str("q 180 0 0 50 10 20 cm /WI Do Q\n");
+    v.push(Fixture {
+        name: "colour-icc.pdf",
+        page: "/MediaBox [0 0 200 200] /Resources << /ColorSpace << /W [/ICCBased 5 0 R] /K [/ICCBased 6 0 R] >> /XObject << /WI 7 0 R >> >>".to_owned(),
+        content: c,
+        objects: vec![
+            stream("/N 3 /Alternate /DeviceRGB /Filter /ASCIIHexDecode", &hex(&matrix_profile(true))),
+            stream("/N 1 /Filter /ASCIIHexDecode", &hex(&matrix_profile(false))),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 6 /Height 1 /BitsPerComponent 8 /ColorSpace [/ICCBased 5 0 R] /Filter /ASCIIHexDecode",
+                "FF000000FF000000FF808080339AE6FFFFFF>",
+            ),
+        ],
+    });
+
     // The CIE-based spaces (M5 stage 3): Lab fills under two white points and ranges, CalRGB
     // with and without gamma and matrix, CalGray (drawn as DeviceGray by both oracles), an
     // Indexed lookup over Lab, and a Lab and a CalRGB image. PDFium converts them; this MuPDF
@@ -744,4 +780,57 @@ fn text_fixtures(v: &mut Vec<Fixture>) {
          q 2 0 0 0.5 10 250 cm BT /F1 20 Tf 0 0 Td (Squashed by the CTM) Tj ET Q
          BT /F1 14 Tf -1 0 0 -1 280 120 Tm (Upside down) Tj ET",
     ));
+}
+
+/// A minimal ICC v2 display profile (M5 stage 3's colour probe): RGB with Adobe RGB (1998)
+/// colorants adapted to D50 and gamma-2.2 curves, or grey with a linear curve.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "a fixed-point encoding of small known values"
+)]
+fn matrix_profile(rgb: bool) -> Vec<u8> {
+    let fixed = |v: f64| {
+        let scaled = (v * 65536.0).round();
+        i32::try_from(scaled as i64).unwrap_or(0).to_be_bytes()
+    };
+    let xyz =
+        |x: f64, y: f64, z: f64| [&b"XYZ \0\0\0\0"[..], &fixed(x), &fixed(y), &fixed(z)].concat();
+    let curv = |gamma_256: u16| {
+        [&b"curv\0\0\0\0"[..], &1u32.to_be_bytes(), &gamma_256.to_be_bytes(), &[0, 0]].concat()
+    };
+    let mut tags: Vec<([u8; 4], Vec<u8>)> = vec![(*b"wtpt", xyz(0.9642, 1.0, 0.8249))];
+    if rgb {
+        tags.push((*b"rXYZ", xyz(0.6097, 0.3111, 0.0195)));
+        tags.push((*b"gXYZ", xyz(0.2053, 0.6257, 0.0609)));
+        tags.push((*b"bXYZ", xyz(0.1492, 0.0632, 0.7446)));
+        // Gamma 2.2 in u8Fixed8: 563/256.
+        for sig in [*b"rTRC", *b"gTRC", *b"bTRC"] {
+            tags.push((sig, curv(563)));
+        }
+    } else {
+        tags.push((*b"kTRC", curv(256)));
+    }
+    let count = tags.len();
+    let mut table = u32::try_from(count).unwrap_or(0).to_be_bytes().to_vec();
+    let mut body: Vec<u8> = Vec::new();
+    let start = 128 + 4 + 12 * count;
+    for (sig, data) in &tags {
+        while !(start + body.len()).is_multiple_of(4) {
+            body.push(0);
+        }
+        table.extend_from_slice(sig);
+        table.extend_from_slice(&u32::try_from(start + body.len()).unwrap_or(0).to_be_bytes());
+        table.extend_from_slice(&u32::try_from(data.len()).unwrap_or(0).to_be_bytes());
+        body.extend_from_slice(data);
+    }
+    let size = 128 + table.len() + body.len();
+    let mut header = vec![0u8; 128];
+    header.splice(0..4, u32::try_from(size).unwrap_or(0).to_be_bytes());
+    header.splice(8..9, [2]);
+    header.splice(12..16, *b"mntr");
+    header.splice(16..20, if rgb { *b"RGB " } else { *b"GRAY" });
+    header.splice(20..24, *b"XYZ ");
+    header.splice(36..40, *b"acsp");
+    [header, table, body].concat()
 }

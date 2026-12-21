@@ -403,3 +403,76 @@ fn the_extent_is_the_page_as_shown() {
     assert_eq!(extent("/MediaBox [0 0 612 792] /Rotate 90"), Some((792.0, 612.0)));
     assert_eq!(extent("/MediaBox [0 0 100 50] /UserUnit 2"), Some((200.0, 100.0)));
 }
+
+/// A minimal ICC v2 display profile (M5 stage 3's colour probe): RGB with Adobe RGB (1998)
+/// colorants adapted to D50 and gamma-2.2 curves, or grey with a linear curve.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "a fixed-point encoding of small known values"
+)]
+fn matrix_profile(rgb: bool) -> Vec<u8> {
+    let fixed = |v: f64| {
+        let scaled = (v * 65536.0).round();
+        i32::try_from(scaled as i64).unwrap_or(0).to_be_bytes()
+    };
+    let xyz =
+        |x: f64, y: f64, z: f64| [&b"XYZ \0\0\0\0"[..], &fixed(x), &fixed(y), &fixed(z)].concat();
+    let curv = |gamma_256: u16| {
+        [&b"curv\0\0\0\0"[..], &1u32.to_be_bytes(), &gamma_256.to_be_bytes(), &[0, 0]].concat()
+    };
+    let mut tags: Vec<([u8; 4], Vec<u8>)> = vec![(*b"wtpt", xyz(0.9642, 1.0, 0.8249))];
+    if rgb {
+        tags.push((*b"rXYZ", xyz(0.6097, 0.3111, 0.0195)));
+        tags.push((*b"gXYZ", xyz(0.2053, 0.6257, 0.0609)));
+        tags.push((*b"bXYZ", xyz(0.1492, 0.0632, 0.7446)));
+        // Gamma 2.2 in u8Fixed8: 563/256.
+        for sig in [*b"rTRC", *b"gTRC", *b"bTRC"] {
+            tags.push((sig, curv(563)));
+        }
+    } else {
+        tags.push((*b"kTRC", curv(256)));
+    }
+    let count = tags.len();
+    let mut table = u32::try_from(count).unwrap_or(0).to_be_bytes().to_vec();
+    let mut body: Vec<u8> = Vec::new();
+    let start = 128 + 4 + 12 * count;
+    for (sig, data) in &tags {
+        while !(start + body.len()).is_multiple_of(4) {
+            body.push(0);
+        }
+        table.extend_from_slice(sig);
+        table.extend_from_slice(&u32::try_from(start + body.len()).unwrap_or(0).to_be_bytes());
+        table.extend_from_slice(&u32::try_from(data.len()).unwrap_or(0).to_be_bytes());
+        body.extend_from_slice(data);
+    }
+    let size = 128 + table.len() + body.len();
+    let mut header = vec![0u8; 128];
+    header.splice(0..4, u32::try_from(size).unwrap_or(0).to_be_bytes());
+    header.splice(8..9, [2]);
+    header.splice(12..16, *b"mntr");
+    header.splice(16..20, if rgb { *b"RGB " } else { *b"GRAY" });
+    header.splice(20..24, *b"XYZ ");
+    header.splice(36..40, *b"acsp");
+    [header, table, body].concat()
+}
+
+#[test]
+fn an_icc_space_with_a_matrix_profile_is_drawn_through_it() {
+    // The colour probe's Adobe-RGB-like profile: PDFium drew 0.5 0.5 0.5 as 128 128 128, and
+    // 0.2 0.6 0.9 as 0 154 232 (lcms2 in fixed point; ours within a level).
+    let resources = spaces("/C0 [/ICCBased 5 0 R]");
+    let profile = stream("/N 3 /Alternate /DeviceRGB", &matrix_profile(true));
+    let (colour, features) =
+        square("/C0 cs 0.5 0.5 0.5 sc", &resources, std::slice::from_ref(&profile));
+    assert_eq!(colour, [128, 128, 128]);
+    assert!(features.is_empty(), "{features}");
+    let colour = square("/C0 cs 0.2 0.6 0.9 sc", &resources, std::slice::from_ref(&profile)).0;
+    assert!(colour.iter().zip([0u8, 154, 232]).all(|(c, p)| c.abs_diff(p) <= 1), "{colour:?}");
+    // A linear grey profile: 0.5 is lighter than DeviceGray's 128.
+    let grey = stream("/N 1", &matrix_profile(false));
+    assert_eq!(square("/C0 cs 0.5 sc", &resources, &[grey]).0, [187, 187, 187]);
+    // A profile disagreeing with /N is drawn as /N's device space.
+    let mismatched = stream("/N 1", &matrix_profile(true));
+    assert_eq!(square("/C0 cs 0.5 sc", &resources, &[mismatched]).0, [128, 128, 128]);
+}

@@ -420,7 +420,7 @@ fn table(space: &Space, samples: &Samples) -> Table {
     let values = 0..=samples.max();
     match (space, samples.comps) {
         (_, 1) => {
-            Table::Single(values.map(|raw| space.to_rgb(&[samples.value(raw, 0)]).0).collect())
+            Table::Single(values.map(|raw| space.image_rgb(&[samples.value(raw, 0)]).0).collect())
         }
         // A CalRGB image's samples are taken as RGB, as PDFium converts an image line.
         (Space::Rgb | Space::CalRgb(_), 3) => Table::Channels(

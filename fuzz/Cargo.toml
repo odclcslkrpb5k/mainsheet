@@ -61,6 +61,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "icc"
+path = "fuzz_targets/icc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "render"
 path = "fuzz_targets/render.rs"
 test = false

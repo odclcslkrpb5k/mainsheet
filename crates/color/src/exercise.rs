@@ -87,3 +87,25 @@ pub fn exercise(data: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The ICC fuzz target's harness (`fuzz/fuzz_targets/icc.rs`): `data` read as a profile and,
+/// when it is one this converts, every grey level (and the RGB cube's corners and centre)
+/// converted.
+///
+/// # Errors
+/// The first invariant that did not hold: a profile with a component count other than 1 or 3.
+pub fn exercise_icc(data: &[u8]) -> Result<(), String> {
+    let Some(profile) = crate::icc::Profile::parse(data) else { return Ok(()) };
+    let n = profile.components();
+    if n != 1 && n != 3 {
+        return Err(format!("{n} components"));
+    }
+    for v in 0..=255u8 {
+        std::hint::black_box(profile.to_srgb(&[v, v, v]));
+    }
+    for corner in [[0u8, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [128; 3]] {
+        std::hint::black_box(profile.to_srgb(&corner));
+        std::hint::black_box(profile.colour_to_srgb(&corner.map(|c| f32::from(c) / 255.0)));
+    }
+    Ok(())
+}

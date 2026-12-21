@@ -19,9 +19,10 @@ pub mod cie;
 mod cmyk_table;
 mod exercise;
 pub mod function;
+pub mod icc;
 mod srgb_table;
 
-pub use exercise::exercise;
+pub use exercise::{exercise, exercise_icc};
 
 use cmyk_table::CMYK;
 

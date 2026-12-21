@@ -2,13 +2,15 @@
 //! the device spaces (CMYK through `PDFium`'s table, `mainsheet-color`), Indexed, Separation and
 //! `DeviceN` through their tint transforms (`mainsheet_color::function`), Lab and `CalRGB`
 //! (`mainsheet_color::cie`); `CalGray` is `DeviceGray`, as both oracles draw it. `ICCBased` is
-//! still drawn as its device space; what is not drawn is recorded as a feature and drawn
+//! drawn through its profile when it is of the matrix-and-curve kind (`mainsheet_color::icc`),
+//! otherwise as its device space; what is not drawn is recorded as a feature and drawn
 //! approximately.
 
 use std::rc::Rc;
 
 use mainsheet_color::cie::{self, CalRgb};
 use mainsheet_color::function::{self, Function};
+use mainsheet_color::icc::Profile;
 use mainsheet_pdf_syntax::Object;
 use mainsheet_raster::Rgb;
 
@@ -50,6 +52,12 @@ pub(crate) enum Space {
     },
     /// `CalRGB` (§8.6.5.3).
     CalRgb(CalRgb),
+    /// `ICCBased` with a matrix-and-curve profile (§8.6.5.5), and the profile's size in bytes
+    /// (charged when it is read).
+    Icc {
+        profile: Rc<Profile>,
+        bytes: usize,
+    },
     /// A space not drawn yet, with its number of components.
     Other(usize),
 }
@@ -121,6 +129,7 @@ impl Space {
         match self {
             Self::Gray | Self::Indexed { .. } | Self::Separation { .. } | Self::Invisible => 1,
             Self::Rgb | Self::Lab { .. } | Self::CalRgb(_) => 3,
+            Self::Icc { profile, .. } => profile.components(),
             Self::Cmyk => 4,
             Self::Pattern => 0,
             Self::DeviceN { colorants, .. } => *colorants,
@@ -134,6 +143,7 @@ impl Space {
         match self {
             Self::Gray | Self::Indexed { .. } => vec![0.0],
             Self::Rgb | Self::CalRgb(_) => vec![0.0; 3],
+            Self::Icc { profile, .. } => vec![0.0; profile.components()],
             // L* 0, and a* and b* 0 clamped to their ranges (PDFium's GetDefaultValue; 0 for a
             // range given backwards).
             Self::Lab { range: [a0, a1, b0, b1] } => {
@@ -169,6 +179,7 @@ impl Space {
             | Self::Invisible
             | Self::DeviceN { .. }
             | Self::CalRgb(_)
+            | Self::Icc { .. }
             | Self::Other(_) => (0.0, 1.0),
         }
     }
@@ -184,6 +195,7 @@ impl Space {
             | Self::Invisible
             | Self::Lab { .. }
             | Self::CalRgb(_)
+            | Self::Icc { .. }
             | Self::Other(_) => 0,
             Self::Indexed { base, .. } => base.convert_cost(),
             Self::Separation { base, tint } => {
@@ -207,6 +219,7 @@ impl Space {
             | Self::Lab { .. }
             | Self::CalRgb(_)
             | Self::Other(_) => 0,
+            Self::Icc { bytes: n, .. } => bytes(*n),
             Self::Indexed { base, lookup, .. } => {
                 base.read_cost().saturating_add(bytes(lookup.len()))
             }
@@ -258,6 +271,10 @@ impl Space {
                 let v = |i: usize| single(comps.get(i).copied().unwrap_or(0.0));
                 Some(Rgb(rounded(cal.to_rgb([v(0), v(1), v(2)]))))
             }
+            Self::Icc { profile, .. } => {
+                let values: Vec<f32> = comps.iter().map(|&v| single(v)).collect();
+                Some(Rgb(profile.colour_to_srgb(&values)))
+            }
             Self::Separation { base, tint } => {
                 let tint_value = comps.first().copied().unwrap_or(0.0);
                 match tint {
@@ -290,7 +307,28 @@ impl Space {
     /// image's samples are taken as RGB itself (`ReverseRGB`), everything else as
     /// [`Space::to_rgb`]. (A Lab image's samples go through [`lab_sample`] instead.)
     pub(crate) fn image_rgb(&self, comps: &[f64]) -> Rgb {
-        if let Self::CalRgb(_) = self { Self::Rgb.to_rgb(comps) } else { self.to_rgb(comps) }
+        match self {
+            Self::CalRgb(_) => Self::Rgb.to_rgb(comps),
+            // An ICC image's samples go to lcms2 as their bytes (TranslateScanline), not
+            // truncated as a fill colour's components are.
+            Self::Icc { profile, .. } => {
+                let mut device = [0u8; 4];
+                for (d, &v) in device.iter_mut().zip(comps) {
+                    *d = byte(v);
+                }
+                Rgb(profile.to_srgb(&device))
+            }
+            Self::Gray
+            | Self::Rgb
+            | Self::Cmyk
+            | Self::Indexed { .. }
+            | Self::Pattern
+            | Self::Separation { .. }
+            | Self::Invisible
+            | Self::DeviceN { .. }
+            | Self::Lab { .. }
+            | Self::Other(_) => self.to_rgb(comps),
+        }
     }
 
     /// Whether this space can be another's alternate or base: not Indexed, Pattern,
@@ -348,7 +386,18 @@ impl Space {
             b"ICCBased" => {
                 let stream = rest.first().map_or(Object::Null, |s| lookup.resolve(s));
                 let dict = stream.as_dict();
-                match dict.and_then(|d| d.int(b"N")) {
+                let n = dict.and_then(|d| d.int(b"N"));
+                // A matrix-and-curve profile with as many components as /N is drawn through;
+                // any other (table-based, damaged, or disagreeing with /N) as /N's device
+                // space, as PDFium falls back to its stock profile (owner, 2026-12-21).
+                if matches!(n, Some(1 | 3))
+                    && let data = lookup.stream_bytes(&stream)
+                    && let Some(profile) = Profile::parse(&data)
+                    && n.and_then(|n| usize::try_from(n).ok()) == Some(profile.components())
+                {
+                    return Self::Icc { profile: Rc::new(profile), bytes: data.len() };
+                }
+                match n {
                     Some(1) => Self::Gray,
                     Some(3) => Self::Rgb,
                     Some(4) => Self::Cmyk,

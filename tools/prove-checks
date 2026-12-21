@@ -189,6 +189,9 @@ plant_indexed_range_ignored() {
   # An Indexed lookup's bytes are taken as 0 to 1 whatever the base's component ranges.
   sed -i 's/^                        let (lo, hi) = base\.component_range(k);$/                        let (lo, hi) = base.component_range(k \/ 64);/' crates/pdf-interp/src/colour.rs
 }
+plant_icc_gamma_inverted() {
+  sed -i 's/^            Self::Gamma(g) => x\.powf(\*g),$/            Self::Gamma(g) => x.powf(g.recip()),/' crates/color/src/icc.rs
+}
 plant_fuzz_lock_stale() {
   # A crate the fuzz workspace builds is missing from its lockfile (as when a crate is added).
   sed -i '/^name = "mainsheet-color"$/,/^$/d' fuzz/Cargo.lock
@@ -442,6 +445,7 @@ plants=(
   "flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build"
   "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
   "fuzz_lock_stale|lockfiles current|lock"
+  "icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them"
   "cie_white_not_inverted|tests|cal_rgb_matches_what_pdfium_drew"
   "indexed_range_ignored|tests|lab_and_cal_rgb_are_drawn_as_pdfium_draws_them"
   "function_sample_step_lost|tests|the_probe_functions_give_what_pdfium_drew"

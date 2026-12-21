@@ -136,8 +136,13 @@ probes, 2026-12-21). `mainsheet-color` holds it:
   RGB, and a Lab image's bytes decoded by `PDFium`'s fixed rules. `CalGray` stays `DeviceGray`,
   as both oracles draw it. Each needs a valid white point. An Indexed lookup is scaled into its
   base's component ranges;
-- next: ICC profiles of the matrix-and-curve kind (owner: table-based profiles later, if the
-  corpus needs them).
+- ICC profiles of the matrix-and-curve kind (`mainsheet_color::icc`: RGB with three colorants
+  and curves, grey with one; `curv` and `para` curves), converted as lcms2 converts them for
+  `PDFium` (perceptual intent into sRGB, which for such a profile is colorimetric), in single
+  precision where lcms2 uses fixed point (within a level). A fill colour's components are
+  truncated to bytes first, as `PDFium` hands them to lcms2. Anything else (table-based
+  profiles, a profile disagreeing with `/N`, damage) is drawn as `/N`'s device space (owner:
+  table-based profiles later, if the corpus needs them).
 
 **Engineer controls on this structure:**
 
