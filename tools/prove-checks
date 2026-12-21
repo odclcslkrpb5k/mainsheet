@@ -167,6 +167,10 @@ plant_codec_threads_enabled() {
 plant_flate_blocks_uncharged() {
   sed -i 's/^            let out = paranoid_inflate::zlib_metered(input, limit, max_work, work);$/            let out = paranoid_inflate::zlib_metered(input, limit, !0, \&mut (max_work \& *work));/' crates/filters/src/lib.rs
 }
+plant_fuzz_lock_stale() {
+  # A crate the fuzz workspace builds is missing from its lockfile (as when a crate is added).
+  sed -i '/^name = "mainsheet-color"$/,/^$/d' fuzz/Cargo.lock
+}
 plant_cmyk_correction_reversed() {
   # Each ink's correction towards its neighbouring grid point goes the other way.
   sed -i 's/\.wrapping_mul(at\.wrapping_sub(neighbour(f, at)));$/.wrapping_mul(neighbour(f, at).wrapping_sub(at));/' crates/color/src/lib.rs
@@ -415,6 +419,7 @@ plants=(
   "lzw_early_change_ignored|tests|round_trips"
   "flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build"
   "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
+  "fuzz_lock_stale|lockfiles current|lock"
   "codec_threads_enabled|structure|the threads feature of a paranoid codec is on"
   "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
   "xref_prev_loop_unguarded|tests|a_prev_loop_ends"

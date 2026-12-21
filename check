@@ -114,6 +114,13 @@ tests() {
   tools/check-test-floor
 }
 
+# Both lockfiles describe their graphs as they stand: a new crate or dependency updates them.
+# Seconds, so it runs early; it used to fail only at the fuzz step, an hour into the gate.
+lockfiles() {
+  cargo metadata --locked --offline --format-version 1 >/dev/null
+  cargo metadata --manifest-path fuzz/Cargo.toml --locked --offline --format-version 1 >/dev/null
+}
+
 # The fuzz crate: outside the workspace, its own lockfile; checked on stable and denied here, run
 # by tools/fuzz (not in the gate: it takes minutes).
 fuzz_checks() {
@@ -134,6 +141,7 @@ committable_tree() {
 tree=$(committable_tree || true)
 
 step "structure" tools/check-structure
+step "lockfiles current" lockfiles
 step "hidden characters" hidden_characters
 step "secrets" secrets
 step "shell scripts (shellcheck)" shell_scripts
