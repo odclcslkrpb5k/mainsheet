@@ -22,6 +22,7 @@ mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
 mainsheet-ipc = { path = "../crates/ipc" }
 mainsheet-font = { path = "../crates/font" }
+mainsheet-color = { path = "../crates/color" }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 [[bin]]
@@ -48,6 +49,13 @@ bench = false
 [[bin]]
 name = "pdf_tight"
 path = "fuzz_targets/pdf_tight.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "function"
+path = "fuzz_targets/function.rs"
 test = false
 doc = false
 bench = false

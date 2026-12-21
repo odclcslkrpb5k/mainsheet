@@ -301,6 +301,67 @@ pub(crate) fn all() -> Vec<Fixture> {
     }
     v.push(simple("cmyk.pdf", c));
 
+    // Separation and DeviceN through each kind of tint transform (M5 stage 3): type 2 into
+    // RGB, a sampled type 0, a stitching type 3 and a type 4 calculator into CMYK, the
+    // colorant None over a grey ground, and two images: one colorant (converted through a
+    // table) and two (converted sample by sample). MuPDF draws every transform as a straight
+    // line from f(0) to f(1); PDFium as specified. (A name for a transform, which PDFium
+    // replaces by the tint itself, stops MuPDF's page with a syntax error: tested in
+    // pdf-interp's features tests instead.)
+    let mut c = String::from("0.85 g 0 0 200 200 re f\n");
+    for (i, tint) in ["0.25", "0.5", "1"].iter().enumerate() {
+        let x = 10 + 35 * i;
+        put(&mut c, format_args!("/S2 cs {tint} sc {x} 160 30 30 re f\n"));
+    }
+    for (i, tint) in ["0.5", "0.8"].iter().enumerate() {
+        let x = 115 + 35 * i;
+        put(&mut c, format_args!("/S0 cs {tint} sc {x} 160 30 30 re f\n"));
+    }
+    for (i, tint) in ["0.25", "0.75"].iter().enumerate() {
+        let x = 10 + 35 * i;
+        put(&mut c, format_args!("/S3 cs {tint} sc {x} 120 30 30 re f\n"));
+    }
+    c.push_str("/N4 cs 0.2 0.4 0.6 sc 80 120 30 30 re f\n");
+    c.push_str("/SN cs 1 sc 150 120 30 30 re f\n");
+    c.push_str("q 80 0 0 40 10 70 cm /I1 Do Q q 80 0 0 40 110 70 cm /I2 Do Q\n");
+    // Sixteen samples rising from 0 to 255: one colorant, then two in opposite directions.
+    let (mut gradient, mut pairs) = (String::new(), String::new());
+    for i in 0..16u8 {
+        let v = i.saturating_mul(17);
+        put(&mut gradient, format_args!("{v:02X}"));
+        put(&mut pairs, format_args!("{v:02X}{:02X}", 255 - v));
+    }
+    v.push(Fixture {
+        name: "colour-special.pdf",
+        page: "/MediaBox [0 0 200 200] /Resources << /ColorSpace << /S2 [/Separation /Spot /DeviceRGB 5 0 R] /S0 [/Separation /Spot /DeviceRGB 6 0 R] /S3 [/Separation /Spot /DeviceCMYK 7 0 R] /N4 [/DeviceN [/Cyan /Magenta /Spot] /DeviceCMYK 9 0 R] /SN [/Separation /None /DeviceRGB 5 0 R] >> /XObject << /I1 10 0 R /I2 11 0 R >> >>".to_owned(),
+        content: c,
+        objects: vec![
+            "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.2 0.4 0.8] /N 2 >>".to_owned(),
+            stream(
+                "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [4] /BitsPerSample 8 /Filter /ASCIIHexDecode",
+                "FFFFFFFF000000FF000000FF>",
+            ),
+            "<< /FunctionType 3 /Domain [0 1] /Functions [8 0 R 8 0 R] /Bounds [0.5] /Encode [0 1 0 1] >>".to_owned(),
+            "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.5 1 0] /N 1 >>".to_owned(),
+            stream(
+                "/FunctionType 4 /Domain [0 1 0 1 0 1] /Range [0 1 0 1 0 1 0 1]",
+                "{ 0.5 mul 0 }",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 16 /Height 1 /BitsPerComponent 8 /ColorSpace [/Separation /Spot /DeviceRGB 5 0 R] /Filter /ASCIIHexDecode",
+                &format!("{gradient}>"),
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 16 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 12 0 R] /Filter /ASCIIHexDecode",
+                &format!("{pairs}>"),
+            ),
+            stream(
+                "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+                "{ 2 copy mul 3 1 roll }",
+            ),
+        ],
+    });
+
     // Rectangles and the combined painting operators.
     let mut c = String::new();
     c.push_str("0 0 0 RG 4 w 0.6 0.8 1 rg\n");

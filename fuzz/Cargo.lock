@@ -104,6 +104,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "mainsheet-bytes",
+ "mainsheet-color",
  "mainsheet-filters",
  "mainsheet-font",
  "mainsheet-ipc",

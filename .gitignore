@@ -1,6 +1,8 @@
 /claude-notes/
 /.cache/
 /target/
+# Any crate's own build directory (a cargo run inside fuzz/ makes one).
+**/target/
 mutants.out*/
 **/fuzz/artifacts/
 **/fuzz/corpus/

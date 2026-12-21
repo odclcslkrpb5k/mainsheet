@@ -44,6 +44,20 @@ done
 # page that is not ok, and the oracles' status files, stay.
 find .cache/raster -name '*.ppm' -delete
 sort -t$'\t' -k2,2 -k3,3n "$verdicts" -o "$verdicts"
+# Settled disagreements (docs/accuracy/settled.tsv: file, page, reason): a page listed there that
+# matches neither oracle is triage, with the reason on its line; one that no longer fails is an
+# error, so a stale entry cannot hide a new failure.
+settled=docs/accuracy/settled.tsv
+if [[ -f $settled ]]; then
+  awk -F'\t' -v OFS='\t' '
+    NR == FNR { if ($0 !~ /^#/ && NF >= 3) { reason[$1 "\t" $2] = $3; listed[$1 "\t" $2] = 1 }; next }
+    { key = $2 "\t" $3 }
+    key in reason && $1 == "FAIL" { $1 = "triage"; $4 = $4 "; settled: " reason[key]; delete listed[key] }
+    { print }
+    END { for (k in listed) { printf "raster-check: settled entry %s no longer fails\n", k > "/dev/stderr"; bad = 1 }; exit bad }
+  ' "$settled" "$verdicts" >"$verdicts.new" || exit 1
+  mv -- "$verdicts.new" "$verdicts"
+fi
 awk -F'\t' '{ printf "%-10s %-28s %3s  %s\n", $1, $2, $3, $4 }' "$verdicts"
 summary=$(cut -f1 "$verdicts" | sort | uniq -c | awk '{ printf "%s %s, ", $1, $2 }' | sed 's/, $//')
 printf 'raster-check: %s pages: %s\n' "$(wc -l <"$verdicts")" "$summary"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fuzzes every target (TS-16) for SECONDS each, in the build container:
-#   ./dev tools/fuzz SECONDS
+# Fuzzes every target (TS-16), or the targets named, for SECONDS each, in the build container:
+#   ./dev tools/fuzz SECONDS [TARGET...]
 # New inputs go to .cache/fuzz-corpus/<target>; the committed seeds (fuzz/seeds/<target>) are
 # read-only, so a run never dirties the tree. Crashes land in .cache/fuzz-artifacts/<target>.
 # Adapted from Cartouche's tools/fuzz.
@@ -11,9 +11,11 @@ seconds=${1:-}
 # libFuzzer reads -max_total_time=0 as "no limit" (Rust appendix): refuse it, and anything else
 # that is not a positive number of seconds.
 if ! [[ "$seconds" =~ ^[1-9][0-9]*$ ]]; then
-  printf 'usage: tools/fuzz SECONDS (a positive number)\n' >&2
+  printf 'usage: tools/fuzz SECONDS [TARGET...] (SECONDS a positive number)\n' >&2
   exit 2
 fi
+shift
+wanted=("$@")
 export CARGO_TARGET_DIR="$PWD/.cache/fuzz-target"
 root=$PWD
 cd fuzz
@@ -21,6 +23,13 @@ cd fuzz
 # appendix): fetch them from the lockfile first.
 cargo fetch --locked --quiet
 mapfile -t targets < <(sed -nE 's/^name = "([a-z_-]+)"$/\1/p' Cargo.toml | grep -vx mainsheet-fuzz)
+if ((${#wanted[@]} > 0)); then
+  for target in "${wanted[@]}"; do
+    printf '%s\n' "${targets[@]}" | grep -qx -- "$target" ||
+      { printf 'tools/fuzz: no target %s\n' "$target" >&2; exit 2; }
+  done
+  targets=("${wanted[@]}")
+fi
 for target in "${targets[@]}"; do
   mkdir -p "$root/.cache/fuzz-corpus/$target" "$root/.cache/fuzz-artifacts/$target"
   printf -- '-- %s, %s s\n' "$target" "$seconds"

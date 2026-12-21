@@ -246,15 +246,19 @@ pub fn render_page(
     Ok(Rendered { pixmap: interp.pixmap, features: interp.features, work })
 }
 
+/// A colour: its space, and its components converted once when it is set (a tint
+/// transform's cost is charged then, not again for every fill), `None` where nothing is
+/// painted (the colorant `None`, a transform that fails).
 #[derive(Debug, Clone)]
 struct Colour {
     space: Rc<Space>,
-    comps: Vec<f64>,
+    rgb: Option<Rgb>,
 }
 
 impl Colour {
-    fn rgb(&self) -> Rgb {
-        self.space.to_rgb(&self.comps)
+    fn new(space: Rc<Space>, comps: &[f64]) -> Self {
+        let rgb = space.convert(comps);
+        Self { space, rgb }
     }
 }
 
@@ -272,7 +276,7 @@ struct GState {
 
 impl GState {
     fn new(ctm: Transform) -> Self {
-        let black = Colour { space: Rc::new(Space::Gray), comps: vec![0.0] };
+        let black = Colour::new(Rc::new(Space::Gray), &[0.0]);
         Self {
             ctm,
             clip: Clip::none(),
@@ -634,7 +638,8 @@ impl Interp<'_, '_, '_> {
             b"CS" | b"cs" => {
                 if let Some(name) = last_name(o) {
                     let space = self.space_named(name, resources)?;
-                    let colour = Colour { comps: space.initial(), space };
+                    self.budget.spend(space.convert_cost())?;
+                    let colour = Colour::new(Rc::clone(&space), &space.initial());
                     if operator == b"CS" {
                         self.gs.stroke = colour;
                     } else {
@@ -643,10 +648,12 @@ impl Interp<'_, '_, '_> {
                 }
             }
             b"SC" | b"SCN" => {
+                self.budget.spend(self.gs.stroke.space.convert_cost())?;
                 let colour = Self::set_components(&self.gs.stroke, o, &mut self.features);
                 self.gs.stroke = colour;
             }
             b"sc" | b"scn" => {
+                self.budget.spend(self.gs.fill.space.convert_cost())?;
                 let colour = Self::set_components(&self.gs.fill, o, &mut self.features);
                 self.gs.fill = colour;
             }
@@ -683,8 +690,8 @@ impl Interp<'_, '_, '_> {
         if let Some(rule) = fill {
             if matches!(*gs.fill.space, Space::Pattern) {
                 self.features.add(Feature::Pattern);
-            } else {
-                let paint = Paint { colour: gs.fill.rgb(), alpha: gs.fill_alpha, clip: &gs.clip };
+            } else if let Some(colour) = gs.fill.rgb {
+                let paint = Paint { colour, alpha: gs.fill_alpha, clip: &gs.clip };
                 mainsheet_raster::fill(
                     &mut self.pixmap,
                     path,
@@ -698,9 +705,8 @@ impl Interp<'_, '_, '_> {
         if stroke {
             if matches!(*gs.stroke.space, Space::Pattern) {
                 self.features.add(Feature::Pattern);
-            } else {
-                let paint =
-                    Paint { colour: gs.stroke.rgb(), alpha: gs.stroke_alpha, clip: &gs.clip };
+            } else if let Some(colour) = gs.stroke.rgb {
+                let paint = Paint { colour, alpha: gs.stroke_alpha, clip: &gs.clip };
                 mainsheet_raster::stroke(
                     &mut self.pixmap,
                     path,
@@ -724,9 +730,8 @@ impl Interp<'_, '_, '_> {
             let object = Object::Name(mainsheet_pdf_syntax::Name(name.to_vec()));
             let mut features = Features::default();
             let space = Rc::new(Space::parse(&object, &mut (self.doc, resources), &mut features));
-            if let Space::Indexed { lookup, .. } = &*space {
-                self.budget.spend_usize(lookup.len() / 64)?;
-            }
+            // An indexed lookup's bytes, a tint transform's data and program.
+            self.budget.spend(space.read_cost())?;
             resources.cache_space(name, Rc::clone(&space), features);
             (space, features)
         };
@@ -753,7 +758,7 @@ impl Interp<'_, '_, '_> {
             .map(|v| v.as_number().unwrap_or(0.0))
             .collect();
         if comps.len() == n {
-            Colour { space: Rc::clone(&colour.space), comps }
+            Colour::new(Rc::clone(&colour.space), &comps)
         } else {
             colour.clone()
         }
@@ -766,7 +771,7 @@ impl Interp<'_, '_, '_> {
             _ => (Space::Cmyk, numbers::<4>(operands).map(Vec::from)),
         };
         let Some(comps) = comps else { return };
-        let colour = Colour { space: Rc::new(space), comps };
+        let colour = Colour::new(Rc::new(space), &comps);
         if operator.first().is_some_and(u8::is_ascii_uppercase) {
             self.gs.stroke = colour;
         } else {
@@ -1061,7 +1066,9 @@ impl Interp<'_, '_, '_> {
                 self.features.add(Feature::Pattern);
                 return Ok(());
             }
-            self.gs.fill.rgb()
+            // A stencil in a colour that paints nothing draws nothing.
+            let Some(colour) = self.gs.fill.rgb else { return Ok(()) };
+            colour
         } else {
             Rgb::BLACK
         };

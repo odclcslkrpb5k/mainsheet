@@ -73,15 +73,16 @@ ok	clips.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: m
 ok	close-path-bug.pdf	1	72: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 150: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 300: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3
 skip	cmykjpeg.pdf	1	optional-content
 triage	cmyk.pdf	1	72: mupdf 0.2615/27.3 pdfium 0.0000/0.0 oracles 0.2615/27.3 matches pdfium; 150: mupdf 0.2754/27.3 pdfium 0.0000/0.0 oracles 0.2754/27.3 matches pdfium; 300: mupdf 0.2882/27.3 pdfium 0.0000/0.0 oracles 0.2882/27.3 matches pdfium
-skip	colorspace_atan.pdf	1	special-colour
+triage	colorspace_atan.pdf	1	72: mupdf 0.1375/100.0 pdfium 0.0000/0.4 oracles 0.1375/100.0 matches pdfium; 150: mupdf 0.1451/100.0 pdfium 0.0028/4.7 oracles 0.1451/100.0; 300: mupdf 0.1484/100.0 pdfium 0.0009/4.4 oracles 0.1484/100.0 matches pdfium; settled: the image is sampled as MuPDF samples it (a 2.08x enlargement, no /Interpolate; PDFium smooths it), proved on the same image in DeviceRGB, where we match MuPDF exactly; MuPDF draws this DeviceN image blank, and our colour matches PDFium at 72 and 300 dpi (claude-notes accuracy.md, 2026-12-21)
 ok	colours.pdf	1	72: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 150: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 300: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7
+triage	colour-special.pdf	1	72: mupdf 0.2388/54.2 pdfium 0.0000/0.2 oracles 0.2376/54.2 matches pdfium; 150: mupdf 0.2623/54.2 pdfium 0.0005/4.6 oracles 0.2619/54.2 matches pdfium; 300: mupdf 0.2724/54.2 pdfium 0.0003/3.0 oracles 0.2683/54.2 matches pdfium
 skip	ContentStreamCycleType3insideType3.pdf	1	pattern,font-substituted
 ok	crop-offset.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	curves.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	dashes.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0002/100.0 pdfium 0.0002/100.0 oracles 0.0000/0.0; 300: mupdf 0.0003/100.0 pdfium 0.0008/100.0 oracles 0.0005/100.0
 skip	dates.pdf	1	annotations
 ok	degenerate.pdf	1	72: pdfium 0.0000/0.0; 150: pdfium 0.0000/0.0; 300: pdfium 0.0000/0.0
-skip	devicen.pdf	1	special-colour
+ok	devicen.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	doc_1_3_pages.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	doc_1_3_pages.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	doc_1_3_pages.pdf	3	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0

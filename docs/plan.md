@@ -124,9 +124,14 @@ probes, 2026-12-21). `mainsheet-color` holds it:
 - CMYK as `PDFium` and Acrobat show it, through `PDFium`'s Adobe-like CMYK-to-sRGB table
   (generated from its source by `tools/gen-cmyk-table`) and its fixed-point interpolation, not
   ISO 32000-2's §10.4.2.4 formula (owner, 2026-12-21);
-- next: functions (types 0, 2, 3, 4), Separation and `DeviceN`, Lab and CalRGB (CalGray stays
-  `DeviceGray`, as both oracles draw it), and ICC profiles of the matrix-and-curve kind (owner:
-  table-based profiles later, if the corpus needs them).
+- functions of types 0, 2, 3 and 4, ported from `PDFium`'s (single precision, its sampled
+  interpolation one input at a time, its PostScript engine: 100 values, procedures nested at
+  most 128 deep, no loops), with each evaluation's cost known when the function is built and
+  charged before it runs; Separation (`None` paints nothing; a missing or unusable transform
+  puts the tint in every component, as `PDFium` does) and `DeviceN` through them. A colour is
+  converted once when it is set, so a costly transform is not re-run for every fill;
+- next: Lab and CalRGB (CalGray stays `DeviceGray`, as both oracles draw it), and ICC profiles
+  of the matrix-and-curve kind (owner: table-based profiles later, if the corpus needs them).
 
 **Engineer controls on this structure:**
 

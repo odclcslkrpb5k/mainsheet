@@ -296,9 +296,8 @@ pub(crate) fn read(
         let Some(space) = image_space(doc, source, &cs, shape, features) else {
             return Ok(Err(Unread::Invalid));
         };
-        if let Space::Indexed { lookup, .. } = &space {
-            budget.spend_usize(lookup.len() / 64)?;
-        }
+        // An indexed lookup's bytes, a tint transform's data and program.
+        budget.spend(space.read_cost())?;
         let comps = space.components();
         if comps == 0
             || comps > MAX_COMPONENTS
@@ -324,7 +323,9 @@ pub(crate) fn read(
         let entries = u64::from(samples.max()).saturating_add(1);
         let pixels = u64::from(width).saturating_mul(u64::from(height));
         let table = if samples.bpc <= 8 && pixels >= entries {
-            budget.spend(entries.saturating_mul(TABLE_ENTRY_COST))?;
+            // Each entry converted once, through a tint transform if the space has one.
+            let per_entry = TABLE_ENTRY_COST.saturating_add(space.convert_cost());
+            budget.spend(entries.saturating_mul(per_entry))?;
             table(&space, &samples)
         } else {
             Table::None
@@ -339,7 +340,7 @@ pub(crate) fn read(
             }
             Alpha::Opaque | Alpha::Key(_) => (width, height),
         };
-        let cost = sample_cost(&table, &alpha, comps);
+        let cost = sample_cost(&table, &alpha, comps, space.convert_cost());
         Image {
             samples,
             kind: Kind::Colour { space, table },
@@ -359,23 +360,26 @@ pub(crate) fn read(
 
 /// Budget per sample position a tile reads of an image converted through `table` and masked
 /// by `alpha`, with `comps` colour components.
-fn sample_cost(table: &Table, alpha: &Alpha, comps: usize) -> u64 {
+fn sample_cost(table: &Table, alpha: &Alpha, comps: usize, transform: u64) -> u64 {
     let comps = u64::try_from(comps).unwrap_or(u64::MAX);
+    // Converting a sample: its components decoded, the conversion, and any tint transform.
+    let convert = DECODED_COMPONENT_COST
+        .saturating_mul(comps)
+        .saturating_add(CONVERT_COST)
+        .saturating_add(transform);
     let colour = match table {
         Table::Single(_) => COMPONENT_COST,
         Table::Channels(_) => COMPONENT_COST.saturating_mul(3),
-        Table::None => DECODED_COMPONENT_COST.saturating_mul(comps).saturating_add(CONVERT_COST),
+        Table::None => convert,
     };
     let masking = match alpha {
         Alpha::Opaque => 0,
         Alpha::Key(_) => COMPONENT_COST.saturating_mul(comps),
         Alpha::Mask(_) => COMPONENT_COST,
         // A matte decodes every component again.
-        Alpha::Soft { matte, .. } => COMPONENT_COST.saturating_add(if matte.is_some() {
-            DECODED_COMPONENT_COST.saturating_mul(comps).saturating_add(CONVERT_COST)
-        } else {
-            0
-        }),
+        Alpha::Soft { matte, .. } => {
+            COMPONENT_COST.saturating_add(if matte.is_some() { convert } else { 0 })
+        }
     };
     SAMPLE_COST.saturating_add(colour).saturating_add(masking)
 }

@@ -54,11 +54,66 @@ fn an_indexed_lookup_is_read_from_a_string_or_a_stream() {
 
 #[test]
 fn an_unsupported_space_is_grey_by_its_mean_tint() {
-    // Two tints of 0.25: mean 0.25, so grey 0.75.
-    let device_n = spaces("/N0 [/DeviceN [/A /B] /DeviceRGB 5 0 R]");
-    let (colour, features) = square("/N0 cs 0.25 0.25 sc", &device_n, &[stream("", b"{}")]);
+    // Lab is not drawn yet: three components of 0.25 (clamped to 0..1), mean 0.25, grey 0.75.
+    let lab = spaces("/L0 [/Lab << /WhitePoint [0.9505 1 1.089] >>]");
+    let (colour, features) = square("/L0 cs 0.25 0.25 0.25 sc", &lab, &[]);
     assert!(colour.iter().all(|c| (191..=192).contains(c)), "{colour:?}");
     assert!(features.contains(Feature::SpecialColour));
+}
+
+/// A type 2 function into RGB: white at 0, (0.2, 0.4, 0.8) at 1, with exponent 2.
+const TINT_RGB: &str = "<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.2 0.4 0.8] /N 2 >>";
+
+#[test]
+fn a_separation_is_drawn_through_its_tint_transform() {
+    // The colour probe's patch (M5 stage 3): `PDFium` drew 204 217 242 at a tint of 0.5.
+    let sep = spaces("/S0 [/Separation /Spot /DeviceRGB 5 0 R]");
+    let (colour, features) = square("/S0 cs 0.5 sc", &sep, &[TINT_RGB.as_bytes().to_vec()]);
+    assert_eq!(colour, [204, 217, 242]);
+    assert!(features.is_empty(), "{features}");
+    // Selected, it starts at full ink: the function's value at 1.
+    assert_eq!(square("/S0 cs", &sep, &[TINT_RGB.as_bytes().to_vec()]).0, [51, 102, 204]);
+}
+
+#[test]
+fn device_n_is_drawn_through_its_tint_transform() {
+    // The probe's DeviceN: three colorants, { 0.5 mul 0 } into CMYK, so (0.2, 0.4, 0.6) is CMYK
+    // (0.2, 0.4, 0.3, 0), which `PDFium` drew as 203 158 158.
+    let n = spaces("/N0 [/DeviceN [/Cyan /Magenta /Spot] /DeviceCMYK 5 0 R]");
+    let f =
+        stream("/FunctionType 4 /Domain [0 1 0 1 0 1] /Range [0 1 0 1 0 1 0 1]", b"{ 0.5 mul 0 }");
+    assert_eq!(square("/N0 cs 0.2 0.4 0.6 sc", &n, &[f]).0, [203, 158, 158]);
+}
+
+#[test]
+fn the_colorant_none_and_a_failing_transform_paint_nothing() {
+    let none = spaces("/S0 [/Separation /None /DeviceRGB 5 0 R]");
+    let (colour, _) = square("1 0 0 rg /S0 cs 1 sc", &none, &[TINT_RGB.as_bytes().to_vec()]);
+    assert_eq!(colour, WHITE);
+    // An inverted domain: PDFium's call fails, and nothing is painted.
+    let inverted = "<< /FunctionType 2 /Domain [1 0] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>";
+    let sep = spaces("/S0 [/Separation /Spot /DeviceRGB 5 0 R]");
+    assert_eq!(square("/S0 cs 0.5 sc", &sep, &[inverted.as_bytes().to_vec()]).0, WHITE);
+}
+
+#[test]
+fn a_separation_without_a_usable_transform_uses_its_tint_in_every_component() {
+    // A name for a transform (or one with too few outputs) is replaced by the tint itself in
+    // each of the alternate's components, as PDFium does: 0.25 in DeviceRGB is grey 64.
+    let named = spaces("/S0 [/Separation /Spot /DeviceRGB /Identity]");
+    assert_eq!(square("/S0 cs 0.25 sc", &named, &[]).0, [64, 64, 64]);
+    let short = "<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>";
+    let sep = spaces("/S0 [/Separation /Spot /DeviceRGB 5 0 R]");
+    assert_eq!(square("/S0 cs 0.25 sc", &sep, &[short.as_bytes().to_vec()]).0, [64, 64, 64]);
+}
+
+#[test]
+fn an_alternate_that_is_itself_special_is_damage() {
+    let nested = spaces("/S0 [/Separation /Spot [/Indexed /DeviceRGB 0 <FF0000>] /Identity]");
+    assert!(square("/S0 cs 1 sc", &nested, &[]).1.contains(Feature::Damaged));
+    // DeviceN needs a transform.
+    let bare = spaces("/N0 [/DeviceN [/A] /DeviceGray /Identity]");
+    assert!(square("/N0 cs 1 sc", &bare, &[]).1.contains(Feature::Damaged));
 }
 
 #[test]

@@ -179,6 +179,20 @@ const CLASSES: &[Class] = &[
         },
     },
     Class {
+        name: "tint transforms",
+        make: |n| {
+            // The space selected once; each `sc` then converts through the transform.
+            let content = format!("/N cs {}", "0.3 0.6 sc ".repeat(n));
+            document(
+                content.as_bytes(),
+                "<< /ColorSpace << /N [/DeviceN [/A /B] /DeviceGray 5 0 R] >> >>",
+                &[long_tint()],
+            )
+        },
+    },
+    Class { name: "tinted images", make: |n| tinted_images(n, 2) },
+    Class { name: "separation images", make: |n| tinted_images(n, 1) },
+    Class {
         name: "indexed colour",
         make: |n| {
             let lookup = stream("", &[7u8; 768]);
@@ -363,6 +377,38 @@ const CLASSES: &[Class] = &[
 
 /// A page drawing a 64 × 64 image of `bytes_per_sample` bytes a sample (`dict`) at its own
 /// size, `n` times; object 6 serves as its tint function or soft mask.
+/// A type 4 tint transform of 600 operators: two inputs (or one) to one grey output.
+fn long_tint() -> Vec<u8> {
+    let program = format!("{{ dup pop {} }}", "0.999 mul ".repeat(300));
+    stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", program.as_bytes())
+}
+
+/// 64 × 64 images in a `DeviceN` space of `colorants` (1 or 2) whose tint transform is
+/// [`long_tint`], drawn `n` times: with two colorants each sample is converted through the
+/// transform; with one, each of 256 table entries is.
+fn tinted_images(n: usize, colorants: usize) -> Vec<u8> {
+    let names = if colorants == 1 { "/A" } else { "/A /B" };
+    let pixels: Vec<u8> =
+        (0..64 * 64 * colorants).map(|i| u8::try_from(i % 251).unwrap_or(0)).collect();
+    let image = stream(
+        &format!(
+            "/Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace [/DeviceN [{names}] /DeviceGray 6 0 R]"
+        ),
+        &pixels,
+    );
+    let tint = if colorants == 1 {
+        let program = format!("{{ dup pop {} }}", "0.999 mul ".repeat(300));
+        stream("/FunctionType 4 /Domain [0 1] /Range [0 1]", program.as_bytes())
+    } else {
+        long_tint()
+    };
+    document(
+        &repeat("q 64 0 0 64 50 50 cm /I Do Q ", n),
+        "<< /XObject << /I 5 0 R >> >>",
+        &[image, tint],
+    )
+}
+
 fn image_class(n: usize, dict: &str, bytes_per_sample: usize) -> Vec<u8> {
     let pixels: Vec<u8> =
         (0..64 * 64 * bytes_per_sample).map(|i| u8::try_from(i % 249).unwrap_or(0)).collect();

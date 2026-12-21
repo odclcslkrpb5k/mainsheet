@@ -16,6 +16,10 @@
 //! not by ISO 32000-2's §10.4.2.4 formula: [`cmyk_to_rgb`].
 
 mod cmyk_table;
+mod exercise;
+pub mod function;
+
+pub use exercise::exercise;
 
 use cmyk_table::CMYK;
 

@@ -1,0 +1,3 @@
+# Settled disagreements (tools/raster-check): file, page, reason. A page listed here that
+# matches neither oracle is judged triage; an entry for a page that no longer fails is an error.
+colorspace_atan.pdf	1	the image is sampled as MuPDF samples it (a 2.08x enlargement, no /Interpolate; PDFium smooths it), proved on the same image in DeviceRGB, where we match MuPDF exactly; MuPDF draws this DeviceN image blank, and our colour matches PDFium at 72 and 300 dpi (claude-notes accuracy.md, 2026-12-21)

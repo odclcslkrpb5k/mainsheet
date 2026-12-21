@@ -1,0 +1,87 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 200 200] /Resources << /ColorSpace << /S2 [/Separation /Spot /DeviceRGB 5 0 R] /S0 [/Separation /Spot /DeviceRGB 6 0 R] /S3 [/Separation /Spot /DeviceCMYK 7 0 R] /N4 [/DeviceN [/Cyan /Magenta /Spot] /DeviceCMYK 9 0 R] /SN [/Separation /None /DeviceRGB 5 0 R] >> /XObject << /I1 10 0 R /I2 11 0 R >> >> >>
+endobj
+4 0 obj
+<<  /Length 383 >>
+stream
+0.85 g 0 0 200 200 re f
+/S2 cs 0.25 sc 10 160 30 30 re f
+/S2 cs 0.5 sc 45 160 30 30 re f
+/S2 cs 1 sc 80 160 30 30 re f
+/S0 cs 0.5 sc 115 160 30 30 re f
+/S0 cs 0.8 sc 150 160 30 30 re f
+/S3 cs 0.25 sc 10 120 30 30 re f
+/S3 cs 0.75 sc 45 120 30 30 re f
+/N4 cs 0.2 0.4 0.6 sc 80 120 30 30 re f
+/SN cs 1 sc 150 120 30 30 re f
+q 80 0 0 40 10 70 cm /I1 Do Q q 80 0 0 40 110 70 cm /I2 Do Q
+
+endstream
+endobj
+5 0 obj
+<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.2 0.4 0.8] /N 2 >>
+endobj
+6 0 obj
+<< /FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [4] /BitsPerSample 8 /Filter /ASCIIHexDecode /Length 25 >>
+stream
+FFFFFFFF000000FF000000FF>
+endstream
+endobj
+7 0 obj
+<< /FunctionType 3 /Domain [0 1] /Functions [8 0 R 8 0 R] /Bounds [0.5] /Encode [0 1 0 1] >>
+endobj
+8 0 obj
+<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.5 1 0] /N 1 >>
+endobj
+9 0 obj
+<< /FunctionType 4 /Domain [0 1 0 1 0 1] /Range [0 1 0 1 0 1 0 1] /Length 13 >>
+stream
+{ 0.5 mul 0 }
+endstream
+endobj
+10 0 obj
+<< /Type /XObject /Subtype /Image /Width 16 /Height 1 /BitsPerComponent 8 /ColorSpace [/Separation /Spot /DeviceRGB 5 0 R] /Filter /ASCIIHexDecode /Length 33 >>
+stream
+00112233445566778899AABBCCDDEEFF>
+endstream
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Image /Width 16 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 12 0 R] /Filter /ASCIIHexDecode /Length 65 >>
+stream
+00FF11EE22DD33CC44BB55AA6699778888779966AA55BB44CC33DD22EE11FF00>
+endstream
+endobj
+12 0 obj
+<< /FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] /Length 23 >>
+stream
+{ 2 copy mul 3 1 roll }
+endstream
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000501 00000 n 
+0000000936 00000 n 
+0000001022 00000 n 
+0000001199 00000 n 
+0000001307 00000 n 
+0000001393 00000 n 
+0000001519 00000 n 
+0000001747 00000 n 
+0000002007 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+2136
+%%EOF
