@@ -19,8 +19,8 @@ clips.pdf 72 d2a7dd7144393b19
 clips.pdf 150 1f670c9e97aeef1a
 colours.pdf 72 626b7be787dc9027
 colours.pdf 150 795489fa6dc02c22
-cmyk.pdf 72 57db8bb088e3f245
-cmyk.pdf 150 3d76056e14f92cb5
+cmyk.pdf 72 88bbf92940fa63d5
+cmyk.pdf 150 8d13deb585fc8182
 painting.pdf 72 9f701f83b0128768
 painting.pdf 150 1287850453173d4d
 forms.pdf 72 21f767e7fb303001
@@ -53,8 +53,8 @@ text-modes.pdf 72 14335c760ff43a87
 text-modes.pdf 150 c25c226d5e486423
 text-transform.pdf 72 65bd186f2e2a1575
 text-transform.pdf 150 4382990e2fe5e072
-images-depth.pdf 72 6e2a68dcbdfe72ad
-images-depth.pdf 150 5116b66174fcf838
+images-depth.pdf 72 44fbd7a095deca2d
+images-depth.pdf 150 7ba1328d7aa49942
 images-masks.pdf 72 eb81c6b80ca15b28
 images-masks.pdf 150 8f23ab7032ab0826
 images-transform.pdf 72 68b33944ac7c8886

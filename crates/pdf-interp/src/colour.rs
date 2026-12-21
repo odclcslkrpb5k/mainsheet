@@ -1,6 +1,6 @@
-//! Colour spaces (ISO 32000-2 §8.6) as far as M2 goes: the device spaces, the CIE-based ones
-//! drawn as their device equivalents, and Indexed over those. Everything else is recorded as a
-//! feature and drawn approximately.
+//! Colour spaces (ISO 32000-2 §8.6): the device spaces (CMYK as `PDFium` shows it,
+//! `mainsheet-color`), the CIE-based ones drawn as their device equivalents, and Indexed over
+//! those. Everything else is recorded as a feature and drawn approximately (M5 stage 3).
 
 use mainsheet_pdf_syntax::Object;
 use mainsheet_raster::Rgb;
@@ -211,9 +211,8 @@ fn byte(v: f64) -> u8 {
     u8::try_from(round(v.clamp(0.0, 1.0) * 255.0)).unwrap_or(u8::MAX)
 }
 
-/// CMYK without a profile, by ISO 32000-2 §10.4.2.4: red = 1 − min(1, cyan + black), and so
-/// on. Profiles (as `PDFium` and Acrobat use) are M5's.
+/// CMYK as `PDFium` and Acrobat show it, through `PDFium`'s Adobe-like table (owner,
+/// 2026-12-21), not ISO 32000-2's §10.4.2.4 formula (`MuPDF`'s).
 fn cmyk(c: f64, m: f64, y: f64, k: f64) -> Rgb {
-    let channel = |ink: f64| byte(1.0 - (ink + k).min(1.0));
-    Rgb([channel(c), channel(m), channel(y)])
+    Rgb(mainsheet_color::cmyk_to_rgb(c, m, y, k))
 }

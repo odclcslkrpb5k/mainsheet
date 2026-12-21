@@ -167,6 +167,10 @@ plant_codec_threads_enabled() {
 plant_flate_blocks_uncharged() {
   sed -i 's/^            let out = paranoid_inflate::zlib_metered(input, limit, max_work, work);$/            let out = paranoid_inflate::zlib_metered(input, limit, !0, \&mut (max_work \& *work));/' crates/filters/src/lib.rs
 }
+plant_cmyk_correction_reversed() {
+  # Each ink's correction towards its neighbouring grid point goes the other way.
+  sed -i 's/\.wrapping_mul(at\.wrapping_sub(neighbour(f, at)));$/.wrapping_mul(neighbour(f, at).wrapping_sub(at));/' crates/color/src/lib.rs
+}
 plant_lzw_early_change_ignored() {
   sed -i 's/^            let variant = paranoid_lzw::Variant::pdf(params\.early_change);$/            let variant = paranoid_lzw::Variant::pdf(!params.early_change);/' crates/filters/src/lib.rs
 }
@@ -282,8 +286,8 @@ plant_rect_clip_hard_edged() {
 plant_raster_clamp_restored() {
   sed -i 's/^                let clamp = |p: Point| Point::new(p\.x\.max(vx0)\.min(vx1), p\.y);$/                let clamp = |p: Point| Point::new(p.x.clamp(vx0, vx1), p.y);/' crates/raster/src/coverage.rs
 }
-plant_cmyk_multiplied() {
-  sed -i 's/^    let channel = |ink: f64| byte(1\.0 - (ink + k)\.min(1\.0));$/    let channel = |ink: f64| byte((1.0 - ink) * (1.0 - k));/' crates/pdf-interp/src/colour.rs
+plant_cmyk_inks_swapped() {
+  sed -i 's/^    Rgb(mainsheet_color::cmyk_to_rgb(c, m, y, k))$/    Rgb(mainsheet_color::cmyk_to_rgb(m, c, y, k))/' crates/pdf-interp/src/colour.rs
 }
 plant_inline_data_keeps_its_separator() {
   sed -i 's/^                return Ok((candidate\.saturating_sub(1)\.max(start), candidate));$/                return Ok((candidate, candidate));/' crates/pdf-syntax/src/content.rs
@@ -410,6 +414,7 @@ plants=(
   "arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded"
   "lzw_early_change_ignored|tests|round_trips"
   "flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build"
+  "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
   "codec_threads_enabled|structure|the threads feature of a paranoid codec is on"
   "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
   "xref_prev_loop_unguarded|tests|a_prev_loop_ends"
@@ -428,7 +433,7 @@ plants=(
   "join_on_the_inner_side|tests|joins_differ_at_a_corner"
   "rect_clip_hard_edged|tests|a_rectangle_clip_and_a_mask_clip_agree"
   "raster_clamp_restored|panic sites \(reviewed inventory\)|raster: <f64>::clamp -> core::panicking::panic_fmt"
-  "cmyk_multiplied|tests|cmyk_converts_by_the_standard_formula"
+  "cmyk_inks_swapped|tests|cmyk_converts_as_pdfium_shows_it"
   "inline_data_keeps_its_separator|tests|an_inline_image_carries_its_dictionary_and_data"
   "bytes_read_free|tests|a budget unit costs"
   "constant_unexplained|structure|PLANTED_SEED"

@@ -5,6 +5,7 @@ members = ["crates/*"]
 # tools/check-structure requires every other crate to be listed here.
 default-members = [
     "crates/bytes",
+    "crates/color",
     "crates/cp3",
     "crates/display",
     "crates/filters",
@@ -36,6 +37,7 @@ publish = false
 [workspace.dependencies]
 mainsheet-sandbox = { path = "crates/sandbox" }
 mainsheet-bytes = { path = "crates/bytes" }
+mainsheet-color = { path = "crates/color" }
 mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }

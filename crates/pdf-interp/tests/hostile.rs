@@ -241,10 +241,11 @@ fn an_indexed_colour_space_draws_its_palette() {
 }
 
 #[test]
-fn cmyk_converts_by_the_standard_formula() {
-    // ISO 32000-2 §10.4.2.4: red = 1 - min(1, cyan + black), and so on.
-    let bytes = document(b"0 0.3 0.8 0.1 k 0 0 20 20 re f", "<< >>", &[]);
-    assert_eq!(pixel(&bytes, 5, 785), [230, 153, 25]);
+fn cmyk_converts_as_pdfium_shows_it() {
+    // `PDFium`'s Adobe-like table (owner, 2026-12-21): the colour `PDFium` itself drew for this
+    // CMYK in the colour probe (claude-notes accuracy.md).
+    let bytes = document(b"0.2 0.3 0.4 0.5 k 0 0 20 20 re f", "<< >>", &[]);
+    assert_eq!(pixel(&bytes, 5, 785), [119, 103, 88]);
 }
 
 #[test]

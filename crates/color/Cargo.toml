@@ -1,0 +1,15 @@
+[package]
+name = "mainsheet-color"
+description = "Colour for untrusted documents: CMYK as PDFium shows it, and (M5 stage 3) functions, CIE spaces and ICC profiles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[lints]
+workspace = true

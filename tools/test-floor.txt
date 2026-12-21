@@ -2,6 +2,7 @@
 # added; lowering one is a decision to record in the commit message.
 mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
+mainsheet-color::cmyk 3
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 19
 mainsheet-font::cff 29

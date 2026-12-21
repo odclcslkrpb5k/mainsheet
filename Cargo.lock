@@ -104,6 +104,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-color"
+version = "0.1.0"
+
+[[package]]
 name = "mainsheet-cp3"
 version = "0.1.0"
 dependencies = [
@@ -167,6 +171,7 @@ dependencies = [
 name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-color",
  "mainsheet-font",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",

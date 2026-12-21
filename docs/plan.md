@@ -118,6 +118,16 @@ allowed what the page has left and the page pays what it reports, whatever the o
 memory is bounded from the frame before it starts. Both oracles decode with libjpeg-turbo,
 which `paranoid-jpeg` matches exactly. CCITT, JBIG2 and JPEG 2000 are written here.
 
+**Colour (M5 stage 3).** The truth for colour is `PDFium`, which manages colour, checked against
+textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour
+probes, 2026-12-21). `mainsheet-color` holds it:
+- CMYK as `PDFium` and Acrobat show it, through `PDFium`'s Adobe-like CMYK-to-sRGB table
+  (generated from its source by `tools/gen-cmyk-table`) and its fixed-point interpolation, not
+  ISO 32000-2's §10.4.2.4 formula (owner, 2026-12-21);
+- next: functions (types 0, 2, 3, 4), Separation and `DeviceN`, Lab and CalRGB (CalGray stays
+  `DeviceGray`, as both oracles draw it), and ICC profiles of the matrix-and-curve kind (owner:
+  table-based profiles later, if the corpus needs them).
+
 **Engineer controls on this structure:**
 
 - A structure check rejects any parser crate in the viewer's dependency graph, and rejects x11rb

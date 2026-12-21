@@ -33,10 +33,12 @@ fn spaces(entries: &str) -> String {
 
 #[test]
 fn selecting_a_space_starts_from_its_initial_colour() {
-    // Black in each: CMYK's initial colour is 0 0 0 1 (§8.6.8), an indexed space's is entry 0.
-    for space in ["/DeviceGray", "/DeviceRGB", "/DeviceCMYK"] {
+    // Black in each: CMYK's initial colour is 0 0 0 1 (§8.6.8), black ink, which `PDFium`'s
+    // table shows as (35, 31, 32); an indexed space's is entry 0.
+    for space in ["/DeviceGray", "/DeviceRGB"] {
         assert_eq!(square(&format!("1 0 0 rg {space} cs"), "<< >>", &[]).0, BLACK, "{space}");
     }
+    assert_eq!(square("1 0 0 rg /DeviceCMYK cs", "<< >>", &[]).0, [35, 31, 32]);
     let indexed = spaces("/I0 [/Indexed /DeviceRGB 1 <FF0000 00FF00>]");
     assert_eq!(square("/I0 cs", &indexed, &[]).0, RED);
 }
@@ -64,7 +66,8 @@ fn an_icc_space_is_read_as_the_device_space_with_its_component_count() {
     let icc = |dict: &str| stream(dict, b"not a profile");
     let resources = spaces("/C0 [/ICCBased 5 0 R]");
     assert_eq!(square("/C0 cs 0.5 sc", &resources, &[icc("/N 1")]).0, [128, 128, 128]);
-    assert_eq!(square("/C0 cs 1 0 0 0 sc", &resources, &[icc("/N 4")]).0, [0, 255, 255]);
+    // CMYK cyan as `PDFium` shows it (its Adobe-like table).
+    assert_eq!(square("/C0 cs 1 0 0 0 sc", &resources, &[icc("/N 4")]).0, [0, 174, 239]);
     // The count decides even when the alternate says otherwise.
     let rgb = icc("/N 3 /Alternate /DeviceGray");
     assert_eq!(square("/C0 cs 1 0 0 sc", &resources, &[rgb]).0, RED);

@@ -80,6 +80,10 @@ name = "mainsheet-bytes"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-color"
+version = "0.1.0"
+
+[[package]]
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
@@ -116,6 +120,7 @@ version = "0.1.0"
 name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-color",
  "mainsheet-font",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",

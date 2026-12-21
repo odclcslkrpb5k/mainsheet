@@ -72,7 +72,7 @@ skip	cid_cff.pdf	1	optional-content
 ok	clips.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
 ok	close-path-bug.pdf	1	72: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 150: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3; 300: mupdf 0.0000/0.3 pdfium 0.0000/0.0 oracles 0.0000/0.3
 skip	cmykjpeg.pdf	1	optional-content
-triage	cmyk.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.2615/27.3 oracles 0.2615/27.3 matches mupdf; 150: mupdf 0.0000/0.4 pdfium 0.2754/27.3 oracles 0.2754/27.3 matches mupdf; 300: mupdf 0.0000/0.4 pdfium 0.2879/27.3 oracles 0.2879/27.3 matches mupdf
+triage	cmyk.pdf	1	72: mupdf 0.2615/27.3 pdfium 0.0000/0.0 oracles 0.2615/27.3 matches pdfium; 150: mupdf 0.2754/27.3 pdfium 0.0000/0.0 oracles 0.2754/27.3 matches pdfium; 300: mupdf 0.2882/27.3 pdfium 0.0000/0.0 oracles 0.2882/27.3 matches pdfium
 skip	colorspace_atan.pdf	1	special-colour
 ok	colours.pdf	1	72: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 150: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 300: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7
 skip	ContentStreamCycleType3insideType3.pdf	1	pattern,font-substituted
@@ -96,7 +96,7 @@ skip	franz.pdf	1	font-substituted
 skip	function_based_shading.pdf	1	shading
 skip	helloworld-bad.pdf	1	font-substituted
 skip	highlight_popup.pdf	1	annotations
-triage	images-depth.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0812/27.3 oracles 0.0812/27.3 matches mupdf; 150: mupdf 0.0000/0.0 pdfium 0.0769/27.3 oracles 0.0769/27.3 matches mupdf; 300: mupdf 0.0000/0.0 pdfium 0.0740/27.3 oracles 0.0740/27.3 matches mupdf
+triage	images-depth.pdf	1	72: mupdf 0.0812/27.3 pdfium 0.0000/0.7 oracles 0.0812/27.3 matches pdfium; 150: mupdf 0.0769/27.3 pdfium 0.0000/0.7 oracles 0.0769/27.3 matches pdfium; 300: mupdf 0.0740/27.3 pdfium 0.0000/0.7 oracles 0.0740/27.3 matches pdfium
 ok	images-inline.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.2 oracles 0.0000/0.4
 triage	images-jpeg.pdf	1	72: mupdf 0.0008/8.2 pdfium 0.0016/8.2 oracles 0.0008/5.8 matches mupdf; 150: mupdf 0.0004/8.1 pdfium 0.0027/8.0 oracles 0.0024/7.3 matches mupdf; 300: mupdf 0.0008/9.5 pdfium 0.0057/10.6 oracles 0.0052/10.6 matches mupdf
 skip	images-jpeg-truncated.pdf	1	damaged

@@ -121,7 +121,8 @@ fn a_cmyk_image_converts_as_cmyk_colour_does() {
         &[255, 0, 0, 0],
         [100.0, 100.0, 200.0],
     );
-    assert_eq!(at(&r, 200, 200), [0, 255, 255]);
+    // Cyan as `PDFium` shows it.
+    assert_eq!(at(&r, 200, 200), [0, 174, 239]);
 }
 
 #[test]
@@ -445,7 +446,8 @@ fn a_short_soft_mask_reads_zeros_for_the_rest() {
 #[test]
 fn a_matte_is_taken_out_in_the_image_colour_space() {
     // CMYK black (k = 1) pre-blended with a matte of no ink at opacity 128/255 is k = 128/255;
-    // recovered in CMYK it is full black again, drawn at that opacity over white.
+    // recovered in CMYK it is full black again ((35, 31, 32) in `PDFium`'s table), drawn at that
+    // opacity over white: 35 · 128/255 + 255 · 127/255 ≈ 145.
     let smask = stream(
         "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [0 0 0 0]",
         &[128],
@@ -458,7 +460,7 @@ fn a_matte_is_taken_out_in_the_image_colour_space() {
         &[smask],
     );
     let [v, ..] = at(&r, 200, 200);
-    assert!((126..=128).contains(&v), "{v}");
+    assert!((143..=146).contains(&v), "{v}");
 }
 
 #[test]

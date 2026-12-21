@@ -12,6 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
+mainsheet-color.workspace = true
 mainsheet-font.workspace = true
 mainsheet-pdf-syntax.workspace = true
 mainsheet-raster.workspace = true
