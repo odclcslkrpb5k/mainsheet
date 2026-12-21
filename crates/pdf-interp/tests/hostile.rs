@@ -200,8 +200,8 @@ fn what_is_not_drawn_yet_is_named() {
         (b"/Sh sh", "<< >>", vec![], Feature::Shading),
         (b"/Pattern cs /P scn 0 0 9 9 re f", "<< >>", vec![], Feature::Pattern),
         (
-            b"/S cs 50 0 0 sc 0 0 9 9 re f",
-            "<< /ColorSpace << /S [/Lab << /WhitePoint [0.9505 1 1.089] >>] >> >>",
+            b"/S cs 0.5 sc 0 0 9 9 re f",
+            "<< /ColorSpace << /S [/Indexed /Pattern 0 <00>] >> >>",
             vec![],
             Feature::SpecialColour,
         ),

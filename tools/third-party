@@ -115,7 +115,7 @@ EOF
     "Liberation fonts 2.1.5, bundled in mainsheet-pdf-render as substitutes for fonts documents do not embed|fonts/liberation/LICENSE" \
     "The Adobe Glyph List (adobe-type-tools/agl-aglfn), from which crates/font/src/tables.rs maps glyph names to Unicode|crates/font/licenses/agl-aglfn-LICENSE.md" \
     "pdf.js (mozilla/pdf.js), whose transcription of the ISO 32000-2 Annex D encodings crates/font/src/tables.rs is generated from|crates/font/licenses/pdf.js-LICENSE" \
-    "PDFium (pdfium.googlesource.com), whose CMYK-to-sRGB table crates/color/src/cmyk_table.rs is generated from|crates/color/licenses/pdfium-LICENSE"; do
+    "PDFium (pdfium.googlesource.com), from which crates/color's tables are generated (tools/gen-color-tables) and its functions and colour conversions are ported|crates/color/licenses/pdfium-LICENSE"; do
     label=${data%%|*}
     source=${data#*|}
     [[ -f "$source" ]] || { printf '%s: missing\n' "$source" >&2; return 1; }

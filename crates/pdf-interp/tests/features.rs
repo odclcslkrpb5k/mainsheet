@@ -54,11 +54,49 @@ fn an_indexed_lookup_is_read_from_a_string_or_a_stream() {
 
 #[test]
 fn an_unsupported_space_is_grey_by_its_mean_tint() {
-    // Lab is not drawn yet: three components of 0.25 (clamped to 0..1), mean 0.25, grey 0.75.
-    let lab = spaces("/L0 [/Lab << /WhitePoint [0.9505 1 1.089] >>]");
-    let (colour, features) = square("/L0 cs 0.25 0.25 0.25 sc", &lab, &[]);
+    // An indexed space over a special base is not drawn: its one component of 0.25, mean 0.25,
+    // is grey 0.75.
+    let odd = spaces("/I0 [/Indexed /Pattern 0 <00>]");
+    let (colour, features) = square("/I0 cs 0.25 sc", &odd, &[]);
     assert!(colour.iter().all(|c| (191..=192).contains(c)), "{colour:?}");
     assert!(features.contains(Feature::SpecialColour));
+}
+
+/// A Lab space with the D65 white point (`PDFium`'s results do not depend on it).
+const LAB: &str = "[/Lab << /WhitePoint [0.9505 1 1.089] >>]";
+
+#[test]
+fn lab_and_cal_rgb_are_drawn_as_pdfium_draws_them() {
+    // The colour probe's patches (M5 stage 3): the colours PDFium drew.
+    let lab = spaces(&format!("/L0 {LAB}"));
+    let (colour, features) = square("/L0 cs 50 60 0 sc", &lab, &[]);
+    assert_eq!(colour, [208, 63, 121]);
+    assert!(features.is_empty(), "{features}");
+    assert_eq!(square("/L0 cs 30 20 -50 sc", &lab, &[]).0, [32, 64, 149]);
+    // Selected, Lab starts at L* 0: black.
+    assert_eq!(square("1 0 0 rg /L0 cs", &lab, &[]).0, BLACK);
+    let cal = spaces("/C0 [/CalRGB << /WhitePoint [0.9505 1 1.089] >>]");
+    assert_eq!(square("/C0 cs 0.5 0.5 0.5 sc", &cal, &[]).0, [204, 183, 180]);
+    // Through an Indexed lookup, and as a Separation's alternate.
+    // The probe's Indexed is over a Lab with ranges -128 to 127: each byte is scaled into them.
+    let wide = "[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]";
+    let indexed = spaces(&format!("/I0 [/Indexed {wide} 2 <FF8080 80C0A0 4060FF>]"));
+    assert_eq!(square("/I0 cs 1 sc", &indexed, &[]).0, [222, 53, 69]);
+    let tint = "<< /FunctionType 2 /Domain [0 1] /C0 [100 0 0] /C1 [50 60 30] /N 1 >>";
+    let sep = spaces(&format!("/S0 [/Separation /Spot {LAB} 5 0 R]"));
+    assert_eq!(square("/S0 cs 0.5 sc", &sep, &[tint.as_bytes().to_vec()]).0, [247, 162, 159]);
+}
+
+#[test]
+fn cie_spaces_need_a_valid_white_point() {
+    // Y must be exactly 1, and X and Z above zero; otherwise PDFium does not load the space.
+    for space in ["/CalGray", "/CalRGB", "/Lab"] {
+        let bad = spaces(&format!("/C0 [{space} << /WhitePoint [0.95 0.9 1.08] >>]"));
+        assert!(square("/C0 cs", &bad, &[]).1.contains(Feature::Damaged), "{space}");
+    }
+    // CalGray is drawn as DeviceGray: its gamma is not used (both oracles agree).
+    let gray = spaces("/G0 [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 2.2 >>]");
+    assert_eq!(square("/G0 cs 0.5 sc", &gray, &[]).0, [128, 128, 128]);
 }
 
 /// A type 2 function into RGB: white at 0, (0.2, 0.4, 0.8) at 1, with exponent 2.

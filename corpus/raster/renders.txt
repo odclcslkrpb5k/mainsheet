@@ -21,6 +21,8 @@ colours.pdf 72 626b7be787dc9027
 colours.pdf 150 795489fa6dc02c22
 cmyk.pdf 72 88bbf92940fa63d5
 cmyk.pdf 150 8d13deb585fc8182
+colour-cie.pdf 72 7a2b6dc3034684a5
+colour-cie.pdf 150 fa7f4bbde10a9eba
 colour-special.pdf 72 ae5b686d60d5f981
 colour-special.pdf 150 f8b8e24009c6c5aa
 painting.pdf 72 9f701f83b0128768

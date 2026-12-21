@@ -1,11 +1,13 @@
 //! Colour spaces (ISO 32000-2 §8.6), as `PDFium` converts them (the colour truth, M5 stage 3):
-//! the device spaces (CMYK through `PDFium`'s table, `mainsheet-color`), Indexed, and Separation
-//! and `DeviceN` through their tint transforms (`mainsheet_color::function`). The CIE-based
-//! spaces are still drawn as their device equivalents; what is not drawn is recorded as a
-//! feature and drawn approximately.
+//! the device spaces (CMYK through `PDFium`'s table, `mainsheet-color`), Indexed, Separation and
+//! `DeviceN` through their tint transforms (`mainsheet_color::function`), Lab and `CalRGB`
+//! (`mainsheet_color::cie`); `CalGray` is `DeviceGray`, as both oracles draw it. `ICCBased` is
+//! still drawn as its device space; what is not drawn is recorded as a feature and drawn
+//! approximately.
 
 use std::rc::Rc;
 
+use mainsheet_color::cie::{self, CalRgb};
 use mainsheet_color::function::{self, Function};
 use mainsheet_pdf_syntax::Object;
 use mainsheet_raster::Rgb;
@@ -41,6 +43,13 @@ pub(crate) enum Space {
         base: Box<Space>,
         tint: Rc<Function>,
     },
+    /// L*a*b* (§8.6.5.4), with its a* and b* ranges (`PDFium` uses them only for the initial
+    /// colour).
+    Lab {
+        range: [f64; 4],
+    },
+    /// `CalRGB` (§8.6.5.3).
+    CalRgb(CalRgb),
     /// A space not drawn yet, with its number of components.
     Other(usize),
 }
@@ -111,7 +120,7 @@ impl Space {
     pub(crate) fn components(&self) -> usize {
         match self {
             Self::Gray | Self::Indexed { .. } | Self::Separation { .. } | Self::Invisible => 1,
-            Self::Rgb => 3,
+            Self::Rgb | Self::Lab { .. } | Self::CalRgb(_) => 3,
             Self::Cmyk => 4,
             Self::Pattern => 0,
             Self::DeviceN { colorants, .. } => *colorants,
@@ -124,12 +133,43 @@ impl Space {
     pub(crate) fn initial(&self) -> Vec<f64> {
         match self {
             Self::Gray | Self::Indexed { .. } => vec![0.0],
-            Self::Rgb => vec![0.0; 3],
+            Self::Rgb | Self::CalRgb(_) => vec![0.0; 3],
+            // L* 0, and a* and b* 0 clamped to their ranges (PDFium's GetDefaultValue; 0 for a
+            // range given backwards).
+            Self::Lab { range: [a0, a1, b0, b1] } => {
+                let zero_in = |lo: f64, hi: f64| if lo <= hi { 0.0f64.clamp(lo, hi) } else { 0.0 };
+                vec![0.0, zero_in(*a0, *a1), zero_in(*b0, *b1)]
+            }
             Self::Cmyk => vec![0.0, 0.0, 0.0, 1.0],
             Self::Pattern => Vec::new(),
             Self::Separation { .. } | Self::Invisible => vec![1.0],
             Self::DeviceN { colorants, .. } => vec![1.0; *colorants],
             Self::Other(n) => vec![1.0; *n],
+        }
+    }
+
+    /// Component `i`'s range, as `PDFium`'s `GetDefaultValue` gives it: 0 to 1, but for Lab, L*
+    /// 0 to 100 and a* and b* their ranges (0 to 100 for one given backwards).
+    fn component_range(&self, i: usize) -> (f64, f64) {
+        match self {
+            Self::Lab { range } if i > 0 => {
+                let at = i.saturating_sub(1).saturating_mul(2);
+                match (range.get(at), range.get(at.saturating_add(1))) {
+                    (Some(&lo), Some(&hi)) if lo <= hi => (lo, hi),
+                    _ => (0.0, 100.0),
+                }
+            }
+            Self::Lab { .. } => (0.0, 100.0),
+            Self::Gray
+            | Self::Rgb
+            | Self::Cmyk
+            | Self::Indexed { .. }
+            | Self::Pattern
+            | Self::Separation { .. }
+            | Self::Invisible
+            | Self::DeviceN { .. }
+            | Self::CalRgb(_)
+            | Self::Other(_) => (0.0, 1.0),
         }
     }
 
@@ -142,6 +182,8 @@ impl Space {
             | Self::Cmyk
             | Self::Pattern
             | Self::Invisible
+            | Self::Lab { .. }
+            | Self::CalRgb(_)
             | Self::Other(_) => 0,
             Self::Indexed { base, .. } => base.convert_cost(),
             Self::Separation { base, tint } => {
@@ -162,6 +204,8 @@ impl Space {
             | Self::Cmyk
             | Self::Pattern
             | Self::Invisible
+            | Self::Lab { .. }
+            | Self::CalRgb(_)
             | Self::Other(_) => 0,
             Self::Indexed { base, lookup, .. } => {
                 base.read_cost().saturating_add(bytes(lookup.len()))
@@ -193,16 +237,27 @@ impl Space {
                     u8::try_from(round(raw.clamp(0.0, f64::from(*hival)))).unwrap_or(0),
                 );
                 let n = base.components();
+                // Each byte scaled into its base component's range (PDFium's CPDF_IndexedCS:
+                // the base's GetDefaultValue minimum and maximum).
                 let entry: Vec<f64> = (0..n)
                     .map(|k| {
                         let at = index.saturating_mul(n).saturating_add(k);
-                        f64::from(lookup.get(at).copied().unwrap_or(0)) / 255.0
+                        let (lo, hi) = base.component_range(k);
+                        lo + (hi - lo) * f64::from(lookup.get(at).copied().unwrap_or(0)) / 255.0
                     })
                     .collect();
                 base.convert(&entry)
             }
             Self::Pattern => Some(Rgb::BLACK),
             Self::Invisible => None,
+            Self::Lab { .. } => {
+                let v = |i: usize| single(comps.get(i).copied().unwrap_or(0.0));
+                Some(Rgb(rounded(cie::lab_to_rgb(v(0), v(1), v(2)))))
+            }
+            Self::CalRgb(cal) => {
+                let v = |i: usize| single(comps.get(i).copied().unwrap_or(0.0));
+                Some(Rgb(rounded(cal.to_rgb([v(0), v(1), v(2)]))))
+            }
             Self::Separation { base, tint } => {
                 let tint_value = comps.first().copied().unwrap_or(0.0);
                 match tint {
@@ -229,6 +284,13 @@ impl Space {
     /// `PDFium` would paint nothing for a fill.
     pub(crate) fn to_rgb(&self, comps: &[f64]) -> Rgb {
         self.convert(comps).unwrap_or(Rgb::BLACK)
+    }
+
+    /// An image's decoded sample as RGB, as `PDFium` converts an image line: a `CalRGB`
+    /// image's samples are taken as RGB itself (`ReverseRGB`), everything else as
+    /// [`Space::to_rgb`]. (A Lab image's samples go through [`lab_sample`] instead.)
+    pub(crate) fn image_rgb(&self, comps: &[f64]) -> Rgb {
+        if let Self::CalRgb(_) = self { Self::Rgb.to_rgb(comps) } else { self.to_rgb(comps) }
     }
 
     /// Whether this space can be another's alternate or base: not Indexed, Pattern,
@@ -270,8 +332,17 @@ impl Space {
             return Self::Gray;
         };
         match family {
-            b"DeviceGray" | b"G" | b"CalGray" => Self::Gray,
-            b"DeviceRGB" | b"RGB" | b"CalRGB" => Self::Rgb,
+            b"DeviceGray" | b"G" => Self::Gray,
+            b"DeviceRGB" | b"RGB" => Self::Rgb,
+            // PDFium draws CalGray as DeviceGray (its gamma unused), once its white point is
+            // valid; as a bare name there is nothing to check.
+            b"CalGray" => {
+                if !rest.is_empty() && Self::white(rest, lookup).is_none() {
+                    features.add(Feature::Damaged);
+                }
+                Self::Gray
+            }
+            b"CalRGB" => Self::cal_rgb(rest, lookup, features),
             b"DeviceCMYK" | b"CMYK" => Self::Cmyk,
             b"Pattern" => Self::Pattern,
             b"ICCBased" => {
@@ -292,10 +363,7 @@ impl Space {
             b"Indexed" | b"I" => Self::indexed(rest, lookup, features, depth),
             b"Separation" => Self::separation(rest, lookup, features, depth),
             b"DeviceN" => Self::device_n(rest, lookup, features, depth),
-            b"Lab" => {
-                features.add(Feature::SpecialColour);
-                Self::Other(3)
-            }
+            b"Lab" => Self::lab(rest, lookup, features),
             other => match lookup.named(other) {
                 Some(found) if matches!(object, Object::Name(_)) => {
                     Self::parse_at(&found, lookup, features, depth.saturating_add(1))
@@ -306,6 +374,64 @@ impl Space {
                 }
             },
         }
+    }
+
+    /// The white point of a CIE-based space's dictionary (`rest[0]`), valid by `PDFium`'s
+    /// test ([`cie::white_point`]).
+    fn white(rest: &[Object], lookup: &mut dyn Lookup) -> Option<[f32; 3]> {
+        let dict = lookup.resolve(rest.first()?);
+        let values = Self::floats(dict.as_dict()?.get(b"WhitePoint")?, lookup)?;
+        cie::white_point(&values)
+    }
+
+    /// An array's entries as `PDFium`'s floats (0 where an entry is not a number).
+    fn floats(array: &Object, lookup: &mut dyn Lookup) -> Option<Vec<f32>> {
+        let array = lookup.resolve(array);
+        Some(
+            array
+                .as_array()?
+                .iter()
+                .map(|v| lookup.resolve(v).as_number().map_or(0.0, single))
+                .collect(),
+        )
+    }
+
+    /// `[/Lab dict]`: a valid white point, and the a* and b* ranges (`[-100 100 -100 100]`
+    /// when none are given; an entry missing from a short array is 0, as `PDFium` reads it).
+    fn lab(rest: &[Object], lookup: &mut dyn Lookup, features: &mut Features) -> Self {
+        if Self::white(rest, lookup).is_none() {
+            features.add(Feature::Damaged);
+            return Self::Gray;
+        }
+        let dict = rest.first().map(|d| lookup.resolve(d));
+        let given = dict.as_ref().and_then(Object::as_dict).and_then(|d| d.get(b"Range")).cloned();
+        let range = match given.and_then(|r| Self::floats(&r, lookup)) {
+            Some(r) => [0, 1, 2, 3].map(|i| f64::from(r.get(i).copied().unwrap_or(0.0))),
+            None => [-100.0, 100.0, -100.0, 100.0],
+        };
+        Self::Lab { range }
+    }
+
+    /// `[/CalRGB dict]`: a valid white point, and `/Gamma` and `/Matrix` when given (entries
+    /// missing from a short array are 0, as `PDFium` reads them).
+    fn cal_rgb(rest: &[Object], lookup: &mut dyn Lookup, features: &mut Features) -> Self {
+        let Some(white) = Self::white(rest, lookup) else {
+            // A bare /CalRGB is drawn as DeviceRGB with nothing to check; one whose white
+            // point fails, the same, noted as damage.
+            if !rest.is_empty() {
+                features.add(Feature::Damaged);
+            }
+            return Self::Rgb;
+        };
+        let dict = rest.first().map(|d| lookup.resolve(d));
+        let mut entry = |key: &[u8]| {
+            let found = dict.as_ref().and_then(Object::as_dict).and_then(|d| d.get(key)).cloned();
+            found.and_then(|v| Self::floats(&v, lookup))
+        };
+        let gamma = entry(b"Gamma").map(|g| [0, 1, 2].map(|i| g.get(i).copied().unwrap_or(0.0)));
+        let matrix = entry(b"Matrix")
+            .map(|m| [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|i| m.get(i).copied().unwrap_or(0.0)));
+        Self::CalRgb(CalRgb { white, gamma, matrix })
     }
 
     fn indexed(
@@ -425,6 +551,40 @@ fn round(v: f64) -> u32 {
 /// A component in 0..=1 as a byte.
 fn byte(v: f64) -> u8 {
     u8::try_from(round(v.clamp(0.0, 1.0) * 255.0)).unwrap_or(u8::MAX)
+}
+
+/// Components in 0..=1 as bytes, as `PDFium` rounds a fill colour: `roundf(v · 255)`.
+fn rounded(rgb: [f32; 3]) -> [u8; 3] {
+    rgb.map(|v| {
+        let scaled = (v * 255.0).round();
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "float-to-int `as` saturates and maps NaN to 0: within 0..=255 already"
+        )]
+        let b = scaled as u8;
+        b
+    })
+}
+
+/// A Lab image's 8-bit sample as `PDFium` converts it (`CPDF_LabCS::TranslateImageLine`): L* is
+/// `l · 100 / 255`, a* and b* are the bytes less 128 (whatever the image's Decode array or the
+/// space's ranges say), and the result is truncated to bytes, not rounded.
+pub(crate) fn lab_sample(l: u8, a: u8, b: u8) -> Rgb {
+    let lightness = f32::from(u16::from(l).saturating_mul(100)) / 255.0;
+    let centred = |v: u8| f32::from(i16::from(v).saturating_sub(128));
+    let rgb = cie::lab_to_rgb(lightness, centred(a), centred(b));
+    Rgb(rgb.map(|v| {
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "PDFium's static_cast<int32_t>(v * 255) of a value in 0..=1: truncated"
+        )]
+        let b = (v * 255.0) as u8;
+        b
+    }))
 }
 
 /// CMYK as `PDFium` and Acrobat show it, through `PDFium`'s Adobe-like table (owner,

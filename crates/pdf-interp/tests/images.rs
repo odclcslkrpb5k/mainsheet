@@ -562,3 +562,34 @@ fn an_image_enlarged_up_to_twice_is_smoothed_as_mupdf_smooths() {
     let smooth = row(&r, 101, 100, 105);
     assert!(smooth.iter().any(|&v| v != 0 && v != 255), "{smooth:?}");
 }
+
+#[test]
+fn lab_and_cal_rgb_images_convert_as_pdfium_converts_image_lines() {
+    // A CalRGB image's samples are RGB itself (PDFium's ReverseRGB), whatever its matrix.
+    let cal = "/ColorSpace [/CalRGB << /WhitePoint [0.9505 1 1.089] >>]";
+    let r = draw(
+        "",
+        &format!("/Width 1 /Height 1 /BitsPerComponent 8 {cal}"),
+        &[128, 64, 0],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 200, 200), [128, 64, 0]);
+    // A Lab image's bytes are L* · 255 / 100, a* + 128, b* + 128: (255, 128, 128) is L* 100,
+    // a neutral white, truncated to bytes.
+    let lab = "/ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] >>]";
+    let r = draw(
+        "",
+        &format!("/Width 1 /Height 1 /BitsPerComponent 8 {lab}"),
+        &[255, 128, 128],
+        [100.0, 100.0, 200.0],
+    );
+    assert!(at(&r, 200, 200).iter().all(|&c| c >= 250), "{:?}", at(&r, 200, 200));
+    // (0, 128, 128) is L* 0: black.
+    let r = draw(
+        "",
+        &format!("/Width 1 /Height 1 /BitsPerComponent 8 {lab}"),
+        &[0, 128, 128],
+        [100.0, 100.0, 200.0],
+    );
+    assert_eq!(at(&r, 200, 200), [0, 0, 0]);
+}

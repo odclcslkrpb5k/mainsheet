@@ -15,9 +15,11 @@
 //! CMYK is shown as `PDFium` shows it, through its built-in Adobe-like table (owner, 2026-12-21),
 //! not by ISO 32000-2's §10.4.2.4 formula: [`cmyk_to_rgb`].
 
+pub mod cie;
 mod cmyk_table;
 mod exercise;
 pub mod function;
+mod srgb_table;
 
 pub use exercise::exercise;
 

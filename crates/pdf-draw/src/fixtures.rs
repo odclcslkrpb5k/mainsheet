@@ -301,6 +301,47 @@ pub(crate) fn all() -> Vec<Fixture> {
     }
     v.push(simple("cmyk.pdf", c));
 
+    // The CIE-based spaces (M5 stage 3): Lab fills under two white points and ranges, CalRGB
+    // with and without gamma and matrix, CalGray (drawn as DeviceGray by both oracles), an
+    // Indexed lookup over Lab, and a Lab and a CalRGB image. PDFium converts them; this MuPDF
+    // build has no colour management, so it draws CalRGB as DeviceRGB and Lab its own way.
+    let mut c = String::new();
+    for (i, lab) in ["50 0 0", "50 60 0", "70 -40 40", "30 20 -50"].iter().enumerate() {
+        let x = 10 + 45 * i;
+        put(&mut c, format_args!("/L1 cs {lab} sc {x} 160 35 30 re f\n"));
+    }
+    for (i, lab) in ["90 0 0", "50 -128 127"].iter().enumerate() {
+        let x = 10 + 45 * i;
+        put(&mut c, format_args!("/L2 cs {lab} sc {x} 120 35 30 re f\n"));
+    }
+    c.push_str(
+        "/C1 cs 0.2 0.6 0.9 sc 100 120 35 30 re f\n/C2 cs 0.5 0.5 0.5 sc 145 120 35 30 re f\n",
+    );
+    c.push_str("/G1 cs 0.5 sc 10 80 35 30 re f\n");
+    for (i, index) in ["0", "1", "2"].iter().enumerate() {
+        let x = 55 + 45 * i;
+        put(&mut c, format_args!("/I1 cs {index} sc {x} 80 35 30 re f\n"));
+    }
+    c.push_str("q 80 0 0 40 10 20 cm /LI Do Q q 80 0 0 40 110 20 cm /CI Do Q\n");
+    // Four Lab samples (L*, a* + 128, b* + 128 as bytes) and four CalRGB samples.
+    let lab_samples = "FF8080 80C0A0 4060FF 20A040";
+    let cal_samples = "FF0000 00FF00 3399E6 808080";
+    v.push(Fixture {
+        name: "colour-cie.pdf",
+        page: "/MediaBox [0 0 200 200] /Resources << /ColorSpace << /L1 [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>] /L2 [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>] /C1 [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] /Matrix [0.4124 0.2126 0.0193 0.3576 0.7152 0.1192 0.1805 0.0722 0.9505] >>] /C2 [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] /G1 [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 2.2 >>] /I1 [/Indexed [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>] 2 <FF8080 80C0A0 4060FF>] >> /XObject << /LI 5 0 R /CI 6 0 R >> >>".to_owned(),
+        content: c,
+        objects: vec![
+            stream(
+                "/Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] >>] /Filter /ASCIIHexDecode",
+                &format!("{lab_samples}>"),
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] >>] /Filter /ASCIIHexDecode",
+                &format!("{cal_samples}>"),
+            ),
+        ],
+    });
+
     // Separation and DeviceN through each kind of tint transform (M5 stage 3): type 2 into
     // RGB, a sampled type 0, a stitching type 3 and a type 4 calculator into CMYK, the
     // colorant None over a grey ground, and two images: one colorant (converted through a

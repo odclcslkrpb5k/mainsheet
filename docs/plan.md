@@ -122,7 +122,7 @@ which `paranoid-jpeg` matches exactly. CCITT, JBIG2 and JPEG 2000 are written he
 textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour
 probes, 2026-12-21). `mainsheet-color` holds it:
 - CMYK as `PDFium` and Acrobat show it, through `PDFium`'s Adobe-like CMYK-to-sRGB table
-  (generated from its source by `tools/gen-cmyk-table`) and its fixed-point interpolation, not
+  (generated from its source by `tools/gen-color-tables`) and its fixed-point interpolation, not
   ISO 32000-2's §10.4.2.4 formula (owner, 2026-12-21);
 - functions of types 0, 2, 3 and 4, ported from `PDFium`'s (single precision, its sampled
   interpolation one input at a time, its PostScript engine: 100 values, procedures nested at
@@ -130,8 +130,14 @@ probes, 2026-12-21). `mainsheet-color` holds it:
   charged before it runs; Separation (`None` paints nothing; a missing or unusable transform
   puts the tint in every component, as `PDFium` does) and `DeviceN` through them. A colour is
   converted once when it is set, so a costly transform is not re-run for every fill;
-- next: Lab and CalRGB (CalGray stays `DeviceGray`, as both oracles draw it), and ICC profiles
-  of the matrix-and-curve kind (owner: table-based profiles later, if the corpus needs them).
+- Lab and `CalRGB` as `PDFium` converts them (`mainsheet_color::cie`): its sampled sRGB curve,
+  Lab against its fixed white whatever the space's white point, `CalRGB` through gamma, matrix
+  and a white-point matrix without chromatic adaptation; a `CalRGB` image's samples taken as
+  RGB, and a Lab image's bytes decoded by `PDFium`'s fixed rules. `CalGray` stays `DeviceGray`,
+  as both oracles draw it. Each needs a valid white point. An Indexed lookup is scaled into its
+  base's component ranges;
+- next: ICC profiles of the matrix-and-curve kind (owner: table-based profiles later, if the
+  corpus needs them).
 
 **Engineer controls on this structure:**
 

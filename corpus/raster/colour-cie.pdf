@@ -1,0 +1,56 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 200 200] /Resources << /ColorSpace << /L1 [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>] /L2 [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>] /C1 [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] /Matrix [0.4124 0.2126 0.0193 0.3576 0.7152 0.1192 0.1805 0.0722 0.9505] >>] /C2 [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] /G1 [/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 2.2 >>] /I1 [/Indexed [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>] 2 <FF8080 80C0A0 4060FF>] >> /XObject << /LI 5 0 R /CI 6 0 R >> >> >>
+endobj
+4 0 obj
+<<  /Length 487 >>
+stream
+/L1 cs 50 0 0 sc 10 160 35 30 re f
+/L1 cs 50 60 0 sc 55 160 35 30 re f
+/L1 cs 70 -40 40 sc 100 160 35 30 re f
+/L1 cs 30 20 -50 sc 145 160 35 30 re f
+/L2 cs 90 0 0 sc 10 120 35 30 re f
+/L2 cs 50 -128 127 sc 55 120 35 30 re f
+/C1 cs 0.2 0.6 0.9 sc 100 120 35 30 re f
+/C2 cs 0.5 0.5 0.5 sc 145 120 35 30 re f
+/G1 cs 0.5 sc 10 80 35 30 re f
+/I1 cs 0 sc 55 80 35 30 re f
+/I1 cs 1 sc 100 80 35 30 re f
+/I1 cs 2 sc 145 80 35 30 re f
+q 80 0 0 40 10 20 cm /LI Do Q q 80 0 0 40 110 20 cm /CI Do Q
+
+endstream
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] >>] /Filter /ASCIIHexDecode /Length 28 >>
+stream
+FF8080 80C0A0 4060FF 20A040>
+endstream
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] >>] /Filter /ASCIIHexDecode /Length 28 >>
+stream
+FF0000 00FF00 3399E6 808080>
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000788 00000 n 
+0000001327 00000 n 
+0000001553 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1803
+%%EOF

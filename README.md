@@ -122,7 +122,7 @@ What M0 established:
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
 | M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
-| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | in progress: images, every kind of mask, and JPEG drawn; CMYK as Acrobat shows it; spot colours (Separation, DeviceN) and PDF functions; Lab and ICC next |
+| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | in progress: images, every kind of mask, and JPEG drawn; CMYK as Acrobat shows it; spot colours (Separation, DeviceN), PDF functions, Lab and CalRGB; ICC next |
 | M6 | Transparency and blend modes | |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |

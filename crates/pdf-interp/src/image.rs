@@ -422,7 +422,8 @@ fn table(space: &Space, samples: &Samples) -> Table {
         (_, 1) => {
             Table::Single(values.map(|raw| space.to_rgb(&[samples.value(raw, 0)]).0).collect())
         }
-        (Space::Rgb, 3) => Table::Channels(
+        // A CalRGB image's samples are taken as RGB, as PDFium converts an image line.
+        (Space::Rgb | Space::CalRgb(_), 3) => Table::Channels(
             [0, 1, 2].map(|c| values.clone().map(|raw| byte(samples.value(raw, c))).collect()),
         ),
         _ => Table::None,
@@ -833,6 +834,18 @@ impl Image {
     ) -> [u8; 3] {
         let s = &self.samples;
         let index = |raw: u32| usize::try_from(raw).unwrap_or(usize::MAX);
+        if matches!(space, Space::Lab { .. }) {
+            // PDFium converts a Lab image from its samples scaled to bytes, by fixed rules
+            // (colour::lab_sample): its Decode array and a matte are not used.
+            let byte = |c: usize| {
+                let scaled = u64::from(s.raw(x, y, c))
+                    .saturating_mul(255)
+                    .checked_div(u64::from(s.max()))
+                    .unwrap_or(0);
+                u8::try_from(scaled).unwrap_or(u8::MAX)
+            };
+            return crate::colour::lab_sample(byte(0), byte(1), byte(2)).0;
+        }
         let table = if matte.is_some() { &Table::None } else { table };
         match table {
             Table::Single(colours) => colours.get(index(s.raw(x, y, 0))).copied().unwrap_or([0; 3]),
@@ -854,7 +867,7 @@ impl Image {
                         *v = m + (*v - m) / a;
                     }
                 }
-                space.to_rgb(comps.get(..s.comps).unwrap_or_default()).0
+                space.image_rgb(comps.get(..s.comps).unwrap_or_default()).0
             }
         }
     }

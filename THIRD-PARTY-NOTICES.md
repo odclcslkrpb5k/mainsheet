@@ -1184,7 +1184,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    END OF TERMS AND CONDITIONS
 ```
 
-### PDFium (pdfium.googlesource.com), whose CMYK-to-sRGB table crates/color/src/cmyk_table.rs is generated from
+### PDFium (pdfium.googlesource.com), from which crates/color's tables are generated (tools/gen-color-tables) and its functions and colour conversions are ported
 
 ```text
 // Copyright 2014 The PDFium Authors
