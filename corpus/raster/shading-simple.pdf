@@ -1,0 +1,53 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 252 252] /Resources << /Shading << /S0 << /ColorSpace /DeviceRGB /ShadingType 2 /Coords [10 0 50 0] /Function 5 0 R >> /S1 << /ColorSpace /DeviceRGB /ShadingType 2 /Coords [20 0 40 0] /Function 5 0 R /Extend [true true] >> /S2 << /ColorSpace /DeviceRGB /ShadingType 2 /Coords [0 0 60 60] /Function 6 0 R /Domain [0.2 0.9] /Extend [false true] >> /S3 << /ColorSpace /DeviceRGB /ShadingType 3 /Coords [30 30 0 30 30 25] /Function 5 0 R >> /S4 << /ColorSpace /DeviceRGB /ShadingType 3 /Coords [20 30 5 35 30 22] /Function 5 0 R /Extend [true true] >> /S5 << /ColorSpace /DeviceRGB /ShadingType 3 /Coords [30 30 28 30 30 8] /Function 6 0 R /Extend [false true] >> /S6 << /ColorSpace /DeviceRGB /ShadingType 3 /Coords [15 30 8 45 30 8] /Function 5 0 R /Extend [true false] >> /S7 << /ColorSpace /DeviceRGB /ShadingType 1 /Domain [0 1 0 1] /Matrix [50 0 10 50 0 5] /Function 7 0 R >> /S8 << /ColorSpace /DeviceRGB /ShadingType 2 /Coords [0 0 60 0] /BBox [5 5 55 35] /Background [0 1 0] /Function 5 0 R >> >> >> >>
+endobj
+4 0 obj
+<<  /Length 405 >>
+stream
+q 1 0 0 1 5 135 cm 0 0 60 60 re W n /S0 sh Q
+q 1 0 0 1 70 135 cm 0 0 60 60 re W n /S1 sh Q
+q 1 0 0 1 135 135 cm 0 0 60 60 re W n /S2 sh Q
+q 1 0 0 1 5 70 cm 0 0 60 60 re W n /S3 sh Q
+q 1 0 0 1 70 70 cm 0 0 60 60 re W n /S4 sh Q
+q 1 0 0 1 135 70 cm 0 0 60 60 re W n /S5 sh Q
+q 1 0 0 1 5 5 cm 0 0 60 60 re W n /S6 sh Q
+q 1 0 0 1 70 5 cm 0 0 60 60 re W n /S7 sh Q
+q 1 0 0 1 135 5 cm 0 0 60 60 re W n /S8 sh Q
+
+endstream
+endobj
+5 0 obj
+<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>
+endobj
+6 0 obj
+<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >>
+endobj
+7 0 obj
+<< /FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] /Length 23 >>
+stream
+{ 2 copy mul 3 1 roll }
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000001204 00000 n 
+0000001661 00000 n 
+0000001741 00000 n 
+0000001967 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+2095
+%%EOF

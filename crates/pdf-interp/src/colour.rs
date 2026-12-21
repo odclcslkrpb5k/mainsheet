@@ -74,7 +74,7 @@ pub(crate) trait Lookup {
 
 /// A function's objects, read through the colour space's lookup. A node is an object as it
 /// stands (a reference is kept, so a function that contains itself is found).
-struct Functions<'a>(&'a mut dyn Lookup);
+pub(crate) struct Functions<'a>(pub(crate) &'a mut dyn Lookup);
 
 impl function::Source for Functions<'_> {
     type Node = Object;
@@ -114,7 +114,7 @@ impl function::Source for Functions<'_> {
 }
 
 /// A number as `PDFium` holds it: single precision, rounded to nearest.
-fn single(v: f64) -> f32 {
+pub(crate) fn single(v: f64) -> f32 {
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,

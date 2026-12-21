@@ -181,6 +181,25 @@ plant_tint_fill_uncharged() {
 plant_tint_samples_uncharged() {
   sed -i 's/^        let cost = sample_cost(&table, &alpha, comps, space\.convert_cost());$/        let cost = sample_cost(\&table, \&alpha, comps, space.convert_cost() \/ 1_000_000_000);/' crates/pdf-interp/src/image.rs
 }
+plant_shading_extends_unasked() {
+  # A shading whose start does not extend paints before it all the same.
+  sed -i 's/^        return steps\.first()\.copied()\.filter(|_| start);$/        return steps.first().copied().filter(|c| start || c.0.len() == 3);/' crates/pdf-interp/src/shading.rs
+}
+plant_pattern_follows_cm() {
+  # A pattern's matrix is taken from the current transform, not the page's or form's own.
+  sed -i 's/to_device: place\.then(&self\.gs\.base)/to_device: place.then(\&self.gs.ctm)/' crates/pdf-interp/src/interp.rs
+}
+plant_mesh_vertices_uncharged() {
+  sed -i 's/^const VERTEX_COST: u64 = 16;$/const VERTEX_COST: u64 = 16 \/ 64;/' crates/pdf-interp/src/shading.rs
+  sed -i 's/^const TRIANGLE_COST: u64 = 8;$/const TRIANGLE_COST: u64 = 8 \/ 64;/; s/^const ROW_COST: u64 = 8;$/const ROW_COST: u64 = 8 \/ 64;/' crates/raster/src/shade.rs
+}
+plant_mesh_pixels_uncharged() {
+  sed -i 's/^const MESH_PIXEL_COST: u64 = 2;$/const MESH_PIXEL_COST: u64 = 2 \/ 64;/' crates/raster/src/shade.rs
+}
+plant_shading_function_uncharged() {
+  # A function-based shading evaluates its functions at each pixel without paying for them.
+  sed -i 's/clip, colours\.cost(), budget, |x, y| {$/clip, colours.cost() \/ 9999, budget, |x, y| {/' crates/pdf-interp/src/shading.rs
+}
 plant_cie_white_not_inverted() {
   # CalRGB's white-point matrix is built from the primaries without their inverse.
   sed -i 's/^    let \[sr, sg, sb\] = primaries\.inverse()\.transform(white);$/    let [sr, sg, sb] = primaries.transform(white);/' crates/color/src/cie.rs
@@ -446,6 +465,11 @@ plants=(
   "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
   "fuzz_lock_stale|lockfiles current|lock"
   "icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them"
+  "shading_extends_unasked|tests|an_axial_shading_runs_along_its_axis_and_extends_only_when_asked"
+  "pattern_follows_cm|tests|a_pattern_is_placed_from_the_page_whatever_cm_does"
+  "mesh_vertices_uncharged|tests|(triangles|lattices): a budget unit costs"
+  "mesh_pixels_uncharged|tests|large (triangles|patches): a budget unit costs"
+  "shading_function_uncharged|tests|function shadings: a budget unit costs"
   "cie_white_not_inverted|tests|cal_rgb_matches_what_pdfium_drew"
   "indexed_range_ignored|tests|lab_and_cal_rgb_are_drawn_as_pdfium_draws_them"
   "function_sample_step_lost|tests|the_probe_functions_give_what_pdfium_drew"

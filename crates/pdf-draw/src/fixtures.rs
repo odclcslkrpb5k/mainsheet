@@ -301,6 +301,8 @@ pub(crate) fn all() -> Vec<Fixture> {
     }
     v.push(simple("cmyk.pdf", c));
 
+    shadings(&mut v);
+
     // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
     // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
     // them through lcms2; this MuPDF build, without colour management, as DeviceRGB and
@@ -833,4 +835,196 @@ fn matrix_profile(rgb: bool) -> Vec<u8> {
     header.splice(20..24, *b"XYZ ");
     header.splice(36..40, *b"acsp");
     [header, table, body].concat()
+}
+
+/// Red to blue, and a stitched red, blue, yellow: the shading fixtures' functions.
+const RED_BLUE: &str = "<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>";
+const RED_BLUE_YELLOW: &str = "<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >>";
+
+/// Shadings of every type (M5 stage 4), under `sh` and as patterns. The oracles agree on them
+/// but for a Coons patch's cells (`PDFium` paints each in one flat colour). The pages are 252
+/// points a side: whole pixels at 72, 150 and 300 dpi, in floating point too (at 216 `PDFium`'s
+/// page comes out a pixel wider), so that no oracle stretches a gradient.
+fn shadings(v: &mut Vec<Fixture>) {
+    simple_shadings(v);
+    mesh_shadings(v);
+    shading_patterns(v);
+}
+
+/// Types 1 to 3 under `sh`: extended or not, stitched, focal, shrinking, boxed.
+fn simple_shadings(v: &mut Vec<Fixture>) {
+    // Nine cells of 60 points, each its own shading space.
+    let simple = [
+        "/ShadingType 2 /Coords [10 0 50 0] /Function 5 0 R",
+        "/ShadingType 2 /Coords [20 0 40 0] /Function 5 0 R /Extend [true true]",
+        "/ShadingType 2 /Coords [0 0 60 60] /Function 6 0 R /Domain [0.2 0.9] /Extend [false true]",
+        "/ShadingType 3 /Coords [30 30 0 30 30 25] /Function 5 0 R",
+        "/ShadingType 3 /Coords [20 30 5 35 30 22] /Function 5 0 R /Extend [true true]",
+        "/ShadingType 3 /Coords [30 30 28 30 30 8] /Function 6 0 R /Extend [false true]",
+        "/ShadingType 3 /Coords [15 30 8 45 30 8] /Function 5 0 R /Extend [true false]",
+        "/ShadingType 1 /Domain [0 1 0 1] /Matrix [50 0 10 50 0 5] /Function 7 0 R",
+        "/ShadingType 2 /Coords [0 0 60 0] /BBox [5 5 55 35] /Background [0 1 0] /Function 5 0 R",
+    ];
+    let (mut c, mut names) = (String::new(), String::new());
+    for (i, dict) in simple.iter().enumerate() {
+        let (x, y) = (5 + 65 * (i % 3), 135 - 65 * (i / 3));
+        put(&mut c, format_args!("q 1 0 0 1 {x} {y} cm 0 0 60 60 re W n /S{i} sh Q\n"));
+        put(&mut names, format_args!("/S{i} << /ColorSpace /DeviceRGB {dict} >> "));
+    }
+    v.push(Fixture {
+        name: "shading-simple.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << /Shading << {names}>> >>"),
+        content: c,
+        objects: vec![
+            RED_BLUE.to_owned(),
+            RED_BLUE_YELLOW.to_owned(),
+            stream(
+                "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+                "{ 2 copy mul 3 1 roll }",
+            ),
+        ],
+    });
+}
+
+/// Appends `values` in hexadecimal, `width` digits each.
+fn hex(values: &[u32], width: usize, out: &mut String) {
+    for v in values {
+        put(out, format_args!("{v:0width$X}"));
+    }
+}
+
+/// Appends points, in 0 to 100, as pairs of 16-bit coordinates in hexadecimal.
+fn points(list: &[(u32, u32)], out: &mut String) {
+    for &(x, y) in list {
+        hex(&[x * 65535 / 100, y * 65535 / 100], 4, out);
+    }
+}
+
+/// Types 4 to 7: 8-bit flags, 16-bit coordinates over 0 to 100, 8-bit colours.
+fn mesh_shadings(v: &mut Vec<Fixture>) {
+    // Type 4: a triangle, then two more sharing an edge each (flags 1 and 2).
+    let mut free = String::new();
+    for (flag, at, rgb) in [
+        (0, (5, 5), [255, 0, 0]),
+        (0, (50, 90), [0, 255, 0]),
+        (0, (55, 10), [0, 0, 255]),
+        (1, (95, 80), [255, 255, 0]),
+        (2, (90, 5), [0, 255, 255]),
+    ] {
+        hex(&[flag], 2, &mut free);
+        points(&[at], &mut free);
+        hex(&rgb, 2, &mut free);
+    }
+    // Type 5: three rows of three, coloured through a function.
+    let mut lattice = String::new();
+    for (i, at) in
+        [(5, 5), (50, 15), (95, 5), (10, 50), (55, 45), (90, 55), (5, 95), (45, 85), (95, 95)]
+            .into_iter()
+            .enumerate()
+    {
+        points(&[at], &mut lattice);
+        hex(&[u32::try_from(i).unwrap_or(0) * 31], 2, &mut lattice);
+    }
+    let colours = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0];
+    // Type 6: a patch, then one continuing from its second edge (flag 2).
+    let mut coons = "00".to_owned();
+    points(
+        &[
+            (5, 5),
+            (0, 35),
+            (15, 65),
+            (5, 95),
+            (20, 85),
+            (35, 100),
+            (50, 95),
+            (40, 65),
+            (55, 35),
+            (50, 5),
+            (35, 15),
+            (20, 0),
+        ],
+        &mut coons,
+    );
+    hex(&colours, 2, &mut coons);
+    coons.push_str("02");
+    points(
+        &[(65, 15), (80, 0), (95, 5), (85, 35), (100, 65), (95, 95), (80, 85), (65, 100)],
+        &mut coons,
+    );
+    hex(&[255, 0, 255, 0, 255, 255], 2, &mut coons);
+    // Type 7: a patch whose inner points twist it.
+    let mut tensor = "00".to_owned();
+    points(
+        &[
+            (5, 5),
+            (5, 35),
+            (5, 65),
+            (5, 95),
+            (35, 95),
+            (65, 95),
+            (95, 95),
+            (95, 65),
+            (95, 35),
+            (95, 5),
+            (65, 5),
+            (35, 5),
+            (60, 35),
+            (35, 60),
+            (45, 70),
+            (70, 45),
+        ],
+        &mut tensor,
+    );
+    hex(&colours, 2, &mut tensor);
+    let mesh = |kind: u32, extra: &str, decode: &str, data: &str| {
+        stream(
+            &format!(
+                "/ShadingType {kind} /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 {extra} /Decode [0 100 0 100 {decode}] /Filter /ASCIIHexDecode"
+            ),
+            &format!("{data}>"),
+        )
+    };
+    let rgb = "0 1 0 1 0 1";
+    v.push(Fixture {
+        name: "shading-mesh.pdf",
+        page: "/MediaBox [0 0 252 252] /Resources << /Shading << /S0 6 0 R /S1 7 0 R >> >>"
+            .to_owned(),
+        content: "q 1 0 0 1 5 111 cm /S0 sh Q q 1 0 0 1 111 111 cm /S1 sh Q".to_owned(),
+        objects: vec![
+            RED_BLUE_YELLOW.to_owned(),
+            mesh(4, "/BitsPerFlag 8", rgb, &free),
+            mesh(5, "/VerticesPerRow 3 /Function 5 0 R", "0 1", &lattice),
+        ],
+    });
+    // The patches larger: at 100 points the oracles' grids disagree by more than a match allows.
+    v.push(Fixture {
+        name: "shading-patch.pdf",
+        page: "/MediaBox [0 0 252 504] /Resources << /Shading << /S0 5 0 R /S1 6 0 R >> >>"
+            .to_owned(),
+        content: "q 2.4 0 0 2.4 6 258 cm /S0 sh Q q 2.4 0 0 2.4 6 6 cm /S1 sh Q".to_owned(),
+        objects: vec![
+            mesh(6, "/BitsPerFlag 8", rgb, &coons),
+            mesh(7, "/BitsPerFlag 8", rgb, &tensor),
+        ],
+    });
+}
+
+/// Shading patterns: placed by their matrix from the page's (or the form's) own space whatever
+/// `cm` does, with a background, in fills and strokes, and at half opacity.
+fn shading_patterns(v: &mut Vec<Fixture>) {
+    let axial = "/ColorSpace /DeviceRGB /ShadingType 2 /Coords [0 0 60 0] /Function 5 0 R";
+    v.push(Fixture {
+        name: "shading-patterns.pdf",
+        page: format!(
+            "/MediaBox [0 0 252 252] /Resources << /ExtGState << /H << /ca 0.5 >> >> /XObject << /F 6 0 R >> /Pattern << /P0 << /PatternType 2 /Matrix [1 0 0 1 10 0] /Shading << {axial} /Extend [true true] >> >> /P1 << /PatternType 2 /Matrix [0.7 0.7 -0.7 0.7 110 110] /Shading << {axial} /Background [0 1 0] >> >> /P2 << /PatternType 2 /Matrix [1 0 0 1 120 0] /Shading << {axial} /BBox [10 0 50 200] >> >> >> >>"
+        ),
+        content: "/Pattern cs /P0 scn 10 120 70 70 re f q 0.5 0 0 0.5 0 0 cm /P0 scn 20 120 140 100 re f Q /P1 scn 100 120 m 190 120 l 145 190 l f /P2 scn 100 60 90 50 re f /Pattern CS /P0 SCN 8 w 10 45 m 90 45 l 50 15 l S /F Do /H gs 0.8 g 0 0 200 8 re f /Pattern cs /P0 scn 0 0 200 8 re f".to_owned(),
+        objects: vec![
+            RED_BLUE.to_owned(),
+            stream(
+                &format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [0.8 0 0 0.4 105 12] /Resources << /Pattern << /P0 << /PatternType 2 /Matrix [1 0 0 1 20 0] /Shading << {axial} >> >> >> >>"),
+                "/Pattern cs /P0 scn 0 0 100 100 re f",
+            ),
+        ],
+    });
 }

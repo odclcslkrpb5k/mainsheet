@@ -26,12 +26,15 @@
 
 mod cmap;
 mod colour;
+mod exercise;
 mod features;
 mod fonts;
 mod image;
 mod interp;
 mod jpeg;
 mod resources;
+mod shading;
 
+pub use exercise::exercise_shading;
 pub use features::{Feature, Features};
 pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};

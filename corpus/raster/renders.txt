@@ -21,6 +21,14 @@ colours.pdf 72 626b7be787dc9027
 colours.pdf 150 795489fa6dc02c22
 cmyk.pdf 72 88bbf92940fa63d5
 cmyk.pdf 150 8d13deb585fc8182
+shading-simple.pdf 72 160359def19e90d4
+shading-simple.pdf 150 b5bb3b6c8d3f293c
+shading-mesh.pdf 72 fff054fcf6010362
+shading-mesh.pdf 150 76ce8ddd2bf95382
+shading-patch.pdf 72 4e945910fddd7076
+shading-patch.pdf 150 36b367ce4883c84a
+shading-patterns.pdf 72 f2f3ac1244e36b55
+shading-patterns.pdf 150 268010fab48dec76
 colour-icc.pdf 72 d25ee6a53c18fdb8
 colour-icc.pdf 150 8df47909c2ad982a
 colour-cie.pdf 72 7a2b6dc3034684a5

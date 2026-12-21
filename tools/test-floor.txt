@@ -20,6 +20,7 @@ mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 35
 mainsheet-pdf-interp::jpeg 14
 mainsheet-pdf-interp::scaling 1
+mainsheet-pdf-interp::shading 11
 mainsheet-pdf-interp::text 22
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5

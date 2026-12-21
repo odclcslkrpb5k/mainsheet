@@ -186,7 +186,7 @@ fn an_array_space_cannot_name_another_resource() {
 
 #[test]
 fn a_pattern_colour_is_reported_not_set() {
-    let r = page("/Pattern cs 0.5 scn", "<< >>", &[]);
+    let r = page("/Pattern cs /P0 scn 0 0 9 9 re f", "<< >>", &[]);
     assert!(r.features.contains(Feature::Pattern), "{}", r.features);
 }
 

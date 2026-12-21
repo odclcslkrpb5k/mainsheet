@@ -5,7 +5,7 @@
 //! Each class is a page family scaled by a repeat count, grown until it spends its budget. A
 //! budget unit must cost about the same in every class: each class's time per unit is measured
 //! against the cheapest class's, and must stay within a factor of 16. In a release build the
-//! classes cost 0.8 to 9 ns a unit, so the default budget for a Letter page at 150 dpi (about
+//! classes cost 0.4 to 9 ns a unit, so the default budget for a Letter page at 150 dpi (about
 //! 2.7e8 units) bounds any page to a few seconds. The file runs on its own (a nextest test
 //! group).
 
@@ -365,6 +365,76 @@ const CLASSES: &[Class] = &[
         },
     },
     Class {
+        name: "axial shadings",
+        make: |n| shaded("/S0 sh ", n, gradient("/ShadingType 2 /Coords [0 0 612 792]")),
+    },
+    Class {
+        name: "radial shadings",
+        make: |n| shaded("/S0 sh ", n, gradient("/ShadingType 3 /Coords [300 400 10 350 400 300]")),
+    },
+    Class {
+        name: "function shadings",
+        make: |n| {
+            let shading = b"<< /ShadingType 1 /Matrix [612 0 0 792 0 0] /ColorSpace /DeviceGray /Function 6 0 R >>";
+            shaded("/S0 sh ", n, shading.to_vec())
+        },
+    },
+    Class { name: "shadings read", make: many_shadings },
+    Class {
+        name: "tiny triangles",
+        make: |n| {
+            let vertex = [0, 9, 9, 255, 0, 0, 0, 9, 9, 0, 255, 0, 0, 10, 10, 0, 0, 255];
+            shaded(IN_CORNER, 1, mesh("/ShadingType 4", &vertex, n))
+        },
+    },
+    Class {
+        name: "tall thin triangles",
+        make: |n| {
+            let vertex = [0, 9, 0, 255, 0, 0, 0, 9, 255, 0, 255, 0, 0, 10, 0, 0, 0, 255];
+            shaded(IN_CORNER, 1, mesh("/ShadingType 4", &vertex, n))
+        },
+    },
+    Class {
+        name: "large triangles",
+        make: |n| {
+            let vertex = [0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 0, 0, 255, 0, 0, 0, 255];
+            shaded(IN_CORNER, 1, mesh("/ShadingType 4", &vertex, n))
+        },
+    },
+    Class {
+        name: "lattices",
+        make: |n| {
+            let rows = [0, 0, 255, 0, 0, 9, 0, 0, 255, 0, 0, 9, 0, 255, 0, 9, 9, 0, 0, 255];
+            shaded(IN_CORNER, 1, mesh("/ShadingType 5 /VerticesPerRow 2", &rows, n))
+        },
+    },
+    Class {
+        name: "tiny patches",
+        make: |n| shaded(IN_CORNER, 1, mesh("/ShadingType 6", &patch(1), n)),
+    },
+    Class {
+        name: "large patches",
+        make: |n| shaded(IN_CORNER, 1, mesh("/ShadingType 6", &patch(255), n)),
+    },
+    Class {
+        name: "meshes in tiny fills",
+        make: |n| {
+            let mesh = mesh("/ShadingType 6", &patch(255), 4);
+            shaded("/Pattern cs /P0 scn 10 10 2 2 re f ", n, mesh)
+        },
+    },
+    Class {
+        name: "tinted meshes",
+        make: |n| {
+            let vertex = [0, 9, 9, 200, 100].repeat(n);
+            let shading = stream(
+                "/ShadingType 4 /ColorSpace [/DeviceN [/A /B] /DeviceGray 6 0 R] /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 0 1 0 1]",
+                &vertex,
+            );
+            shaded(IN_CORNER, 1, shading)
+        },
+    },
+    Class {
         name: "inline images drawn",
         make: |n| {
             let mut unit = b"q 20 0 0 20 10 10 cm BI /W 8 /H 8 /BPC 8 /CS /RGB ID ".to_vec();
@@ -426,6 +496,58 @@ fn image_class(n: usize, dict: &str, bytes_per_sample: usize) -> Vec<u8> {
 static MASK_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/mask.jpg");
 static PHOTO_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/baseline.jpg");
 static PROGRESSIVE_JPEG: &[u8] = include_bytes!("../../../corpus/raster/jpeg/progressive.jpg");
+
+/// A page painting /S0 with `sh` (`content`, `n` times); object 6 is [`long_tint`].
+fn shaded(content: &str, n: usize, shading: Vec<u8>) -> Vec<u8> {
+    document(
+        &repeat(content, n),
+        "<< /Shading << /S0 5 0 R >> /Pattern << /P0 << /PatternType 2 /Shading 5 0 R >> >> >>",
+        &[shading, long_tint()],
+    )
+}
+
+/// Red to blue, over the whole page and past it.
+fn gradient(place: &str) -> Vec<u8> {
+    format!("<< {place} /ColorSpace /DeviceRGB /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>").into_bytes()
+}
+
+/// Paints /S0 through a clip of 100 points a side, which the meshes fill: their tile is then a
+/// small part of the budget, and the mesh itself spends the rest.
+const IN_CORNER: &str = "q 0 0 100 100 re W n /S0 sh Q ";
+
+/// A mesh over 100 points a side: 8-bit flags, coordinates and colours, `record` repeated `n` times.
+fn mesh(kind: &str, record: &[u8], n: usize) -> Vec<u8> {
+    stream(
+        &format!(
+            "{kind} /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 0 1 0 1 0 1]"
+        ),
+        &record.repeat(n),
+    )
+}
+
+/// A Coons patch's record, `side` (of 255) across.
+fn patch(side: u8) -> Vec<u8> {
+    let (a, b) = (side / 3, side / 3 * 2);
+    let mut out = vec![0];
+    out.extend_from_slice(&[0, 0, 0, a, 0, b, 0, side, a, side, b, side]);
+    out.extend_from_slice(&[side, side, side, b, side, a, side, 0, b, 0, a, 0]);
+    out.extend_from_slice(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+    out
+}
+
+/// `n` shadings, each its own object, each painted once into a tiny clip: what reading one costs.
+fn many_shadings(n: usize) -> Vec<u8> {
+    let names: String =
+        (0..n).flat_map(|i| ["/S".to_owned(), i.to_string(), format!(" {} 0 R ", 5 + i)]).collect();
+    let paint: String =
+        (0..n).flat_map(|i| ["/S".to_owned(), i.to_string(), " sh ".to_owned()]).collect();
+    let objects = vec![gradient("/ShadingType 2 /Coords [0 0 612 0]"); n];
+    document(
+        format!("0 0 1 1 re W n {paint}").as_bytes(),
+        &format!("<< /Shading << {names}>> >>"),
+        &objects,
+    )
+}
 
 /// The progressive photo with its first scan repeated `n` more times.
 #[expect(clippy::indexing_slicing, reason = "a test helper over a known fixture")]

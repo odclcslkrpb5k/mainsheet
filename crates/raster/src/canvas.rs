@@ -166,12 +166,14 @@ impl Pixmap {
     }
 
     /// Paints `spans` with a colour and opacity per pixel from `sample(x, y)`, times the
-    /// constant opacity `alpha` and the clip's coverage.
+    /// constant opacity `alpha` and the clip's coverage. A pixel costs `cost` units on top of
+    /// its painting, for a sample that takes work of its own.
     pub(crate) fn paint_image(
         &mut self,
         spans: &Spans,
         alpha: f64,
         clip: &Clip,
+        cost: u64,
         budget: &mut Budget,
         mut sample: impl FnMut(i32, i32) -> ([u8; 3], u8),
     ) -> Result<(), Exhausted> {
@@ -193,7 +195,7 @@ impl Pixmap {
                 continue;
             }
             let n = u64::try_from(x1.saturating_sub(x0)).unwrap_or(0);
-            budget.spend(n.saturating_mul(IMAGE_PIXEL_COST))?;
+            budget.spend(n.saturating_mul(IMAGE_PIXEL_COST.saturating_add(cost)))?;
             let a = mul(span.alpha, global);
             let (Some(start), Some(end)) =
                 (offset(self.width, x0, span.y, 3), offset(self.width, x1, span.y, 3))

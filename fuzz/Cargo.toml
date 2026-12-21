@@ -104,3 +104,10 @@ bench = false
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[[bin]]
+name = "shading"
+path = "fuzz_targets/shading.rs"
+test = false
+doc = false
+bench = false

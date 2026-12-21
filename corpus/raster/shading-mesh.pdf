@@ -1,0 +1,47 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 252 252] /Resources << /Shading << /S0 6 0 R /S1 7 0 R >> >> >>
+endobj
+4 0 obj
+<<  /Length 57 >>
+stream
+q 1 0 0 1 5 111 cm /S0 sh Q q 1 0 0 1 111 111 cm /S1 sh Q
+endstream
+endobj
+5 0 obj
+<< /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >>
+endobj
+6 0 obj
+<< /ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 0 1 0 1 0 1] /Filter /ASCIIHexDecode /Length 81 >>
+stream
+000CCC0CCCFF0000007FFFE66500FF00008CCC19990000FF01F332CCCCFFFF0002E6650CCC00FFFF>
+endstream
+endobj
+7 0 obj
+<< /ShadingType 5 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /VerticesPerRow 3 /Function 5 0 R /Decode [0 100 0 100 0 1] /Filter /ASCIIHexDecode /Length 91 >>
+stream
+0CCC0CCC007FFF26661FF3320CCC3E19997FFF5D8CCC73327CE6658CCC9B0CCCF332BA7332D998D9F332F332F8>
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000260 00000 n 
+0000000368 00000 n 
+0000000594 00000 n 
+0000000878 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1183
+%%EOF

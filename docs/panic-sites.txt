@@ -95,8 +95,7 @@ pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert 
 pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert -> core::panicking::panic
 pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert -> core::slice::index::slice_index_fail
 pdf-interp: <alloc::collections::btree::map::IntoIter<(mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::fonts::Reading), core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::Program>>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, (alloc::rc::Rc<mainsheet_pdf_interp::colour::Space>, mainsheet_pdf_interp::features::Features)>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, alloc::rc::Rc<mainsheet_pdf_interp::interp::StateParams>>>::dying_next -> core::option::unwrap_failed
+pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_interp::resources::Cached>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, u16>>::dying_next -> core::option::unwrap_failed
 pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
@@ -128,11 +127,9 @@ pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::slice::index::s
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::option::unwrap_failed
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::panicking::panic
 pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::slice::index::slice_index_fail
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::cell::panic_already_borrowed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::cell::panic_already_mutably_borrowed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::slice::index::slice_index_fail
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::option::unwrap_failed
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::panicking::panic
+pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::slice::index::slice_index_fail
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic
 pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail

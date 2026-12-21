@@ -177,7 +177,7 @@ pub fn draw_image(
     let (u0, v0) = (start(m.a, m.c, m.e), start(m.b, m.d, m.f));
     let (w, h) =
         (i64::try_from(width).unwrap_or(i64::MAX), i64::try_from(height).unwrap_or(i64::MAX));
-    pixmap.paint_image(&spans, alpha, clip, budget, |x, y| {
+    pixmap.paint_image(&spans, alpha, clip, 0, budget, |x, y| {
         let (dx, dy) = (i64::from(x.saturating_sub(x0)), i64::from(y.saturating_sub(y0)));
         let along = u0.saturating_add(dx.saturating_mul(fa)).saturating_add(dy.saturating_mul(fc));
         let down = v0.saturating_add(dx.saturating_mul(fb)).saturating_add(dy.saturating_mul(fd));

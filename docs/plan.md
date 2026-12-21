@@ -116,7 +116,8 @@ JPEG data is decoded by `paranoid-jpeg` (the shared paranoid-codecs repository, 
 and kept per scale in a page-wide cache. The decoder meters its own work step by step; it is
 allowed what the page has left and the page pays what it reports, whatever the outcome. Its
 memory is bounded from the frame before it starts. Both oracles decode with libjpeg-turbo,
-which `paranoid-jpeg` matches exactly. CCITT, JBIG2 and JPEG 2000 are written here.
+which `paranoid-jpeg` matches exactly. CCITT comes from paranoid-codecs too; JBIG2 and JPEG 2000
+are written here.
 
 **Colour (M5 stage 3).** The truth for colour is `PDFium`, which manages colour, checked against
 textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour
@@ -143,6 +144,23 @@ probes, 2026-12-21). `mainsheet-color` holds it:
   truncated to bytes first, as `PDFium` hands them to lcms2. Anything else (table-based
   profiles, a profile disagreeing with `/N`, damage) is drawn as `/N`'s device space (owner:
   table-based profiles later, if the corpus needs them).
+
+**Shadings (M5 stage 4).** All seven types, under `sh` and as shading patterns in fills, strokes
+and text (`mainsheet-pdf-interp`'s `shading.rs` reads them, `mainsheet-raster`'s `shade.rs` paints
+them). The oracles agree on them inside their edges (probe, 2026-12-21); where one had to be
+chosen, or a dictionary is damaged, `PDFium` is followed.
+- Types 1 to 3 work a colour out for each pixel, at its corner as `PDFium` does; types 2 and 3
+  through a table of 256 steps, as both oracles do.
+- Meshes (types 4 to 7) are drawn into a tile of only what can show, reserved fallibly, and
+  painted from it, so opacity and clip coverage apply once however often a mesh overlaps itself. A
+  patch is cut into a grid of flat triangles about 4 pixels across (at most 128 a side), with no
+  recursion. Colours blend smoothly across it, as `MuPDF`'s do; `PDFium` paints flat cells.
+- A pattern's matrix is taken from the page's (or form's) starting transform, whatever `cm` has
+  done since. Its background shows only as a pattern.
+- A shading is read once per name. Reading, each evaluation of its functions, each vertex, row and
+  pixel are charged; classes in `tests/scaling.rs` hold their rates together, and those for meshes
+  paint through a small clip, so that the mesh spends the budget rather than its tile.
+- Tiling patterns, and stencil masks painted in any pattern, are not drawn yet.
 
 **Engineer controls on this structure:**
 
@@ -201,7 +219,7 @@ access, no lasting effect, and no denial of service beyond the page being poison
   150 dpi gets about 2.7e8. `crates/pdf-interp/tests/scaling.rs` runs 18 attack classes (page
   fills, wide strokes, fine dashes, mask clips, form fan-out, comment floods, ...) until each
   runs out, and fails if any spends a unit more than 16 times slower than the cheapest. In a
-  release build they cost 0.8 to 9 ns a unit, which bounds any page to a few seconds. Memory
+  release build they cost 0.4 to 9 ns a unit, which bounds any page to a few seconds. Memory
   has fixed caps on top: 1 Mi segments per path, 8 Mi cells per path, 32 dash entries, 256
   saved states, 16 nested forms. Masks are paid for per pixel, and rectangle clips need no
   mask. Colour spaces, graphics states and `XObject`s are read once per resource, never per
@@ -290,6 +308,7 @@ stretch goal.
 | Budget honesty (M2) | 18 rendering attack classes spend a budget unit at rates within 16x of each other | `crates/pdf-interp/tests/scaling.rs`, gate |
 | Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
+| `shading` fuzz target (M5) | one shading of any type, geometry and mesh data, under `sh` or as a pattern, on a 4 M-unit budget | `tools/fuzz` |
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
 | Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |

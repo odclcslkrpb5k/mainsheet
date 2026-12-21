@@ -9,7 +9,7 @@ use mainsheet_pdf_syntax::{
     Content, ContentMeter, Dict, Document, Error, Limits, Object, Operation, Page, Ref, Stream,
 };
 use mainsheet_raster::{
-    Budget, Cap, Clip, Dash, Exhausted, FillRule, Join, Paint, Path, Pixmap, Point, Rgb,
+    Budget, Cap, Clip, Dash, Exhausted, FillRule, Inside, Join, Paint, Path, Pixmap, Point, Rgb,
     StrokeStyle, Transform,
 };
 
@@ -18,6 +18,7 @@ use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::resources::Resources;
+use crate::shading::Shading;
 
 mod text;
 
@@ -253,18 +254,35 @@ pub fn render_page(
 struct Colour {
     space: Rc<Space>,
     rgb: Option<Rgb>,
+    /// In the Pattern space, the shading pattern selected; `None` for one not drawn.
+    pattern: Option<Rc<ShadingPattern>>,
+}
+
+/// A shading pattern as it was selected (§8.7.4.3): its shading, and where its matrix puts it.
+#[derive(Debug)]
+struct ShadingPattern {
+    shading: Rc<Shading>,
+    to_device: Transform,
 }
 
 impl Colour {
     fn new(space: Rc<Space>, comps: &[f64]) -> Self {
         let rgb = space.convert(comps);
-        Self { space, rgb }
+        Self { space, rgb, pattern: None }
+    }
+
+    /// The Pattern space with `pattern` selected.
+    fn pattern(pattern: Option<Rc<ShadingPattern>>) -> Self {
+        Self { space: Rc::new(Space::Pattern), rgb: None, pattern }
     }
 }
 
 #[derive(Debug, Clone)]
 struct GState {
     ctm: Transform,
+    /// The transform the page or the form being drawn starts from: a pattern's matrix maps to
+    /// its coordinates, whatever `cm` has done since (§8.7.3.1).
+    base: Transform,
     clip: Clip,
     style: StrokeStyle,
     fill: Colour,
@@ -279,6 +297,7 @@ impl GState {
         let black = Colour::new(Rc::new(Space::Gray), &[0.0]);
         Self {
             ctm,
+            base: ctm,
             clip: Clip::none(),
             style: StrokeStyle::default(),
             fill: black.clone(),
@@ -501,7 +520,12 @@ impl Interp<'_, '_, '_> {
                     self.xobject(name, resources)?;
                 }
             }
-            b"sh" => self.features.add(Feature::Shading),
+            b"sh" => {
+                // Ignored, as a colour operator is, in an uncoloured Type 3 glyph (§9.6.4).
+                if let Some(name) = last_name(o).filter(|_| !self.uncolored) {
+                    self.shade(name, resources)?;
+                }
+            }
             b"BI" => self.inline_image(op, resources)?,
             // Text (§9).
             b"BT" | b"ET" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tf" | b"Tr" | b"Ts" | b"Td"
@@ -649,13 +673,17 @@ impl Interp<'_, '_, '_> {
             }
             b"SC" | b"SCN" => {
                 self.budget.spend(self.gs.stroke.space.convert_cost())?;
-                let colour = Self::set_components(&self.gs.stroke, o, &mut self.features);
-                self.gs.stroke = colour;
+                self.gs.stroke = match last_name(o) {
+                    Some(name) => self.pattern_colour(name, resources)?,
+                    None => Self::set_components(&self.gs.stroke, o),
+                };
             }
             b"sc" | b"scn" => {
                 self.budget.spend(self.gs.fill.space.convert_cost())?;
-                let colour = Self::set_components(&self.gs.fill, o, &mut self.features);
-                self.gs.fill = colour;
+                self.gs.fill = match last_name(o) {
+                    Some(name) => self.pattern_colour(name, resources)?,
+                    None => Self::set_components(&self.gs.fill, o),
+                };
             }
             _ => self.device_colour(operator, o),
         }
@@ -688,7 +716,17 @@ impl Interp<'_, '_, '_> {
     ) -> Result<(), Exhausted> {
         let gs = &self.gs;
         if let Some(rule) = fill {
-            if matches!(*gs.fill.space, Space::Pattern) {
+            if let Some(pattern) = &gs.fill.pattern {
+                pattern.shading.paint(
+                    &mut self.pixmap,
+                    &Inside::Fill { path, ctm: &gs.ctm, rule },
+                    &pattern.to_device,
+                    gs.fill_alpha,
+                    &gs.clip,
+                    true,
+                    &mut self.budget,
+                )?;
+            } else if matches!(*gs.fill.space, Space::Pattern) {
                 self.features.add(Feature::Pattern);
             } else if let Some(colour) = gs.fill.rgb {
                 let paint = Paint { colour, alpha: gs.fill_alpha, clip: &gs.clip };
@@ -703,7 +741,17 @@ impl Interp<'_, '_, '_> {
             }
         }
         if stroke {
-            if matches!(*gs.stroke.space, Space::Pattern) {
+            if let Some(pattern) = &gs.stroke.pattern {
+                pattern.shading.paint(
+                    &mut self.pixmap,
+                    &Inside::Stroke { path, ctm: &gs.ctm, style: &gs.style },
+                    &pattern.to_device,
+                    gs.stroke_alpha,
+                    &gs.clip,
+                    true,
+                    &mut self.budget,
+                )?;
+            } else if matches!(*gs.stroke.space, Space::Pattern) {
                 self.features.add(Feature::Pattern);
             } else if let Some(colour) = gs.stroke.rgb {
                 let paint = Paint { colour, alpha: gs.stroke_alpha, clip: &gs.clip };
@@ -741,12 +789,73 @@ impl Interp<'_, '_, '_> {
         Ok(space)
     }
 
+    /// Paints the shading `name` over everything the clip shows (the `sh` operator, §8.7.4.2).
+    fn shade(&mut self, name: &[u8], resources: &Resources) -> Result<(), Exhausted> {
+        let (entry, features) = if let Some(cached) = resources.cached_shading(name) {
+            cached
+        } else {
+            self.budget.spend(1)?;
+            let mut features = Features::default();
+            let object = resources.shading(name).unwrap_or(&Object::Null);
+            let lookup = &mut (self.doc, resources);
+            let shading = Shading::read(object, lookup, &mut features, &mut self.budget)?;
+            let entry = (shading.map(|s| (Rc::new(s), Transform::IDENTITY)), features);
+            resources.cache_shading(name, entry.clone());
+            entry
+        };
+        for f in features.iter() {
+            self.features.add(f);
+        }
+        let Some((shading, _)) = entry else { return Ok(()) };
+        shading.paint(
+            &mut self.pixmap,
+            &Inside::Clip,
+            &self.gs.ctm,
+            self.gs.fill_alpha,
+            &self.gs.clip,
+            false,
+            &mut self.budget,
+        )
+    }
+
+    /// The colour the pattern `name` selects (§8.7.3): a shading pattern, placed by its matrix
+    /// from where the page or form started; any other is not drawn yet.
+    fn pattern_colour(&mut self, name: &[u8], resources: &Resources) -> Result<Colour, Exhausted> {
+        let (entry, features) = if let Some(cached) = resources.cached_pattern(name) {
+            cached
+        } else {
+            self.budget.spend(1)?;
+            let mut features = Features::default();
+            let pattern = resources.pattern(name).and_then(|p| self.doc.resolve(p).ok());
+            let dict = pattern.as_ref().and_then(Object::as_dict);
+            let kind =
+                dict.and_then(|d| d.get(b"PatternType")).and_then(|t| self.doc.resolve(t).ok());
+            let found = if let Some(dict) = dict
+                && kind.and_then(|k| k.as_int()) == Some(2)
+            {
+                let place = dict.get(b"Matrix").and_then(|m| self.doc.resolve(m).ok());
+                let object = dict.get(b"Shading").unwrap_or(&Object::Null);
+                let lookup = &mut (self.doc, resources);
+                Shading::read(object, lookup, &mut features, &mut self.budget)?
+                    .map(|s| (Rc::new(s), matrix(place.as_ref()).unwrap_or(Transform::IDENTITY)))
+            } else {
+                features.add(Feature::Pattern);
+                None
+            };
+            resources.cache_pattern(name, (found.clone(), features));
+            (found, features)
+        };
+        for f in features.iter() {
+            self.features.add(f);
+        }
+        Ok(Colour::pattern(entry.map(|(shading, place)| {
+            Rc::new(ShadingPattern { shading, to_device: place.then(&self.gs.base) })
+        })))
+    }
+
     /// `colour` with new components from `operands` (`sc`, `scn` and their stroking forms).
-    fn set_components(colour: &Colour, operands: &[Object], features: &mut Features) -> Colour {
-        if matches!(*colour.space, Space::Pattern)
-            || operands.last().and_then(Object::as_name).is_some()
-        {
-            features.add(Feature::Pattern);
+    fn set_components(colour: &Colour, operands: &[Object]) -> Colour {
+        if matches!(*colour.space, Space::Pattern) {
             return colour.clone();
         }
         let n = colour.space.components();
@@ -1187,6 +1296,7 @@ impl Interp<'_, '_, '_> {
         let path = std::mem::take(&mut self.path);
         let pending = self.pending_clip.take();
         self.gs.ctm = form.matrix.then(&self.gs.ctm);
+        self.gs.base = self.gs.ctm;
         if let Some([x0, y0, x1, y1]) = form.bbox {
             let mut bbox = Path::new();
             bbox.rect(x0, y0, x1 - x0, y1 - y0);

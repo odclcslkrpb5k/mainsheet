@@ -6,14 +6,28 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mainsheet_pdf_syntax::{Document, Object};
-use mainsheet_raster::{Budget, Exhausted};
+use mainsheet_raster::{Budget, Exhausted, Transform};
 
 use crate::colour::Space;
 use crate::features::Features;
 use crate::interp::StateParams;
+use crate::shading::Shading;
 
 /// A colour space read from the resources, and what it used that is not drawn exactly.
 type SpaceEntry = (Rc<Space>, Features);
+
+/// A shading read from the resources, `None` if it cannot be drawn: under its own name, or a
+/// shading pattern's with the pattern's matrix.
+pub(crate) type ShadingEntry = (Option<(Rc<Shading>, Transform)>, Features);
+
+/// What was read under one name, in each category that is worth keeping.
+#[derive(Debug, Default, Clone)]
+struct Cached {
+    space: Option<SpaceEntry>,
+    state: Option<Rc<StateParams>>,
+    shading: Option<ShadingEntry>,
+    pattern: Option<ShadingEntry>,
+}
 
 /// The categories the interpreter looks things up in, by name.
 #[derive(Debug, Default)]
@@ -22,10 +36,12 @@ pub(crate) struct Resources {
     ext_g_state: BTreeMap<Vec<u8>, Object>,
     colour_space: BTreeMap<Vec<u8>, Object>,
     font: BTreeMap<Vec<u8>, Object>,
-    /// Colour spaces and graphics states already read, by name: an operator that names one a
-    /// million times reads it once.
-    spaces: RefCell<BTreeMap<Vec<u8>, SpaceEntry>>,
-    states: RefCell<BTreeMap<Vec<u8>, Rc<StateParams>>>,
+    shading: BTreeMap<Vec<u8>, Object>,
+    pattern: BTreeMap<Vec<u8>, Object>,
+    /// What was already read, by name: an operator that names something a million times reads
+    /// it once. One map for every category, borrowed fallibly (a miss reads again): each map
+    /// type and each plain borrow would add its own ways to panic.
+    cache: RefCell<BTreeMap<Vec<u8>, Cached>>,
 }
 
 impl Resources {
@@ -44,6 +60,8 @@ impl Resources {
             (b"ExtGState", &mut out.ext_g_state),
             (b"ColorSpace", &mut out.colour_space),
             (b"Font", &mut out.font),
+            (b"Shading", &mut out.shading),
+            (b"Pattern", &mut out.pattern),
         ] {
             let Some(category) = dict.get(key) else { continue };
             let Ok(Object::Dict(entries)) = doc.resolve(category) else { continue };
@@ -72,19 +90,58 @@ impl Resources {
         self.colour_space.get(name)
     }
 
-    pub(crate) fn cached_space(&self, name: &[u8]) -> Option<(Rc<Space>, Features)> {
-        self.spaces.borrow().get(name).cloned()
+    pub(crate) fn shading(&self, name: &[u8]) -> Option<&Object> {
+        self.shading.get(name)
+    }
+
+    pub(crate) fn pattern(&self, name: &[u8]) -> Option<&Object> {
+        self.pattern.get(name)
+    }
+
+    fn cached(&self, name: &[u8]) -> Option<Cached> {
+        self.cache.try_borrow().ok()?.get(name).cloned()
+    }
+
+    /// Keeps what `read` holds under `name`, beside what is kept there already.
+    fn keep(&self, name: &[u8], read: Cached) {
+        let Ok(mut cache) = self.cache.try_borrow_mut() else { return };
+        let mut entry = cache.get(name).cloned().unwrap_or_default();
+        entry.space = read.space.or(entry.space);
+        entry.state = read.state.or(entry.state);
+        entry.shading = read.shading.or(entry.shading);
+        entry.pattern = read.pattern.or(entry.pattern);
+        cache.insert(name.to_vec(), entry);
+    }
+
+    pub(crate) fn cached_shading(&self, name: &[u8]) -> Option<ShadingEntry> {
+        self.cached(name)?.shading
+    }
+
+    pub(crate) fn cache_shading(&self, name: &[u8], entry: ShadingEntry) {
+        self.keep(name, Cached { shading: Some(entry), ..Cached::default() });
+    }
+
+    pub(crate) fn cached_pattern(&self, name: &[u8]) -> Option<ShadingEntry> {
+        self.cached(name)?.pattern
+    }
+
+    pub(crate) fn cache_pattern(&self, name: &[u8], entry: ShadingEntry) {
+        self.keep(name, Cached { pattern: Some(entry), ..Cached::default() });
+    }
+
+    pub(crate) fn cached_space(&self, name: &[u8]) -> Option<SpaceEntry> {
+        self.cached(name)?.space
     }
 
     pub(crate) fn cache_space(&self, name: &[u8], space: Rc<Space>, features: Features) {
-        self.spaces.borrow_mut().insert(name.to_vec(), (space, features));
+        self.keep(name, Cached { space: Some((space, features)), ..Cached::default() });
     }
 
     pub(crate) fn cached_state(&self, name: &[u8]) -> Option<Rc<StateParams>> {
-        self.states.borrow().get(name).cloned()
+        self.cached(name)?.state
     }
 
     pub(crate) fn cache_state(&self, name: &[u8], params: Rc<StateParams>) {
-        self.states.borrow_mut().insert(name.to_vec(), params);
+        self.keep(name, Cached { state: Some(params), ..Cached::default() });
     }
 }

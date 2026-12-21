@@ -31,12 +31,14 @@ mod geom;
 mod image;
 mod num;
 mod path;
+mod shade;
 mod stroke;
 
 pub use canvas::{Clip, Pixmap, Rgb};
 pub use geom::{Point, Transform};
 pub use image::{Image, draw_image, gridfit, visible_unit};
 pub use path::{Path, Segment};
+pub use shade::{Inside, Mesh, Vertex, paint_shaded};
 pub use stroke::{Cap, Dash, Join, StrokeStyle};
 
 use coverage::Rasterizer;
