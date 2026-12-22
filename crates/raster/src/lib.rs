@@ -43,7 +43,8 @@ pub use path::{Path, Segment};
 pub use shade::{Inside, Mesh, Vertex, paint_shaded};
 pub use stroke::{Cap, Dash, Join, StrokeStyle};
 
-use coverage::Rasterizer;
+use coverage::{PixelBox, Rasterizer};
+use num::floor_i32;
 
 /// The work an operation may still do, in units of roughly one pixel or one segment.
 #[derive(Debug, Clone)]
@@ -155,10 +156,8 @@ impl Clip {
         budget: &mut Budget,
     ) -> Result<Self, Exhausted> {
         budget.spend(1)?;
-        if let Some(area) = device_rect(path, ctm)
-            && let Some(clip) = self.intersect_area(area)
-        {
-            return Ok(clip);
+        if let Some(area) = device_rect(path, ctm) {
+            return self.intersect_box(width, height, area, budget);
         }
         let mut raster = Rasterizer::new(width, height, self.bounds());
         flatten::fill_edges(path, ctm, &mut raster, budget)?;
@@ -167,9 +166,10 @@ impl Clip {
     }
 }
 
-/// The rectangle `path` covers in device pixels, if it is one rectangle whose sides stay
-/// parallel to the device's axes under `ctm` (as `re` gives under any page rotation).
-fn device_rect(path: &Path, ctm: &Transform) -> Option<canvas::Area> {
+/// The whole pixels `path` touches, if it is one rectangle whose sides stay parallel to the
+/// device's axes under `ctm` (as `re` gives under any page rotation). Its edges are taken in
+/// single precision, as `PDFium` has them, so that a rounding error does not touch a pixel more.
+pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
     if !path.is_finite() {
         return None;
     }
@@ -203,14 +203,16 @@ fn device_rect(path: &Path, ctm: &Transform) -> Option<canvas::Area> {
             && b.x.total_cmp(&c.x).is_eq()
             && c.y.total_cmp(&d.y).is_eq()
             && d.x.total_cmp(&a.x).is_eq());
-    // Huge corners are fine: an area's pixel bounds saturate and its coverage is a clamped
-    // overlap. Corners that are not finite take the mask path.
+    // Huge corners are fine: the pixels saturate. Corners that are not finite take the mask path.
     if !alternating || !corners.iter().all(|p| p.is_finite()) {
         return None;
     }
-    let xs = corners.map(|p| p.x);
-    let ys = corners.map(|p| p.y);
-    let min = |v: [f64; 4]| v.into_iter().fold(f64::INFINITY, f64::min);
-    let max = |v: [f64; 4]| v.into_iter().fold(f64::NEG_INFINITY, f64::max);
-    Some(canvas::Area { x0: min(xs), y0: min(ys), x1: max(xs), y1: max(ys) })
+    let side = |[a, b, c, d]: [f64; 4]| {
+        let (lo, hi) = (a.min(b).min(c).min(d), a.max(b).max(c).max(d));
+        let single = |v: f64| f64::from(num::narrow(v));
+        // A rectangle of no width touches nothing.
+        if lo < hi { (floor_i32(single(lo)), floor_i32(single(hi).ceil())) } else { (0, 0) }
+    };
+    let ((x0, x1), (y0, y1)) = (side(corners.map(|p| p.x)), side(corners.map(|p| p.y)));
+    Some(PixelBox { x0, y0, x1, y1 })
 }

@@ -78,6 +78,17 @@ pub(crate) struct Rasterizer {
     cells: Vec<Cell>,
 }
 
+impl Spans {
+    /// Every pixel of `area`, completely covered.
+    pub(crate) fn covering(area: &PixelBox) -> Self {
+        let (x, len) = (area.x0, area.x1.saturating_sub(area.x0));
+        if area.is_empty() {
+            return Self::default();
+        }
+        Self { spans: (area.y0..area.y1).map(|y| Span { y, x, len, alpha: u8::MAX }).collect() }
+    }
+}
+
 impl Rasterizer {
     /// A rasterizer for a `width` × `height` device, seen through `clip` (if any).
     pub(crate) fn new(width: u32, height: u32, clip: Option<PixelBox>) -> Self {

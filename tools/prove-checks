@@ -344,8 +344,9 @@ plant_path_default_not_finite() {
 plant_join_on_the_inner_side() {
   sed -i 's/^        let side = if turn > 0\.0 { -self\.half } else { self\.half };$/        let side = if turn > 0.0 { self.half } else { -self.half };/' crates/raster/src/stroke.rs
 }
-plant_rect_clip_hard_edged() {
-  sed -i 's/^            ((p + 1\.0)\.min(hi) - p\.max(lo))\.clamp(0\.0, 1\.0)$/            if p >= lo \&\& p < hi { 1.0 } else { 0.0 }/' crates/raster/src/canvas.rs
+plant_rect_clip_drops_edges() {
+  # A rectangular clip rounds its far edge to the nearest pixel, not out to every one it touches.
+  sed -i 's/floor_i32(single(hi)\.ceil())/floor_i32(single(hi).round())/' crates/raster/src/lib.rs
 }
 plant_raster_clamp_restored() {
   sed -i 's/^                let clamp = |p: Point| Point::new(p\.x\.max(vx0)\.min(vx1), p\.y);$/                let clamp = |p: Point| Point::new(p.x.clamp(vx0, vx1), p.y);/' crates/raster/src/coverage.rs
@@ -512,7 +513,7 @@ plants=(
   "xref_row_zero_unguarded|panic sites (reviewed inventory)|xref::stream_section -> core::panicking::panic_fmt"
   "path_default_not_finite|tests|a_default_path_is_drawable"
   "join_on_the_inner_side|tests|joins_differ_at_a_corner"
-  "rect_clip_hard_edged|tests|a_rectangle_clip_and_a_mask_clip_agree"
+  "rect_clip_drops_edges|tests|a_rectangle_clip_shows_every_pixel_it_touches"
   "raster_clamp_restored|panic sites \(reviewed inventory\)|raster: <f64>::clamp -> core::panicking::panic_fmt"
   "cmyk_inks_swapped|tests|cmyk_converts_as_pdfium_shows_it"
   "inline_data_keeps_its_separator|tests|an_inline_image_carries_its_dictionary_and_data"

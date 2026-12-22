@@ -362,65 +362,50 @@ fn a_clip_limits_what_shows() {
     assert!(none.is_empty());
 }
 
-#[test]
-fn a_partial_clip_edge_is_anti_aliased() {
+/// Black over a 10 × 10 pixmap, through `path` as a clip.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn through(path: &Path) -> Pixmap {
     let mut budget = Budget::new(BIG);
     let clip = Clip::none()
-        .intersect_path(
-            10,
-            10,
-            &rect(0.0, 0.0, 4.5, 10.0),
-            &Transform::IDENTITY,
-            FillRule::NonZero,
-            &mut budget,
-        )
+        .intersect_path(10, 10, path, &Transform::IDENTITY, FillRule::NonZero, &mut budget)
         .unwrap();
     let mut p = blank(10, 10);
-    fill(
-        &mut p,
-        &rect(0.0, 0.0, 10.0, 10.0),
-        &Transform::IDENTITY,
-        FillRule::NonZero,
-        &black(&clip),
-        &mut budget,
-    )
-    .unwrap();
-    assert_eq!(ink(&p, 4, 0), 128);
+    let page = rect(0.0, 0.0, 10.0, 10.0);
+    fill(&mut p, &page, &Transform::IDENTITY, FillRule::NonZero, &black(&clip), &mut budget)
+        .unwrap();
+    p
 }
 
 #[test]
-fn a_rectangle_clip_and_a_mask_clip_agree() {
-    // The same fractional rectangle, once as a rectangle (no mask) and once rotated a quarter
-    // turn about its centre, which keeps it a rectangle but makes its path go the other way.
-    let mut budget = Budget::new(BIG);
-    let area = rect(1.25, 2.5, 5.5, 4.75);
-    let as_rect = Clip::none()
-        .intersect_path(10, 10, &area, &Transform::IDENTITY, FillRule::NonZero, &mut budget)
-        .unwrap();
-    let mut circle_ish = Path::new();
-    circle_ish.move_to(Point::new(1.25, 2.5));
-    circle_ish.line_to(Point::new(6.75, 2.5));
-    circle_ish.line_to(Point::new(6.75, 7.25));
-    circle_ish.line_to(Point::new(4.0, 7.25));
-    circle_ish.line_to(Point::new(1.25, 7.25));
-    circle_ish.close();
-    let as_mask = Clip::none()
-        .intersect_path(10, 10, &circle_ish, &Transform::IDENTITY, FillRule::NonZero, &mut budget)
-        .unwrap();
-    let paint = |clip: &Clip| {
-        let mut p = blank(10, 10);
-        fill(
-            &mut p,
-            &rect(0.0, 0.0, 10.0, 10.0),
-            &Transform::IDENTITY,
-            FillRule::NonZero,
-            &black(clip),
-            &mut Budget::new(BIG),
-        )
-        .unwrap();
-        p
-    };
-    assert_eq!(paint(&as_rect).data(), paint(&as_mask).data());
+fn a_rectangle_clip_shows_every_pixel_it_touches() {
+    // From (1.25, 2.5) to (6.75, 7.25): pixels 1 to 6 and 2 to 7, all of them completely.
+    let p = through(&rect(1.25, 2.5, 5.5, 4.75));
+    for y in 0..10 {
+        for x in 0..10 {
+            let shown = (1..7).contains(&x) && (2..8).contains(&y);
+            assert_eq!(ink(&p, x, y), if shown { 255 } else { 0 }, "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn a_rounding_error_does_not_make_a_clip_touch_another_pixel() {
+    let p = through(&rect(2.000_000_01, 2.0, 4.0, 3.999_999_99));
+    assert_eq!((ink(&p, 2, 3), ink(&p, 5, 3), ink(&p, 6, 3)), (255, 255, 0));
+    // A gap that survives single precision counts.
+    let p = through(&rect(2.0, 2.0, 4.001, 4.0));
+    assert_eq!(ink(&p, 6, 3), 255);
+}
+
+#[test]
+fn a_clip_that_is_no_rectangle_keeps_soft_edges() {
+    let mut half = Path::new();
+    half.move_to(Point::new(0.0, 0.0));
+    half.line_to(Point::new(4.5, 0.0));
+    half.line_to(Point::new(4.5, 9.0));
+    half.line_to(Point::new(0.0, 10.0));
+    half.close();
+    assert_eq!(ink(&through(&half), 4, 4), 128);
 }
 
 #[test]

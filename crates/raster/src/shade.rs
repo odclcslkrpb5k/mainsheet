@@ -7,7 +7,7 @@
 )]
 
 use crate::canvas::{Clip, Pixmap, Rgb};
-use crate::coverage::{PixelBox, Rasterizer, Span, Spans};
+use crate::coverage::{PixelBox, Rasterizer, Spans};
 use crate::geom::{Point, Transform};
 use crate::num::{f, floor_i32, narrow, u32_to_i32};
 use crate::path::{Path, Segment};
@@ -54,15 +54,10 @@ impl Inside<'_> {
     ) -> Result<Spans, Exhausted> {
         let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), clip.bounds());
         match self {
-            Self::Clip => {
-                let b = visible(pixmap, clip);
-                if b.is_empty() {
-                    return Ok(Spans::default());
-                }
-                let len = b.x1.saturating_sub(b.x0);
-                let spans =
-                    (b.y0..b.y1).map(|y| Span { y, x: b.x0, len, alpha: u8::MAX }).collect();
-                Ok(Spans { spans })
+            Self::Clip => Ok(Spans::covering(&visible(pixmap, clip))),
+            // A pattern or shading is painted through its shape as through a clip.
+            Self::Fill { path, ctm, .. } if let Some(area) = crate::device_rect(path, ctm) => {
+                Ok(Spans::covering(&visible(pixmap, clip).intersect(&area)))
             }
             Self::Fill { path, ctm, rule } => {
                 flatten::fill_edges(path, ctm, &mut raster, budget)?;
@@ -86,6 +81,9 @@ impl Inside<'_> {
         let all = visible(pixmap, clip);
         let Self::Fill { path, ctm, .. } = self else { return Ok(all) };
         budget.spend_usize(path.len())?;
+        if let Some(area) = crate::device_rect(path, ctm) {
+            return Ok(all.intersect(&area));
+        }
         let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
         let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
         let mut add = |p: &Point| {

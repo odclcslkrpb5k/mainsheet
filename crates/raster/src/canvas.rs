@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use crate::coverage::{PixelBox, Span, Spans};
-use crate::num::{floor_i32, narrow, round_u32, u32_to_i32, unit_to_u8};
+use crate::num::{round_u32, u32_to_i32};
 use crate::{Budget, Exhausted, Paint};
 
 /// A colour in device RGB.
@@ -213,7 +213,7 @@ impl Pixmap {
             else {
                 continue;
             };
-            let full = clip.shows_fully(span.y, x0, x1);
+            let full = clip.shows_fully();
             if let Some(opacities) = self.opacities(span.y, x0, x1) {
                 for (x, o) in (x0..x1).zip(opacities) {
                     let a = if full { a } else { mul(a, clip.coverage(x, span.y)) };
@@ -243,16 +243,8 @@ impl Pixmap {
                         }
                     }
                 }
-                None | Some(Shape::Rect(_)) => {
-                    let mut x = x0;
-                    for px in row.as_chunks_mut::<3>().0 {
-                        let a = mul(a, clip.coverage(x, span.y));
-                        for (d, s) in px.iter_mut().zip(colour) {
-                            *d = blend(s, *d, a);
-                        }
-                        x = x.saturating_add(1);
-                    }
-                }
+                // Shown fully: the arms above.
+                None | Some(Shape::Rect(_)) => {}
             }
         }
         Ok(())
@@ -304,7 +296,7 @@ impl Pixmap {
                 };
             let mut opacities = opacities.into_iter().flatten();
             let Some(row) = self.data.get_mut(start..end) else { continue };
-            let full = clip.shows_fully(span.y, x0, x1);
+            let full = clip.shows_fully();
             let mut x = x0;
             for px in row.as_chunks_mut::<3>().0 {
                 let (colour, own) = sample(x, span.y);
@@ -355,59 +347,10 @@ impl Mask {
     }
 }
 
-/// An axis-aligned rectangle in device pixels, with fractional edges. As a clip, a pixel's
-/// coverage is the product of its overlaps along each axis: exactly the area a rasterized
-/// rectangle would give, with no mask to allocate.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Area {
-    pub(crate) x0: f64,
-    pub(crate) y0: f64,
-    pub(crate) x1: f64,
-    pub(crate) y1: f64,
-}
-
-impl Area {
-    fn intersect(&self, o: &Self) -> Self {
-        let (x0, y0) = (self.x0.max(o.x0), self.y0.max(o.y0));
-        Self { x0, y0, x1: self.x1.min(o.x1).max(x0), y1: self.y1.min(o.y1).max(y0) }
-    }
-
-    fn bounds(&self) -> PixelBox {
-        let r = PixelBox {
-            x0: floor_i32(self.x0),
-            y0: floor_i32(self.y0),
-            x1: floor_i32(self.x1.ceil()),
-            y1: floor_i32(self.y1.ceil()),
-        };
-        if self.x1 <= self.x0 || self.y1 <= self.y0 {
-            PixelBox { x0: 0, y0: 0, x1: 0, y1: 0 }
-        } else {
-            r
-        }
-    }
-
-    /// The pixels this rectangle covers completely.
-    fn inner(&self) -> PixelBox {
-        PixelBox {
-            x0: floor_i32(self.x0.ceil()),
-            y0: floor_i32(self.y0.ceil()),
-            x1: floor_i32(self.x1),
-            y1: floor_i32(self.y1),
-        }
-    }
-
-    fn coverage(&self, x: i32, y: i32) -> u8 {
-        let overlap = |lo: f64, hi: f64, at: i32| {
-            let p = f64::from(at);
-            ((p + 1.0).min(hi) - p.max(lo)).clamp(0.0, 1.0)
-        };
-        unit_to_u8(narrow(overlap(self.x0, self.x1, x) * overlap(self.y0, self.y1, y)))
-    }
-}
-
 #[derive(Debug, Clone)]
 enum Shape {
-    Rect(Area),
+    /// Whole pixels, all of which show: see [`Clip::intersect_box`].
+    Rect(PixelBox),
     Mask(Rc<Mask>),
 }
 
@@ -429,16 +372,15 @@ impl Clip {
     pub(crate) fn bounds(&self) -> Option<PixelBox> {
         match &self.shape {
             None => None,
-            Some(Shape::Rect(a)) => Some(a.bounds()),
+            Some(Shape::Rect(b)) => Some(*b),
             Some(Shape::Mask(m)) => Some(m.bounds),
         }
     }
 
-    /// Where a rectangular clip starts, in whole pixels (the floor of its corner), not cut to
-    /// the device: where `MuPDF`'s scissor starts an image's box.
+    /// Where a rectangular clip starts, not cut to the device: where `MuPDF`'s scissor starts an image's box.
     pub(crate) fn rect_start(&self) -> Option<(i32, i32)> {
         match &self.shape {
-            Some(Shape::Rect(a)) => Some((floor_i32(a.x0), floor_i32(a.y0))),
+            Some(Shape::Rect(b)) => Some((b.x0, b.y0)),
             None | Some(Shape::Mask(_)) => None,
         }
     }
@@ -449,35 +391,35 @@ impl Clip {
         self.bounds().is_some_and(|b| b.is_empty())
     }
 
-    /// How much of pixel `(x, y)` shows, 0 to 255.
+    /// How much of pixel `(x, y)`, within the clip's bounds, shows: 0 to 255.
     fn coverage(&self, x: i32, y: i32) -> u8 {
         match &self.shape {
-            None => u8::MAX,
-            Some(Shape::Rect(a)) => a.coverage(x, y),
+            None | Some(Shape::Rect(_)) => u8::MAX,
             Some(Shape::Mask(m)) => m.at(x, y),
         }
     }
 
-    /// Whether every pixel `x0..x1` of row `y` shows completely.
-    fn shows_fully(&self, y: i32, x0: i32, x1: i32) -> bool {
-        match &self.shape {
-            None => true,
-            Some(Shape::Rect(a)) => {
-                let i = a.inner();
-                y >= i.y0 && y < i.y1 && x0 >= i.x0 && x1 <= i.x1
-            }
-            Some(Shape::Mask(_)) => false,
-        }
+    /// Whether every pixel within the clip's bounds shows completely.
+    fn shows_fully(&self) -> bool {
+        !matches!(self.shape, Some(Shape::Mask(_)))
     }
 
-    /// This clip narrowed by a rectangle, when that needs no mask: when this clip is none or
-    /// a rectangle itself.
-    pub(crate) fn intersect_area(&self, area: Area) -> Option<Self> {
-        match &self.shape {
-            None => Some(Self { shape: Some(Shape::Rect(area)) }),
-            Some(Shape::Rect(a)) => Some(Self { shape: Some(Shape::Rect(a.intersect(&area))) }),
-            Some(Shape::Mask(_)) => None,
+    /// This clip narrowed by a rectangle of whole pixels, each of which shows completely: both
+    /// oracles clip so (`PDFium`'s `SetClip_PathFill`, measured in `MuPDF` too, 2026-12-21), and
+    /// blending the edge pixels instead would leave a seam wherever two clipped pieces meet.
+    /// No mask is needed unless this clip has one.
+    pub(crate) fn intersect_box(
+        &self,
+        width: u32,
+        height: u32,
+        area: PixelBox,
+        budget: &mut Budget,
+    ) -> Result<Self, Exhausted> {
+        let bounds = self.bounds().map_or(area, |b| b.intersect(&area));
+        if self.shows_fully() {
+            return Ok(Self { shape: Some(Shape::Rect(bounds)) });
         }
+        self.intersect_spans(width, height, &Spans::covering(&bounds), budget)
     }
 
     pub(crate) fn intersect_spans(

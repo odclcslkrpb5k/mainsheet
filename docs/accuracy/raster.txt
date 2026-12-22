@@ -221,7 +221,7 @@ skip	issue22011.pdf	55	font-substituted
 skip	issue22011.pdf	56	font-substituted
 skip	issue22011.pdf	57	font-substituted
 ok	issue22410.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-ok	issue22616.pdf	1	72: mupdf 0.0000/2.6 pdfium 0.0000/0.4 oracles 0.0000/2.8; 150: mupdf 0.0000/3.0 pdfium 0.0000/1.2 oracles 0.0000/3.3; 300: mupdf 0.0000/3.0 pdfium 0.0000/2.3 oracles 0.0000/3.3
+ok	issue22616.pdf	1	72: mupdf 0.0000/2.6 pdfium 0.0000/0.4 oracles 0.0000/2.8; 150: mupdf 0.0000/3.0 pdfium 0.0000/0.4 oracles 0.0000/3.3; 300: mupdf 0.0000/3.0 pdfium 0.0000/0.4 oracles 0.0000/3.3
 ok	issue22708.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue2462.pdf	1	annotations
 skip	issue2840.pdf	1	font-missing
@@ -293,13 +293,13 @@ ok	paragraph_and_link.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.000
 skip	PDFBOX-4352-0.pdf	1	encrypted,damaged
 skip	perf_codecs_jbig2.pdf	1	image
 ok	perf_paths_clips.pdf	1	72: mupdf 0.0000/2.1 pdfium 0.0000/3.2 oracles 0.0000/4.2; 150: mupdf 0.0000/2.5 pdfium 0.0000/6.8 oracles 0.0000/7.2; 300: mupdf 0.0000/2.4 pdfium 0.0000/6.8 oracles 0.0000/7.2
-triage	perf_shadings_colorspaces.pdf	1	72: mupdf 0.4405/44.5 pdfium 0.0000/1.6 oracles 0.4404/44.5 matches pdfium; 150: mupdf 0.4429/44.3 pdfium 0.0002/11.7 oracles 0.4434/46.0 matches pdfium; 300: mupdf 0.4437/44.3 pdfium 0.0001/11.2 oracles 0.4439/45.5 matches pdfium
+triage	perf_shadings_colorspaces.pdf	1	72: mupdf 0.4405/44.5 pdfium 0.0000/1.6 oracles 0.4404/44.5 matches pdfium; 150: mupdf 0.4431/44.3 pdfium 0.0002/11.7 oracles 0.4436/46.0 matches pdfium; 300: mupdf 0.4437/44.3 pdfium 0.0001/11.2 oracles 0.4439/45.5 matches pdfium
 ok	perf_structure_content_array.pdf	1	72: mupdf 0.0000/0.8 pdfium 0.0000/0.0 oracles 0.0000/0.8; 150: mupdf 0.0000/0.8 pdfium 0.0000/0.0 oracles 0.0000/0.8; 300: mupdf 0.0000/0.8 pdfium 0.0000/0.0 oracles 0.0000/0.8
 skip	perf_text_cjk_nonembedded.pdf	1	text
 ok	perf_text_truetype.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	perf_transparency_group_stacks.pdf	1	transparency-group,soft-mask,blend-mode
 ok-refused	poppler-742-0-fuzzed.pdf	0	error: no document catalog
-triage	postscript_type4_many_outputs.pdf	1	72: mupdf 0.9450/27.3 pdfium 0.0000/0.4 oracles 0.9450/27.3 matches pdfium; 150: mupdf 0.9465/27.0 pdfium 0.0001/3.5 oracles 0.9465/27.0 matches pdfium; 300: mupdf 0.9481/27.3 pdfium 0.0000/4.3 oracles 0.9481/27.3 matches pdfium
+triage	postscript_type4_many_outputs.pdf	1	72: mupdf 0.9450/27.3 pdfium 0.0000/0.4 oracles 0.9450/27.3 matches pdfium; 150: mupdf 0.9472/27.3 pdfium 0.0000/0.5 oracles 0.9472/27.3 matches pdfium; 300: mupdf 0.9484/27.3 pdfium 0.0000/0.5 oracles 0.9484/27.3 matches pdfium
 skip	pr20043.pdf	1	annotations
 ok-refused	REDHAT-1531897-0.pdf	0	error: no document catalog
 ok	rotate-180.pdf	1	72: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2
@@ -328,7 +328,7 @@ ok	text-transform.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.
 ok	text-truetype.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	tiling-pattern-fold-order.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 triage	tiling.pdf	1	72: mupdf 0.0000/1.0 pdfium 0.0000/0.2 oracles 0.0000/1.0; 150: mupdf 0.0000/0.6 pdfium 0.0000/0.3 oracles 0.0000/0.6; 300: mupdf 0.0106/64.2 pdfium 0.0000/0.8 oracles 0.0106/64.2 matches pdfium
-triage	tiling_shading_ctm.pdf	1	72: mupdf 0.0898/5.5 pdfium 0.0000/0.4 oracles 0.0879/5.1 matches pdfium; 150: mupdf 0.0149/4.8 pdfium 0.0054/3.5 oracles 0.0134/4.5; 300: mupdf 0.0000/2.8 pdfium 0.0000/0.8 oracles 0.0000/2.7; settled: at 150 dpi the page is 208.33 pixels high and PDFium stretches it to 209, moving the pattern's rounded origin by a pixel; proved on the same file at 96-point sizes (whole pixels), where we match PDFium exactly at every resolution (claude-notes accuracy.md, 2026-12-21)
+triage	tiling_shading_ctm.pdf	1	72: mupdf 0.0901/5.5 pdfium 0.0000/0.4 oracles 0.0882/5.1 matches pdfium; 150: mupdf 0.0168/4.8 pdfium 0.0063/3.5 oracles 0.0154/5.1; 300: mupdf 0.0000/2.8 pdfium 0.0000/0.8 oracles 0.0000/2.7; settled: at 150 dpi the page is 208.33 pixels high and PDFium stretches it to 209, moving the pattern's rounded origin by a pixel; proved on the same file at 96-point sizes (whole pixels), where we match PDFium exactly at every resolution (claude-notes accuracy.md, 2026-12-21)
 ok	tracemonkey.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 triage	tracemonkey.pdf	2	72: mupdf 0.0006/3.0 pdfium 0.0000/0.2 oracles 0.0006/3.0; 150: mupdf 0.0013/3.0 pdfium 0.0000/3.5 oracles 0.0013/3.8 matches pdfium; 300: mupdf 0.0018/3.0 pdfium 0.0001/3.6 oracles 0.0018/3.3 matches pdfium
 ok	tracemonkey.pdf	3	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
@@ -339,7 +339,7 @@ ok	tracemonkey.pdf	7	72: mupdf 0.0000/1.1 pdfium 0.0000/0.0 oracles 0.0000/1.1; 
 ok	tracemonkey.pdf	8	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	tracemonkey.pdf	9	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 triage	tracemonkey.pdf	10	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0201/3.8 pdfium 0.0000/0.0 oracles 0.0201/3.8 matches pdfium; 300: mupdf 0.0291/3.8 pdfium 0.0000/0.0 oracles 0.0291/3.8 matches pdfium
-triage	tracemonkey.pdf	11	72: mupdf 0.0000/0.4 pdfium 0.0000/0.2 oracles 0.0000/0.6; 150: mupdf 0.0072/7.1 pdfium 0.0000/0.8 oracles 0.0073/7.1 matches pdfium; 300: mupdf 0.0109/7.2 pdfium 0.0000/0.6 oracles 0.0110/7.2 matches pdfium
+triage	tracemonkey.pdf	11	72: mupdf 0.0012/5.8 pdfium 0.0000/0.3 oracles 0.0012/5.8 matches pdfium; 150: mupdf 0.0093/7.1 pdfium 0.0000/0.8 oracles 0.0094/7.1 matches pdfium; 300: mupdf 0.0119/7.2 pdfium 0.0000/0.6 oracles 0.0120/7.2 matches pdfium
 ok	tracemonkey.pdf	12	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 triage	tracemonkey.pdf	13	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0013/5.7 pdfium 0.0000/0.0 oracles 0.0013/5.7 matches pdfium; 300: mupdf 0.0029/5.7 pdfium 0.0000/0.0 oracles 0.0029/5.7 matches pdfium
 ok	tracemonkey.pdf	14	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
