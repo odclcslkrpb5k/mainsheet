@@ -160,7 +160,18 @@ chosen, or a dictionary is damaged, `PDFium` is followed.
 - A shading is read once per name. Reading, each evaluation of its functions, each vertex, row and
   pixel are charged; classes in `tests/scaling.rs` hold their rates together, and those for meshes
   paint through a small clip, so that the mesh spends the budget rather than its tile.
-- Tiling patterns, and stencil masks painted in any pattern, are not drawn yet.
+- Stencil masks painted in any pattern are not drawn yet.
+
+**Tiling patterns (M5).** `interp/tiling.rs` follows `PDFium`'s method, so that cells land on the same
+pixels: a cell is drawn once into a transparent layer of whole pixels, its content stretched to fill
+them, and repeated at each cell's rounded place (by whole pixels when cells meet edge to edge). A cell
+larger than what shows is drawn directly at each place instead; one of under 16 pixels is drawn at
+8 × 8 and shrunk. The repeated cells are then composited once through the shape and its opacity.
+- The layer is a `Pixmap` that keeps opacity, its colours premultiplied, so painting blends both by
+  one rule (`mainsheet-raster`'s `canvas.rs`, `layer.rs`). Transparency groups (M6) will use it too.
+- A pattern that paints with itself is caught by its reference, and nesting by the form depth limit.
+  Layers are reserved fallibly and paid for by the pixel, and each place a cell repeats at is
+  charged besides its pixels.
 
 **Engineer controls on this structure:**
 
@@ -309,6 +320,7 @@ stretch goal.
 | Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
 | `shading` fuzz target (M5) | one shading of any type, geometry and mesh data, under `sh` or as a pattern, on a 4 M-unit budget | `tools/fuzz` |
+| `tiling` fuzz target (M5) | one tiling pattern of any box, steps, matrix and content, on a 4 M-unit budget | `tools/fuzz` |
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
 | Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |

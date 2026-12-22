@@ -30,7 +30,8 @@ pub(crate) enum Space {
         hival: u8,
         lookup: Vec<u8>,
     },
-    Pattern,
+    /// Pattern, and the space an uncoloured pattern's colour is given in (§8.6.6.2).
+    Pattern(Option<Rc<Space>>),
     /// One colorant (§8.6.6.4), shown through its alternate space: the tint transform's
     /// outputs, or (with no usable transform, as `PDFium` has it) the tint in every component.
     Separation {
@@ -131,7 +132,7 @@ impl Space {
             Self::Rgb | Self::Lab { .. } | Self::CalRgb(_) => 3,
             Self::Icc { profile, .. } => profile.components(),
             Self::Cmyk => 4,
-            Self::Pattern => 0,
+            Self::Pattern(_) => 0,
             Self::DeviceN { colorants, .. } => *colorants,
             Self::Other(n) => *n,
         }
@@ -151,7 +152,7 @@ impl Space {
                 vec![0.0, zero_in(*a0, *a1), zero_in(*b0, *b1)]
             }
             Self::Cmyk => vec![0.0, 0.0, 0.0, 1.0],
-            Self::Pattern => Vec::new(),
+            Self::Pattern(_) => Vec::new(),
             Self::Separation { .. } | Self::Invisible => vec![1.0],
             Self::DeviceN { colorants, .. } => vec![1.0; *colorants],
             Self::Other(n) => vec![1.0; *n],
@@ -174,7 +175,7 @@ impl Space {
             | Self::Rgb
             | Self::Cmyk
             | Self::Indexed { .. }
-            | Self::Pattern
+            | Self::Pattern(_)
             | Self::Separation { .. }
             | Self::Invisible
             | Self::DeviceN { .. }
@@ -191,7 +192,7 @@ impl Space {
             Self::Gray
             | Self::Rgb
             | Self::Cmyk
-            | Self::Pattern
+            | Self::Pattern(_)
             | Self::Invisible
             | Self::Lab { .. }
             | Self::CalRgb(_)
@@ -214,7 +215,7 @@ impl Space {
             Self::Gray
             | Self::Rgb
             | Self::Cmyk
-            | Self::Pattern
+            | Self::Pattern(_)
             | Self::Invisible
             | Self::Lab { .. }
             | Self::CalRgb(_)
@@ -261,7 +262,7 @@ impl Space {
                     .collect();
                 base.convert(&entry)
             }
-            Self::Pattern => Some(Rgb::BLACK),
+            Self::Pattern(_) => Some(Rgb::BLACK),
             Self::Invisible => None,
             Self::Lab { .. } => {
                 let v = |i: usize| single(comps.get(i).copied().unwrap_or(0.0));
@@ -322,7 +323,7 @@ impl Space {
             | Self::Rgb
             | Self::Cmyk
             | Self::Indexed { .. }
-            | Self::Pattern
+            | Self::Pattern(_)
             | Self::Separation { .. }
             | Self::Invisible
             | Self::DeviceN { .. }
@@ -337,7 +338,7 @@ impl Space {
         matches!(
             self,
             Self::Indexed { .. }
-                | Self::Pattern
+                | Self::Pattern(_)
                 | Self::Separation { .. }
                 | Self::Invisible
                 | Self::DeviceN { .. }
@@ -382,7 +383,9 @@ impl Space {
             }
             b"CalRGB" => Self::cal_rgb(rest, lookup, features),
             b"DeviceCMYK" | b"CMYK" => Self::Cmyk,
-            b"Pattern" => Self::Pattern,
+            b"Pattern" => Self::Pattern(rest.first().map(|base| {
+                Rc::new(Self::parse_at(base, lookup, features, depth.saturating_add(1)))
+            })),
             b"ICCBased" => {
                 let stream = rest.first().map_or(Object::Null, |s| lookup.resolve(s));
                 let dict = stream.as_dict();

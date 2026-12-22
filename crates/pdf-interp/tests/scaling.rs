@@ -434,6 +434,10 @@ const CLASSES: &[Class] = &[
             shaded(IN_CORNER, 1, shading)
         },
     },
+    Class { name: "tiled fills", make: |n| tiled(n, "0 0 100 100 re f ", 10, 10.0) },
+    Class { name: "tiny cells", make: |n| tiled(n, "0 0 100 100 re f ", 1, 1.0) },
+    Class { name: "overlapping cells", make: |n| tiled(n, "0 0 100 100 re f ", 90, 0.5) },
+    Class { name: "cells larger than the shape", make: |n| tiled(n, "9 9 2 2 re f ", 90, 90.0) },
     Class {
         name: "inline images drawn",
         make: |n| {
@@ -546,6 +550,22 @@ fn many_shadings(n: usize) -> Vec<u8> {
         format!("0 0 1 1 re W n {paint}").as_bytes(),
         &format!("<< /Shading << {names}>> >>"),
         &objects,
+    )
+}
+
+/// Fills `shape` `n` times with a pattern of cells `side` points across, `step` apart, selecting
+/// it each time so that its cell is drawn again.
+fn tiled(n: usize, shape: &str, side: u32, step: f64) -> Vec<u8> {
+    let cell = stream(
+        &format!(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 {side} {side}] /XStep {step} /YStep {step} /Resources << >>"
+        ),
+        b"1 0 0 rg 0 0 1 1 re f",
+    );
+    document(
+        &repeat(&format!("/Pattern cs /P0 scn {shape}"), n),
+        "<< /Pattern << /P0 5 0 R >> >>",
+        &[cell],
     )
 }
 

@@ -78,7 +78,7 @@ triage	colour-cie.pdf	1	72: mupdf 0.2007/59.9 pdfium 0.0000/0.0 oracles 0.2007/5
 triage	colour-icc.pdf	1	72: mupdf 0.0853/25.8 pdfium 0.0000/0.0 oracles 0.0853/25.8 matches pdfium; 150: mupdf 0.0880/25.8 pdfium 0.0000/0.0 oracles 0.0880/25.8 matches pdfium; 300: mupdf 0.0904/25.8 pdfium 0.0000/0.0 oracles 0.0904/25.8 matches pdfium
 ok	colours.pdf	1	72: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 150: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7; 300: mupdf 0.0000/0.7 pdfium 0.0000/0.0 oracles 0.0000/0.7
 triage	colour-special.pdf	1	72: mupdf 0.2388/54.2 pdfium 0.0000/0.2 oracles 0.2376/54.2 matches pdfium; 150: mupdf 0.2623/54.2 pdfium 0.0005/4.6 oracles 0.2619/54.2 matches pdfium; 300: mupdf 0.2724/54.2 pdfium 0.0003/3.0 oracles 0.2683/54.2 matches pdfium
-skip	ContentStreamCycleType3insideType3.pdf	1	pattern,font-substituted
+skip	ContentStreamCycleType3insideType3.pdf	1	damaged,font-substituted
 ok	crop-offset.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	curves.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	dashes.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0002/100.0 pdfium 0.0002/100.0 oracles 0.0000/0.0; 300: mupdf 0.0003/100.0 pdfium 0.0008/100.0 oracles 0.0005/100.0
@@ -112,7 +112,7 @@ ok	issue1045.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 15
 triage	issue10572.pdf	1	72: mupdf 0.0042/83.2 pdfium 0.0000/0.0 oracles 0.0042/83.2 matches pdfium; 150: mupdf 0.0072/83.2 pdfium 0.0000/0.0 oracles 0.0072/83.2 matches pdfium; 300: mupdf 0.0085/83.2 pdfium 0.0000/0.0 oracles 0.0085/83.2 matches pdfium
 ok	issue11045.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue11242_reduced.pdf	1	font-missing
-skip	issue11473.pdf	1	pattern
+ok	issue11473.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue11578_reduced.pdf	1	font-missing
 ok	issue11718_reduced.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/100.0 pdfium 0.0000/100.0 oracles 0.0000/0.0
 ok	issue11913.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
@@ -228,7 +228,7 @@ skip	issue2840.pdf	1	font-missing
 ok	issue3025.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/2.5 pdfium 0.0000/2.5 oracles 0.0000/0.2
 ok	issue3263r.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	issue3263r.pdf	2	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-skip	issue3458.pdf	1	pattern
+triage	issue3458.pdf	1	72: mupdf 0.0000/1.9 pdfium 0.0000/2.0 oracles 0.0000/2.2; 150: mupdf 0.0042/7.2 pdfium 0.0006/6.2 oracles 0.0127/10.6 matches pdfium; 300: mupdf 0.0000/0.4 pdfium 0.0033/13.6 oracles 0.0033/13.6 matches mupdf
 skip	issue3879r.pdf	1	font-substituted
 ok	issue4260_reduced.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue4436r.pdf	1	font-substituted
@@ -257,7 +257,7 @@ skip	issue7872.pdf	1	font-substituted
 ok	issue8061.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue8125.pdf	1	font-substituted
 skip	issue8372.pdf	1	text
-skip	issue8565.pdf	1	pattern
+skip	issue8565.pdf	1	soft-mask
 ok	issue8798r.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue9084.pdf	1	font-missing
 skip	issue9252.pdf	1	font-substituted
@@ -326,8 +326,9 @@ ok	text-modes.pdf	1	72: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 1
 skip	text_rise_eol_bug.pdf	1	font-substituted
 ok	text-transform.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	text-truetype.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-skip	tiling-pattern-fold-order.pdf	1	pattern
-skip	tiling_shading_ctm.pdf	1	pattern
+ok	tiling-pattern-fold-order.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.2 pdfium 0.0000/0.0 oracles 0.0000/0.2; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
+triage	tiling.pdf	1	72: mupdf 0.0000/1.0 pdfium 0.0000/0.2 oracles 0.0000/1.0; 150: mupdf 0.0000/0.6 pdfium 0.0000/0.3 oracles 0.0000/0.6; 300: mupdf 0.0106/64.2 pdfium 0.0000/0.8 oracles 0.0106/64.2 matches pdfium
+triage	tiling_shading_ctm.pdf	1	72: mupdf 0.0898/5.5 pdfium 0.0000/0.4 oracles 0.0879/5.1 matches pdfium; 150: mupdf 0.0149/4.8 pdfium 0.0054/3.5 oracles 0.0134/4.5; 300: mupdf 0.0000/2.8 pdfium 0.0000/0.8 oracles 0.0000/2.7; settled: at 150 dpi the page is 208.33 pixels high and PDFium stretches it to 209, moving the pattern's rounded origin by a pixel; proved on the same file at 96-point sizes (whole pixels), where we match PDFium exactly at every resolution (claude-notes accuracy.md, 2026-12-21)
 ok	tracemonkey.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 triage	tracemonkey.pdf	2	72: mupdf 0.0006/3.0 pdfium 0.0000/0.2 oracles 0.0006/3.0; 150: mupdf 0.0013/3.0 pdfium 0.0000/3.5 oracles 0.0013/3.8 matches pdfium; 300: mupdf 0.0018/3.0 pdfium 0.0001/3.6 oracles 0.0018/3.3 matches pdfium
 ok	tracemonkey.pdf	3	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
@@ -340,7 +341,7 @@ ok	tracemonkey.pdf	9	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 
 triage	tracemonkey.pdf	10	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0201/3.8 pdfium 0.0000/0.0 oracles 0.0201/3.8 matches pdfium; 300: mupdf 0.0291/3.8 pdfium 0.0000/0.0 oracles 0.0291/3.8 matches pdfium
 triage	tracemonkey.pdf	11	72: mupdf 0.0000/0.4 pdfium 0.0000/0.2 oracles 0.0000/0.6; 150: mupdf 0.0072/7.1 pdfium 0.0000/0.8 oracles 0.0073/7.1 matches pdfium; 300: mupdf 0.0109/7.2 pdfium 0.0000/0.6 oracles 0.0110/7.2 matches pdfium
 ok	tracemonkey.pdf	12	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-skip	tracemonkey.pdf	13	pattern
+triage	tracemonkey.pdf	13	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0013/5.7 pdfium 0.0000/0.0 oracles 0.0013/5.7 matches pdfium; 300: mupdf 0.0029/5.7 pdfium 0.0000/0.0 oracles 0.0029/5.7 matches pdfium
 ok	tracemonkey.pdf	14	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	transforms.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
 ok	two_pages.pdf	1	72: mupdf 0.0000/2.0 pdfium 0.0000/1.7 oracles 0.0000/2.0; 150: mupdf 0.0000/1.6 pdfium 0.0000/5.6 oracles 0.0000/5.6; 300: mupdf 0.0003/9.6 pdfium 0.0007/15.2 oracles 0.0004/14.0

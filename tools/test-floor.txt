@@ -22,6 +22,7 @@ mainsheet-pdf-interp::jpeg 15
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::shading 11
 mainsheet-pdf-interp::text 22
+mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5
 mainsheet-pdf-render::session 5

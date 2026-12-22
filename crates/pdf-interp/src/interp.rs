@@ -17,10 +17,11 @@ use crate::colour::{Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
-use crate::resources::Resources;
+use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
 mod text;
+mod tiling;
 
 /// The budget charged for each operator, besides one unit per byte read for it: about what
 /// dispatching one costs in time, so that a budget unit means roughly a nanosecond whatever the
@@ -254,26 +255,29 @@ pub fn render_page(
 struct Colour {
     space: Rc<Space>,
     rgb: Option<Rgb>,
-    /// In the Pattern space, the shading pattern selected; `None` for one not drawn.
-    pattern: Option<Rc<ShadingPattern>>,
+    /// In the Pattern space, the pattern selected; `None` paints nothing.
+    pattern: Option<Rc<Pattern>>,
 }
 
-/// A shading pattern as it was selected (§8.7.4.3): its shading, and where its matrix puts it.
+/// A pattern as it was selected (§8.7): what it paints, and where its matrix puts it.
 #[derive(Debug)]
-struct ShadingPattern {
-    shading: Rc<Shading>,
-    to_device: Transform,
+enum Pattern {
+    Shading { shading: Rc<Shading>, to_device: Transform },
+    Tiling(tiling::Placed),
+}
+
+/// A pattern as its resource describes it, read once per name; a shading's with its matrix.
+#[derive(Debug, Clone)]
+pub(crate) enum PatternKind {
+    Shading(Rc<Shading>, Transform),
+    Tiling(Rc<tiling::Tiling>),
 }
 
 impl Colour {
     fn new(space: Rc<Space>, comps: &[f64]) -> Self {
-        let rgb = space.convert(comps);
+        // In the Pattern space nothing is painted before a pattern is selected.
+        let rgb = if matches!(*space, Space::Pattern(_)) { None } else { space.convert(comps) };
         Self { space, rgb, pattern: None }
-    }
-
-    /// The Pattern space with `pattern` selected.
-    fn pattern(pattern: Option<Rc<ShadingPattern>>) -> Self {
-        Self { space: Rc::new(Space::Pattern), rgb: None, pattern }
     }
 }
 
@@ -674,14 +678,20 @@ impl Interp<'_, '_, '_> {
             b"SC" | b"SCN" => {
                 self.budget.spend(self.gs.stroke.space.convert_cost())?;
                 self.gs.stroke = match last_name(o) {
-                    Some(name) => self.pattern_colour(name, resources)?,
+                    Some(name) => {
+                        let current = self.gs.stroke.clone();
+                        self.pattern_colour(name, o, &current, resources)?
+                    }
                     None => Self::set_components(&self.gs.stroke, o),
                 };
             }
             b"sc" | b"scn" => {
                 self.budget.spend(self.gs.fill.space.convert_cost())?;
                 self.gs.fill = match last_name(o) {
-                    Some(name) => self.pattern_colour(name, resources)?,
+                    Some(name) => {
+                        let current = self.gs.fill.clone();
+                        self.pattern_colour(name, o, &current, resources)?
+                    }
                     None => Self::set_components(&self.gs.fill, o),
                 };
             }
@@ -714,21 +724,13 @@ impl Interp<'_, '_, '_> {
         fill: Option<FillRule>,
         stroke: bool,
     ) -> Result<(), Exhausted> {
-        let gs = &self.gs;
         if let Some(rule) = fill {
-            if let Some(pattern) = &gs.fill.pattern {
-                pattern.shading.paint(
-                    &mut self.pixmap,
-                    &Inside::Fill { path, ctm: &gs.ctm, rule },
-                    &pattern.to_device,
-                    gs.fill_alpha,
-                    &gs.clip,
-                    true,
-                    &mut self.budget,
-                )?;
-            } else if matches!(*gs.fill.space, Space::Pattern) {
-                self.features.add(Feature::Pattern);
-            } else if let Some(colour) = gs.fill.rgb {
+            if let Some(pattern) = self.gs.fill.pattern.clone() {
+                let (ctm, clip) = (self.gs.ctm, self.gs.clip.clone());
+                let inside = Inside::Fill { path, ctm: &ctm, rule };
+                self.paint_pattern(&pattern, &inside, self.gs.fill_alpha, &clip)?;
+            } else if let Some(colour) = self.gs.fill.rgb {
+                let gs = &self.gs;
                 let paint = Paint { colour, alpha: gs.fill_alpha, clip: &gs.clip };
                 mainsheet_raster::fill(
                     &mut self.pixmap,
@@ -741,19 +743,13 @@ impl Interp<'_, '_, '_> {
             }
         }
         if stroke {
-            if let Some(pattern) = &gs.stroke.pattern {
-                pattern.shading.paint(
-                    &mut self.pixmap,
-                    &Inside::Stroke { path, ctm: &gs.ctm, style: &gs.style },
-                    &pattern.to_device,
-                    gs.stroke_alpha,
-                    &gs.clip,
-                    true,
-                    &mut self.budget,
-                )?;
-            } else if matches!(*gs.stroke.space, Space::Pattern) {
-                self.features.add(Feature::Pattern);
-            } else if let Some(colour) = gs.stroke.rgb {
+            if let Some(pattern) = self.gs.stroke.pattern.clone() {
+                let (ctm, clip) = (self.gs.ctm, self.gs.clip.clone());
+                let style = self.gs.style.clone();
+                let inside = Inside::Stroke { path, ctm: &ctm, style: &style };
+                self.paint_pattern(&pattern, &inside, self.gs.stroke_alpha, &clip)?;
+            } else if let Some(colour) = self.gs.stroke.rgb {
+                let gs = &self.gs;
                 let paint = Paint { colour, alpha: gs.stroke_alpha, clip: &gs.clip };
                 mainsheet_raster::stroke(
                     &mut self.pixmap,
@@ -799,14 +795,14 @@ impl Interp<'_, '_, '_> {
             let object = resources.shading(name).unwrap_or(&Object::Null);
             let lookup = &mut (self.doc, resources);
             let shading = Shading::read(object, lookup, &mut features, &mut self.budget)?;
-            let entry = (shading.map(|s| (Rc::new(s), Transform::IDENTITY)), features);
+            let entry = (shading.map(Rc::new), features);
             resources.cache_shading(name, entry.clone());
             entry
         };
         for f in features.iter() {
             self.features.add(f);
         }
-        let Some((shading, _)) = entry else { return Ok(()) };
+        let Some(shading) = entry else { return Ok(()) };
         shading.paint(
             &mut self.pixmap,
             &Inside::Clip,
@@ -818,44 +814,114 @@ impl Interp<'_, '_, '_> {
         )
     }
 
-    /// The colour the pattern `name` selects (§8.7.3): a shading pattern, placed by its matrix
-    /// from where the page or form started; any other is not drawn yet.
-    fn pattern_colour(&mut self, name: &[u8], resources: &Resources) -> Result<Colour, Exhausted> {
+    /// The colour the pattern `name` selects (§8.7.3), placed by its matrix from where the page
+    /// or form started. `current` is the colour so far, and `operands` the components before the
+    /// name: an uncoloured tiling pattern's colour, in the Pattern space's underlying space.
+    fn pattern_colour(
+        &mut self,
+        name: &[u8],
+        operands: &[Object],
+        current: &Colour,
+        resources: &Resources,
+    ) -> Result<Colour, Exhausted> {
         let (entry, features) = if let Some(cached) = resources.cached_pattern(name) {
             cached
         } else {
             self.budget.spend(1)?;
-            let mut features = Features::default();
-            let pattern = resources.pattern(name).and_then(|p| self.doc.resolve(p).ok());
-            let dict = pattern.as_ref().and_then(Object::as_dict);
-            let kind =
-                dict.and_then(|d| d.get(b"PatternType")).and_then(|t| self.doc.resolve(t).ok());
-            let found = if let Some(dict) = dict
-                && kind.and_then(|k| k.as_int()) == Some(2)
-            {
-                let place = dict.get(b"Matrix").and_then(|m| self.doc.resolve(m).ok());
-                let object = dict.get(b"Shading").unwrap_or(&Object::Null);
-                let lookup = &mut (self.doc, resources);
-                Shading::read(object, lookup, &mut features, &mut self.budget)?
-                    .map(|s| (Rc::new(s), matrix(place.as_ref()).unwrap_or(Transform::IDENTITY)))
-            } else {
-                features.add(Feature::Pattern);
-                None
-            };
-            resources.cache_pattern(name, (found.clone(), features));
-            (found, features)
+            let entry = self.read_pattern(resources.pattern(name), resources)?;
+            resources.cache_pattern(name, entry.clone());
+            entry
         };
         for f in features.iter() {
             self.features.add(f);
         }
-        Ok(Colour::pattern(entry.map(|(shading, place)| {
-            Rc::new(ShadingPattern { shading, to_device: place.then(&self.gs.base) })
-        })))
+        let space = if matches!(*current.space, Space::Pattern(_)) {
+            Rc::clone(&current.space)
+        } else {
+            Rc::new(Space::Pattern(None))
+        };
+        let base = self.gs.base;
+        let pattern = match entry {
+            None => None,
+            Some(PatternKind::Shading(shading, place)) => {
+                Some(Pattern::Shading { shading, to_device: place.then(&base) })
+            }
+            Some(PatternKind::Tiling(tiling)) => {
+                let colour = if let Space::Pattern(Some(under)) = &*space
+                    && !tiling.coloured()
+                {
+                    self.budget.spend(under.convert_cost())?;
+                    let comps: Vec<f64> = operands.iter().filter_map(Object::as_number).collect();
+                    under.convert(&comps)
+                } else {
+                    Some(Rgb::BLACK)
+                };
+                // An uncoloured pattern in a colour that paints nothing paints nothing.
+                colour.map(|_| {
+                    let to_device = tiling.matrix().then(&base);
+                    Pattern::Tiling(tiling::Placed::new(tiling, to_device, colour))
+                })
+            }
+        };
+        Ok(Colour { space, rgb: None, pattern: pattern.map(Rc::new) })
+    }
+
+    /// Reads a pattern: its shading, or its cell.
+    fn read_pattern(
+        &mut self,
+        object: Option<&Object>,
+        resources: &Resources,
+    ) -> Result<PatternEntry, Exhausted> {
+        let mut features = Features::default();
+        let resolved = object.and_then(|p| self.doc.resolve(p).ok());
+        let dict = resolved.as_ref().and_then(Object::as_dict);
+        let kind = dict.and_then(|d| d.get(b"PatternType")).and_then(|t| self.doc.resolve(t).ok());
+        let found = match (kind.and_then(|k| k.as_int()), dict, object, &resolved) {
+            (Some(2), Some(dict), _, _) => {
+                let place = dict.get(b"Matrix").and_then(|m| self.doc.resolve(m).ok());
+                let shading = dict.get(b"Shading").unwrap_or(&Object::Null);
+                let lookup = &mut (self.doc, resources);
+                Shading::read(shading, lookup, &mut features, &mut self.budget)?.map(|s| {
+                    let place = matrix(place.as_ref()).unwrap_or(Transform::IDENTITY);
+                    PatternKind::Shading(Rc::new(s), place)
+                })
+            }
+            (Some(1), _, Some(object), Some(Object::Stream(stream))) => {
+                self.read_tiling(object, stream)?.map(PatternKind::Tiling)
+            }
+            _ => None,
+        };
+        if found.is_none() {
+            features.add(Feature::Damaged);
+        }
+        Ok((found, features))
+    }
+
+    /// Paints `inside` with `pattern`.
+    fn paint_pattern(
+        &mut self,
+        pattern: &Pattern,
+        inside: &Inside<'_>,
+        alpha: f64,
+        clip: &Clip,
+    ) -> Result<(), Exhausted> {
+        match pattern {
+            Pattern::Shading { shading, to_device } => shading.paint(
+                &mut self.pixmap,
+                inside,
+                to_device,
+                alpha,
+                clip,
+                true,
+                &mut self.budget,
+            ),
+            Pattern::Tiling(tiling) => self.paint_tiling(tiling, inside, alpha, clip),
+        }
     }
 
     /// `colour` with new components from `operands` (`sc`, `scn` and their stroking forms).
     fn set_components(colour: &Colour, operands: &[Object]) -> Colour {
-        if matches!(*colour.space, Space::Pattern) {
+        if matches!(*colour.space, Space::Pattern(_)) {
             return colour.clone();
         }
         let n = colour.space.components();
@@ -1171,7 +1237,7 @@ impl Interp<'_, '_, '_> {
     fn draw_image(&mut self, image: &Image) -> Result<(), Exhausted> {
         self.budget.spend(IMAGE_COST)?;
         let fill = if image.is_stencil() {
-            if matches!(*self.gs.fill.space, Space::Pattern) {
+            if matches!(*self.gs.fill.space, Space::Pattern(_)) {
                 self.features.add(Feature::Pattern);
                 return Ok(());
             }

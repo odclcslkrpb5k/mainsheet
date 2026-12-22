@@ -14,7 +14,7 @@ pub enum Feature {
     Image,
     /// An inline image in a format not decoded yet (M5). It is not drawn.
     InlineImage,
-    /// A tiling pattern, or a stencil mask painted in any pattern (M5).
+    /// A stencil mask painted in a pattern (M5).
     Pattern,
     /// A colour space beyond the device ones: Separation, `DeviceN`, Lab (M5).
     SpecialColour,

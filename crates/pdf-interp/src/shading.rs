@@ -193,7 +193,7 @@ impl Entries<'_, '_> {
             }
         }
         // An index cannot be interpolated by a function (§8.7.4.5.1).
-        let usable = !matches!(space, Space::Pattern)
+        let usable = !matches!(space, Space::Pattern(_))
             && (functions.is_empty() || !matches!(space, Space::Indexed { .. }));
         usable.then_some(Colours { space, functions })
     }

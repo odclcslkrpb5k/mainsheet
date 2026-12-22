@@ -185,9 +185,10 @@ fn an_array_space_cannot_name_another_resource() {
 }
 
 #[test]
-fn a_pattern_colour_is_reported_not_set() {
+fn a_pattern_that_does_not_exist_paints_nothing_and_is_damage() {
     let r = page("/Pattern cs /P0 scn 0 0 9 9 re f", "<< >>", &[]);
-    assert!(r.features.contains(Feature::Pattern), "{}", r.features);
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+    assert_eq!(r.pixmap.pixel(5, 785).unwrap().0, WHITE);
 }
 
 // Reported features.

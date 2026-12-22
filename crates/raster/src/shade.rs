@@ -46,7 +46,12 @@ fn visible(pixmap: &Pixmap, clip: &Clip) -> PixelBox {
 }
 
 impl Inside<'_> {
-    fn spans(&self, pixmap: &Pixmap, clip: &Clip, budget: &mut Budget) -> Result<Spans, Exhausted> {
+    pub(crate) fn spans(
+        &self,
+        pixmap: &Pixmap,
+        clip: &Clip,
+        budget: &mut Budget,
+    ) -> Result<Spans, Exhausted> {
         let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), clip.bounds());
         match self {
             Self::Clip => {
@@ -72,7 +77,7 @@ impl Inside<'_> {
 
     /// The pixels that could be painted: what the clip shows and, for a fill, the box of the
     /// path's points (a curve lies within its control points' box).
-    fn bounds(
+    pub(crate) fn bounds(
         &self,
         pixmap: &Pixmap,
         clip: &Clip,

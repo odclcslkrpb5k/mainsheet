@@ -29,6 +29,8 @@ shading-patch.pdf 72 4e945910fddd7076
 shading-patch.pdf 150 36b367ce4883c84a
 shading-patterns.pdf 72 f2f3ac1244e36b55
 shading-patterns.pdf 150 268010fab48dec76
+tiling.pdf 72 b57ef38af7f5e6b4
+tiling.pdf 150 9d0452c6c64b6e0d
 colour-icc.pdf 72 d25ee6a53c18fdb8
 colour-icc.pdf 150 8df47909c2ad982a
 colour-cie.pdf 72 7a2b6dc3034684a5

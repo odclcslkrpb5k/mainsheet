@@ -17,12 +17,15 @@ impl Rgb {
     pub const BLACK: Self = Self([0, 0, 0]);
 }
 
-/// Pixels in RGB, three bytes each, rows top to bottom.
+/// Pixels in RGB, three bytes each, rows top to bottom. A transparent one keeps each pixel's
+/// opacity beside it, and its colours premultiplied: painting blends both by the same rule.
 #[derive(Debug, Clone)]
 pub struct Pixmap {
     width: u32,
     height: u32,
     data: Vec<u8>,
+    /// Each pixel's opacity; `None` for a pixmap that is opaque everywhere.
+    opacity: Option<Vec<u8>>,
 }
 
 /// Budget per image pixel painted: placing it in the image, sampling and blending it, about
@@ -59,7 +62,91 @@ impl Pixmap {
         for _ in 0..pixels {
             data.extend_from_slice(&background.0);
         }
-        Some(Self { width, height, data })
+        Some(Self { width, height, data, opacity: None })
+    }
+
+    /// A pixmap with nothing in it yet; `None` if it would not fit in memory.
+    #[must_use]
+    pub fn transparent(width: u32, height: u32) -> Option<Self> {
+        let empty = Self::new(width, height, Rgb::BLACK)?;
+        let mut opacity = Vec::new();
+        let pixels = empty.data.len() / 3;
+        opacity.try_reserve_exact(pixels).ok()?;
+        opacity.resize(pixels, 0);
+        Some(Self { opacity: Some(opacity), ..empty })
+    }
+
+    /// The colour of pixel `(x, y)`, no longer premultiplied, and its opacity: 0 outside.
+    pub(crate) fn sample(&self, x: i32, y: i32) -> ([u8; 3], u8) {
+        let nothing = ([0; 3], 0);
+        if x >= u32_to_i32(self.width) {
+            return nothing;
+        }
+        let Some(at) = offset(self.width, x, y, 1) else { return nothing };
+        let start = at.saturating_mul(3);
+        let Some(&[red, green, blue]) = self.data.get(start..start.saturating_add(3)) else {
+            return nothing;
+        };
+        let opacity = match &self.opacity {
+            None => u8::MAX,
+            Some(all) => all.get(at).copied().unwrap_or(0),
+        };
+        if matches!(opacity, 0 | u8::MAX) {
+            return ([red, green, blue], opacity);
+        }
+        let a = u32::from(opacity);
+        let full = |c: u8| {
+            let scaled = u32::from(c).saturating_mul(255).saturating_add(a / 2).checked_div(a);
+            u8::try_from(scaled.unwrap_or(0)).unwrap_or(u8::MAX)
+        };
+        ([full(red), full(green), full(blue)], opacity)
+    }
+
+    /// This pixmap shrunk to `width × height` pixels, each the average of the box it covers;
+    /// `None` if it would not fit in memory.
+    #[must_use]
+    pub fn shrunk(&self, width: u32, height: u32) -> Option<Self> {
+        let mut out = Self::transparent(width, height)?;
+        // The source pixels output pixel `i` of `n` covers along a side: one at least.
+        let covered = |i: u32, n: u32, side: u32| {
+            let at = |i: u32| i.saturating_mul(side).checked_div(n).unwrap_or(0);
+            let from = at(i);
+            from..at(i.saturating_add(1)).max(from.saturating_add(1)).min(side)
+        };
+        let source = |x: u32, y: u32| {
+            let at = offset(self.width, u32_to_i32(x), u32_to_i32(y), 1)?;
+            let start = at.checked_mul(3)?;
+            let &[r, g, b] = self.data.get(start..start.checked_add(3)?)? else { return None };
+            let a = self.opacity.as_ref().map_or(Some(u8::MAX), |o| o.get(at).copied())?;
+            Some([r, g, b, a])
+        };
+        let opacity = out.opacity.as_mut()?;
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let pixels = out.data.as_chunks_mut::<3>().0.iter_mut().zip(opacity);
+        for ((x, y), (px, a)) in places.zip(pixels) {
+            let (mut sums, mut count) = ([0u32; 4], 0u32);
+            for sy in covered(y, height, self.height) {
+                for sx in covered(x, width, self.width) {
+                    for (sum, v) in sums.iter_mut().zip(source(sx, sy).unwrap_or_default()) {
+                        *sum = sum.saturating_add(u32::from(v));
+                    }
+                    count = count.saturating_add(1);
+                }
+            }
+            let mean = sums.map(|s| {
+                let rounded = s.saturating_add(count / 2).checked_div(count).unwrap_or(0);
+                u8::try_from(rounded).unwrap_or(u8::MAX)
+            });
+            let [r, g, b, mean_a] = mean;
+            (*px, *a) = ([r, g, b], mean_a);
+        }
+        Some(out)
+    }
+
+    /// The opacities of pixels `x0..x1` of row `y`, if this pixmap keeps them.
+    fn opacities(&mut self, y: i32, x0: i32, x1: i32) -> Option<&mut [u8]> {
+        let (start, end) = (offset(self.width, x0, y, 1)?, offset(self.width, x1, y, 1)?);
+        self.opacity.as_mut()?.get_mut(start..end)
     }
 
     #[must_use]
@@ -126,8 +213,14 @@ impl Pixmap {
             else {
                 continue;
             };
-            let Some(row) = self.data.get_mut(start..end) else { continue };
             let full = clip.shows_fully(span.y, x0, x1);
+            if let Some(opacities) = self.opacities(span.y, x0, x1) {
+                for (x, o) in (x0..x1).zip(opacities) {
+                    let a = if full { a } else { mul(a, clip.coverage(x, span.y)) };
+                    *o = blend(u8::MAX, *o, a);
+                }
+            }
+            let Some(row) = self.data.get_mut(start..end) else { continue };
             match &clip.shape {
                 _ if full && a == u8::MAX => {
                     for px in row.as_chunks_mut::<3>().0 {
@@ -202,6 +295,14 @@ impl Pixmap {
             else {
                 continue;
             };
+            let opacities =
+                match (offset(self.width, x0, span.y, 1), offset(self.width, x1, span.y, 1)) {
+                    (Some(from), Some(to)) => {
+                        self.opacity.as_mut().and_then(|o| o.get_mut(from..to))
+                    }
+                    _ => None,
+                };
+            let mut opacities = opacities.into_iter().flatten();
             let Some(row) = self.data.get_mut(start..end) else { continue };
             let full = clip.shows_fully(span.y, x0, x1);
             let mut x = x0;
@@ -209,6 +310,9 @@ impl Pixmap {
                 let (colour, own) = sample(x, span.y);
                 let shown = if full { a } else { mul(a, clip.coverage(x, span.y)) };
                 let a = mul(shown, own);
+                if let Some(o) = opacities.next() {
+                    *o = blend(u8::MAX, *o, a);
+                }
                 if a == u8::MAX {
                     *px = colour;
                 } else if a > 0 {

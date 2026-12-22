@@ -181,13 +181,29 @@ plant_tint_fill_uncharged() {
 plant_tint_samples_uncharged() {
   sed -i 's/^        let cost = sample_cost(&table, &alpha, comps, space\.convert_cost());$/        let cost = sample_cost(\&table, \&alpha, comps, space.convert_cost() \/ 1_000_000_000);/' crates/pdf-interp/src/image.rs
 }
+plant_tiling_paints_itself() {
+  # A tiling pattern whose cell paints with it is followed down to the depth limit.
+  sed -i 's/|k| self\.forms\.contains(&k)/|_| self.forms.len() > 9999/' crates/pdf-interp/src/interp/tiling.rs
+}
+plant_tiling_colour_leaks() {
+  # An uncoloured cell may set colours of its own.
+  sed -i 's/std::mem::replace(&mut self\.uncolored, !tiling\.coloured);$/std::mem::replace(\&mut self.uncolored, false);/' crates/pdf-interp/src/interp/tiling.rs
+}
+plant_layer_opacity_lost() {
+  # What is painted into a layer does not add to its opacity.
+  sed -i 's/^                    \*o = blend(u8::MAX, \*o, a);$/                    *o = blend(u8::MAX, *o, a \/ 64);/' crates/raster/src/canvas.rs
+}
+plant_tiling_places_uncharged() {
+  # Repeating a cell costs nothing but its pixels.
+  sed -i 's/^const PLACE_COST: u64 = 16;$/const PLACE_COST: u64 = 16 \/ 64;/' crates/pdf-interp/src/interp/tiling.rs
+}
 plant_shading_extends_unasked() {
   # A shading whose start does not extend paints before it all the same.
   sed -i 's/^        return steps\.first()\.copied()\.filter(|_| start);$/        return steps.first().copied().filter(|c| start || c.0.len() == 3);/' crates/pdf-interp/src/shading.rs
 }
 plant_pattern_follows_cm() {
   # A pattern's matrix is taken from the current transform, not the page's or form's own.
-  sed -i 's/to_device: place\.then(&self\.gs\.base)/to_device: place.then(\&self.gs.ctm)/' crates/pdf-interp/src/interp.rs
+  sed -i 's/^        let base = self\.gs\.base;$/        let base = self.gs.ctm;/' crates/pdf-interp/src/interp.rs
 }
 plant_mesh_vertices_uncharged() {
   sed -i 's/^const VERTEX_COST: u64 = 16;$/const VERTEX_COST: u64 = 16 \/ 64;/' crates/pdf-interp/src/shading.rs
@@ -465,6 +481,10 @@ plants=(
   "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
   "fuzz_lock_stale|lockfiles current|lock"
   "icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them"
+  "tiling_paints_itself|tests|a_pattern_painting_with_itself_ends"
+  "tiling_colour_leaks|tests|an_uncoloured_cell_takes_the_colour_it_is_selected_with"
+  "layer_opacity_lost|tests|a_cell_repeats_by_its_steps_and_its_gaps_show_what_is_beneath"
+  "tiling_places_uncharged|tests|each_place_a_cell_repeats_at_is_charged"
   "shading_extends_unasked|tests|an_axial_shading_runs_along_its_axis_and_extends_only_when_asked"
   "pattern_follows_cm|tests|a_pattern_is_placed_from_the_page_whatever_cm_does"
   "mesh_vertices_uncharged|tests|(triangles|lattices): a budget unit costs"
@@ -570,6 +590,11 @@ in_shard() {
 
 copy="$work/tree"
 ((applies_only)) && copy="$work/applies"
+# One run at a time in a copy: two would plant in each other's tree and prove nothing
+# (2026-12-21). The lock goes when this process ends, however it ends.
+mkdir -p "$work"
+exec 9>"$copy.lock"
+flock --nonblock 9 || { printf 'prove-checks: another run is using %s\n' "$copy" >&2; exit 2; }
 # Makes the copy hold exactly the tree's tracked files, as a repository with all of them staged.
 # A file is rewritten only if it differs, so it keeps its time otherwise and cargo sees no change.
 # The mode is copied too: a plant may change it, and the next plant must start from the tree's.
@@ -641,7 +666,10 @@ for entry in "${plants[@]}"; do
   set -e
   got=$(grep '^== ' "$log" | tail -1 | sed 's/^== //' || true)
   want_plain=${want//\\/}
-  if ((status != 0)) && [[ "$got" == "$want_plain" ]] && grep -Eq "$reason" "$log"; then
+  # A passing test's line names the test too: it must not count as the reason (found by the
+  # paranoid-typescript session, 2026-12-21).
+  failing=$(grep -Ev '^[[:space:]]*(PASS|SLOW|START) |\.\.\. ok$' "$log" || true)
+  if ((status != 0)) && [[ "$got" == "$want_plain" ]] && grep -Eq "$reason" <<<"$failing"; then
     printf 'ok    %-38s exit %d at "%s"\n' "$name" "$status" "$got"
   else
     printf 'FAIL  %-38s exit %d at "%s", wanted a failure at "%s" matching /%s/ (log: %s)\n' \

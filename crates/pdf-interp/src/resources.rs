@@ -6,19 +6,18 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mainsheet_pdf_syntax::{Document, Object};
-use mainsheet_raster::{Budget, Exhausted, Transform};
+use mainsheet_raster::{Budget, Exhausted};
 
 use crate::colour::Space;
 use crate::features::Features;
-use crate::interp::StateParams;
+use crate::interp::{PatternKind, StateParams};
 use crate::shading::Shading;
 
 /// A colour space read from the resources, and what it used that is not drawn exactly.
 type SpaceEntry = (Rc<Space>, Features);
 
-/// A shading read from the resources, `None` if it cannot be drawn: under its own name, or a
-/// shading pattern's with the pattern's matrix.
-pub(crate) type ShadingEntry = (Option<(Rc<Shading>, Transform)>, Features);
+/// A shading read from the resources, `None` if it cannot be drawn.
+pub(crate) type ShadingEntry = (Option<Rc<Shading>>, Features);
 
 /// What was read under one name, in each category that is worth keeping.
 #[derive(Debug, Default, Clone)]
@@ -26,8 +25,11 @@ struct Cached {
     space: Option<SpaceEntry>,
     state: Option<Rc<StateParams>>,
     shading: Option<ShadingEntry>,
-    pattern: Option<ShadingEntry>,
+    pattern: Option<PatternEntry>,
 }
+
+/// A pattern read from the resources, `None` if it cannot be drawn.
+pub(crate) type PatternEntry = (Option<PatternKind>, Features);
 
 /// The categories the interpreter looks things up in, by name.
 #[derive(Debug, Default)]
@@ -121,11 +123,11 @@ impl Resources {
         self.keep(name, Cached { shading: Some(entry), ..Cached::default() });
     }
 
-    pub(crate) fn cached_pattern(&self, name: &[u8]) -> Option<ShadingEntry> {
+    pub(crate) fn cached_pattern(&self, name: &[u8]) -> Option<PatternEntry> {
         self.cached(name)?.pattern
     }
 
-    pub(crate) fn cache_pattern(&self, name: &[u8], entry: ShadingEntry) {
+    pub(crate) fn cache_pattern(&self, name: &[u8], entry: PatternEntry) {
         self.keep(name, Cached { pattern: Some(entry), ..Cached::default() });
     }
 

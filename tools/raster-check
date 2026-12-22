@@ -28,21 +28,38 @@ dirs=("$@")
 dpis=72,150,300
 verdicts=.cache/raster/verdicts.txt
 mkdir -p .cache/raster
+# A page takes about 100 MB of renders while it is judged, the whole corpus tens of GB: documents
+# go through a few at a time, their renders dropped before the next, and however this ends. (A run
+# of all at once filled the disk, stopped, and left 23 GB behind, 2026-12-21; every program on the
+# machine shares it.) Refuse to start without room for a batch and as much again.
+batch=8
+min_free_gib=10
+free_gib=$(df --output=avail -BG -- .cache/raster | tail -1 | tr -dc '0-9')
+if ((free_gib < min_free_gib)); then
+  printf 'raster-check: only %s GiB free here; %s wanted\n' "$free_gib" "$min_free_gib" >&2
+  exit 2
+fi
+drop_renders() { find .cache/raster -name '*.ppm' -delete; }
+trap 'drop_renders; rm -rf .cache/raster/in' EXIT
 : >"$verdicts"
 for dir in "${dirs[@]}"; do
   [[ -d "$dir" ]] || { printf 'raster-check: no %s\n' "$dir" >&2; exit 2; }
   out=.cache/raster/$(basename -- "$dir")
   rm -rf -- "$out"
-  ORACLE_DPIS=$dpis tools/oracle-render "$dir" "$out" >/dev/null
   mapfile -t files < <(find "$dir" -maxdepth 1 -name '*.pdf' | sort)
   ((${#files[@]} > 0)) || { printf 'raster-check: no PDFs in %s\n' "$dir" >&2; exit 2; }
-  ./dev bash -c 'export CARGO_TARGET_DIR=/work/.cache/target
-    cargo build --release --locked --quiet -p mainsheet-pdf-draw &&
-    .cache/target/release/mainsheet-pdf-draw check "$@"' _ "$dpis" "$out" "${files[@]}" >>"$verdicts"
+  ./dev bash -c 'CARGO_TARGET_DIR=/work/.cache/target cargo build --release --locked --quiet -p mainsheet-pdf-draw'
+  for ((i = 0; i < ${#files[@]}; i += batch)); do
+    rm -rf .cache/raster/in
+    mkdir -p .cache/raster/in
+    cp -- "${files[@]:i:batch}" .cache/raster/in/
+    ORACLE_DPIS=$dpis tools/oracle-render .cache/raster/in "$out" >/dev/null
+    ./dev .cache/target/release/mainsheet-pdf-draw check "$dpis" "$out" "${files[@]:i:batch}" >>"$verdicts"
+    drop_renders
+  done
 done
-# The renders are judged: drop them (at 300 dpi they come to tens of GB). The strips beside each
-# page that is not ok, and the oracles' status files, stay.
-find .cache/raster -name '*.ppm' -delete
+# The renders go when this ends (above). The strips beside each page that is not ok, and the
+# oracles' status files, stay.
 sort -t$'\t' -k2,2 -k3,3n "$verdicts" -o "$verdicts"
 # Settled disagreements (docs/accuracy/settled.tsv: file, page, reason): a page listed there that
 # matches neither oracle is triage, with the reason on its line; one judged in this run that no

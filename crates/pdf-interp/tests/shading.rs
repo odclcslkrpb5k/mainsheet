@@ -16,7 +16,7 @@ const FUNCTION: &str = "/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /
 /// A Letter page of `content` whose /S0 is `shading` and /P0 a pattern of it, at 72 dpi.
 fn page(content: &str, shading: &str, objects: &[Vec<u8>]) -> Rendered {
     let resources = format!(
-        "<< /Shading << /S0 {shading} >> /Pattern << /P0 << /PatternType 2 /Shading {shading} /Matrix [1 0 0 1 100 0] >> /P1 << /PatternType 1 >> >> >>"
+        "<< /Shading << /S0 {shading} >> /Pattern << /P0 << /PatternType 2 /Shading {shading} /Matrix [1 0 0 1 100 0] >> /P1 << /PatternType 7 >> >> >>"
     );
     render(&document(content.as_bytes(), &resources, objects), &Options::default())
 }
@@ -76,13 +76,13 @@ fn a_pattern_is_placed_from_the_page_whatever_cm_does() {
 }
 
 #[test]
-fn a_pattern_strokes_and_a_tiling_pattern_is_reported() {
+fn a_pattern_strokes_and_one_of_no_known_type_is_damage() {
     let r = page("/Pattern CS /P0 SCN 20 w 0 200 m 612 200 l S", &axial(""), &[]);
     assert!(r.features.is_empty(), "{}", r.features);
     assert_ne!(at(&r, 300, 205), WHITE);
     assert_eq!(at(&r, 300, 215), WHITE);
     let r = page("/Pattern cs /P1 scn 0 0 612 792 re f", &axial(""), &[]);
-    assert!(r.features.contains(Feature::Pattern), "{}", r.features);
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
     assert_eq!(at(&r, 300, 200), WHITE);
 }
 

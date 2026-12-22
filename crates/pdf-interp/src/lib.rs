@@ -35,6 +35,6 @@ mod jpeg;
 mod resources;
 mod shading;
 
-pub use exercise::exercise_shading;
+pub use exercise::{exercise_shading, exercise_tiling};
 pub use features::{Feature, Features};
 pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};

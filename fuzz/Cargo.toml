@@ -111,3 +111,10 @@ path = "fuzz_targets/shading.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tiling"
+path = "fuzz_targets/tiling.rs"
+test = false
+doc = false
+bench = false

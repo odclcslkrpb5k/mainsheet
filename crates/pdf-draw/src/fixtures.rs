@@ -302,6 +302,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     v.push(simple("cmyk.pdf", c));
 
     shadings(&mut v);
+    tilings(&mut v);
 
     // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
     // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
@@ -1026,5 +1027,64 @@ fn shading_patterns(v: &mut Vec<Fixture>) {
                 "/Pattern cs /P0 scn 0 0 100 100 re f",
             ),
         ],
+    });
+}
+
+/// Tiling patterns (M5): each cell of the page its own pattern. The oracles place cells on whole
+/// pixels, each by its own rule, so only what both can draw alike is here at full contrast.
+fn tilings(v: &mut Vec<Fixture>) {
+    let cross = "1 0 0 rg 0 0 5 5 re f 0 0 1 rg 5 5 5 5 re f";
+    let patterns = [
+        // Cells edge to edge, coloured; the same with gaps, over grey; overlapping; turned.
+        ("/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10", cross),
+        ("/PaintType 1 /BBox [0 0 10 10] /XStep 15 /YStep 20", cross),
+        (
+            "/PaintType 1 /BBox [0 0 20 20] /XStep 15 /YStep 15",
+            "0 0.6 0 rg 0 0 20 20 re f 1 1 0 rg 2 2 16 16 re f",
+        ),
+        (
+            "/PaintType 1 /BBox [0 0 12 12] /XStep 12 /YStep 12 /Matrix [0.866 0.5 -0.5 0.866 3 4]",
+            "1 0.5 0 rg 0 0 6 12 re f",
+        ),
+        // Uncoloured, in the colour it is selected with; its own colours are ignored.
+        (
+            "/PaintType 2 /BBox [0 0 12 12] /XStep 12 /YStep 12",
+            "0 1 0 rg 6 0 m 12 6 l 6 12 l 0 6 l f",
+        ),
+        // A cell larger than what it fills; a mirrored one with a negative step.
+        (
+            "/PaintType 1 /BBox [0 0 300 300] /XStep 300 /YStep 300",
+            "0 0.5 0.5 rg 0 0 300 300 re f 1 g 130 0 20 300 re f 0 40 300 20 re f",
+        ),
+        (
+            "/PaintType 1 /BBox [0 0 16 8] /XStep -16 /YStep 8 /Matrix [1 0 0 -1 0 0]",
+            "0.5 0 0.5 rg 0 0 m 16 0 l 0 8 l f",
+        ),
+    ];
+    let (mut c, mut names) = ("0.8 g 0 0 252 84 re f ".to_owned(), String::new());
+    let mut objects = Vec::new();
+    for (i, (dict, content)) in patterns.iter().enumerate() {
+        let (x, y) = (6 + 84 * (i % 3), 174 - 84 * (i / 3));
+        let colour = if i == 4 { "/U cs 0.8 0 0.4" } else { "/Pattern cs" };
+        put(&mut c, format_args!("{colour} /P{i} scn {x} {y} 72 72 re f "));
+        put(&mut names, format_args!("/P{i} {} 0 R ", 5 + i));
+        objects.push(stream(
+            &format!("/Type /Pattern /PatternType 1 /TilingType 1 {dict} /Resources << >>"),
+            content,
+        ));
+    }
+    // At half opacity in a curved path, and as a stroke.
+    put(
+        &mut c,
+        format_args!("/H gs /Pattern cs /P1 scn 90 6 m 162 6 l 126 114 90 78 90 6 c f /N gs "),
+    );
+    put(&mut c, format_args!("/Pattern CS /P0 SCN 12 w 180 12 m 240 72 l S"));
+    v.push(Fixture {
+        name: "tiling.pdf",
+        page: format!(
+            "/MediaBox [0 0 252 252] /Resources << /ExtGState << /H << /ca 0.5 >> /N << /ca 1 >> >> /ColorSpace << /U [/Pattern /DeviceRGB] >> /Pattern << {names}>> >>"
+        ),
+        content: c,
+        objects,
     });
 }
