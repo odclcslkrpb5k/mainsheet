@@ -16,10 +16,14 @@ use std::time::Duration;
 use mainsheet_pdf_interp::{Feature, Options, Rendered};
 use support::{circle, document, render, stream};
 
-#[cfg(test)]
-mod clock {
-    #[expect(clippy::disallowed_types, reason = "a test measures its own duration")]
-    pub(crate) type Instant = std::time::Instant;
+/// The time this thread has spent running, not waiting its turn: what work costs, whatever else
+/// the machine is doing. (By the wall clock a busy machine failed these tests three times in two
+/// days.) Linux's own count, in nanoseconds, brought up to date by giving way first.
+#[expect(clippy::unwrap_used, clippy::disallowed_methods, reason = "a test reads its own clock")]
+fn on_cpu() -> Duration {
+    std::thread::yield_now();
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    Duration::from_nanos(stat.split_whitespace().next().unwrap().parse().unwrap())
 }
 
 /// An attack class: a name, and a document for `n` repetitions.
@@ -598,9 +602,9 @@ fn repeated_scans(n: usize) -> Vec<u8> {
 }
 
 fn timed(bytes: &[u8], options: &Options) -> (Duration, Rendered) {
-    let start = clock::Instant::now();
+    let start = on_cpu();
     let r = render(bytes, options);
-    (start.elapsed(), r)
+    (on_cpu().saturating_sub(start), r)
 }
 
 /// Grows `n` until the class spends `budget` (or the document reaches 4 MiB); returns the

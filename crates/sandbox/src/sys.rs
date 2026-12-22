@@ -16,6 +16,8 @@ use std::fmt;
 pub struct Errno(pub i32);
 
 impl Errno {
+    // The numbers Linux gives these on x86-64 (uapi asm-generic/errno-base.h): a call a signal cut
+    // short, a descriptor that is not open, no memory, and an argument that makes no sense.
     pub const EINTR: Self = Self(4);
     pub const EBADF: Self = Self(9);
     pub const ENOMEM: Self = Self(12);

@@ -1055,7 +1055,7 @@ fn tilings(v: &mut Vec<Fixture>) {
         // A cell larger than what it fills; a mirrored one with a negative step.
         (
             "/PaintType 1 /BBox [0 0 300 300] /XStep 300 /YStep 300",
-            "0 0.5 0.5 rg 0 0 300 300 re f 1 g 130 0 20 300 re f 0 40 300 20 re f",
+            "0 0.5 0.5 rg 0 0 300 300 re f 1 g 200 0 20 300 re f 0 110 300 20 re f",
         ),
         (
             "/PaintType 1 /BBox [0 0 16 8] /XStep -16 /YStep 8 /Matrix [1 0 0 -1 0 0]",

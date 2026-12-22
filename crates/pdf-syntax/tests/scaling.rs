@@ -17,10 +17,14 @@ use std::time::Duration;
 use mainsheet_pdf_syntax::{Document, Limits, Object};
 use support::Pdf;
 
-#[cfg(test)]
-mod clock {
-    #[expect(clippy::disallowed_types, reason = "a test measures its own duration")]
-    pub(crate) type Instant = std::time::Instant;
+/// The time this thread has spent running, not waiting its turn: what work costs, whatever else
+/// the machine is doing. (By the wall clock a busy machine failed these tests three times in two
+/// days.) Linux's own count, in nanoseconds, brought up to date by giving way first.
+#[expect(clippy::unwrap_used, clippy::disallowed_methods, reason = "a test reads its own clock")]
+fn on_cpu() -> Duration {
+    std::thread::yield_now();
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    Duration::from_nanos(stat.split_whitespace().next().unwrap().parse().unwrap())
 }
 
 /// Everything a viewer would do with a document's structure, under the default limits.
@@ -35,9 +39,9 @@ fn walk(bytes: &[u8]) {
 }
 
 fn timed(bytes: &[u8]) -> Duration {
-    let start = clock::Instant::now();
+    let start = on_cpu();
     walk(bytes);
-    start.elapsed()
+    on_cpu().saturating_sub(start)
 }
 
 /// The per-byte cost growth from `n` to `8n`; asserts it stays linear.

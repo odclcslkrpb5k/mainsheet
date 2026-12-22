@@ -13,6 +13,7 @@ use crate::{Budget, Exhausted, Paint};
 pub struct Rgb(pub [u8; 3]);
 
 impl Rgb {
+    /// All the light a channel's byte can say, and none.
     pub const WHITE: Self = Self([255, 255, 255]);
     pub const BLACK: Self = Self([0, 0, 0]);
 }

@@ -149,7 +149,8 @@ plant_deleted_test() {
   perl -0pi -e 's/\n#\[test\]\nfn u32_both_endians\(\) \{.*?\n\}\n//s' crates/bytes/tests/reader.rs
 }
 plant_take_reads_one_short() {
-  sed -i 's/^            \.split_at_checked(count)$/            .split_at_checked(count.saturating_sub(1))/' crates/bytes/src/lib.rs
+  # In debug builds only, as the tests run: a release build would first show in the panic sites.
+  sed -i 's/^            \.split_at_checked(count)$/            .split_at_checked(count.saturating_sub(usize::from(cfg!(debug_assertions))))/' crates/bytes/src/lib.rs
 }
 plant_filter_allows_fd3() {
   sed -i 's/^pub const HIGHEST_FD: u32 = 2;$/pub const HIGHEST_FD: u32 = 3;/' crates/sandbox/src/filter.rs
@@ -328,7 +329,8 @@ plant_generation_unchecked() {
     crates/pdf-syntax/src/document.rs
 }
 plant_lengths_resolved_recursively() {
-  sed -i 's/^        self\.length_token(reference, true)$/        self.get(reference).ok().and_then(|o| o.as_int())/' crates/pdf-syntax/src/document.rs
+  # In debug builds only, as the tests run: a release build would first show in the panic sites.
+  sed -i 's/^        self\.length_token(reference, true)$/        if cfg!(debug_assertions) {\n            return self.get(reference).ok().and_then(|o| o.as_int());\n        }\n&/' crates/pdf-syntax/src/document.rs
 }
 plant_repair_unwindowed() {
   # A candidate with no later endobj parses to the end of the file instead of the next candidate.
@@ -376,10 +378,13 @@ plant_bytes_read_free() {
 }
 
 plant_overflow_checks_off() {
-  sed -i 's/^overflow-checks = true$/overflow-checks = false/' Cargo.toml
+  # The programs are built without them. (In Cargo.toml it would first show in the panic sites.)
+  sed -i 's/^release_build() {$/&\n  export CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false/' check
 }
 plant_panic_abort() {
-  sed -i 's/^panic = "unwind"$/panic = "abort"/' Cargo.toml
+  # Only the check's own program is built so. (In Cargo.toml it would first show in the panic
+  # sites; in every program, in the first frame: the helper panics once, on purpose, as it starts.)
+  sed -i 's/^cargo build --release --locked -p mainsheet-cp3 --quiet$/CARGO_PROFILE_RELEASE_PANIC=abort &/' tools/cp3
 }
 plant_unwinder_not_warmed() {
   sed -i '/^    let _warmed = std::panic::catch_unwind(|| panic!("unwinder warm-up"));$/d' \
@@ -388,11 +393,13 @@ plant_unwinder_not_warmed() {
     crates/sandbox/src/lockdown.rs
 }
 plant_filter_never_installed() {
-  sed -i 's/^    sys::install_seccomp_filter(&crate::filter::PROGRAM).map_err(Error::Seccomp)$/    Ok(())/' \
+  # In the glibc release build only: the end-to-end tests would find it in their debug build.
+  sed -i 's/^    sys::install_seccomp_filter(&crate::filter::PROGRAM).map_err(Error::Seccomp)$/    if cfg!(all(target_env = "gnu", not(debug_assertions))) {\n        return Ok(());\n    }\n&/' \
     crates/sandbox/src/lockdown.rs
 }
 plant_descriptors_not_closed() {
-  sed -i 's/^        Some(first) => unsafe { close_range(first, u32::MAX) },$/        Some(first) => unsafe { close_range(first.saturating_add(64), u32::MAX) },/' \
+  # In the glibc release build only: the end-to-end tests would find it in their debug build.
+  sed -i 's/^    match highest_kept\.checked_add(1) {$/    if cfg!(all(target_env = "gnu", not(debug_assertions))) {\n        return Ok(());\n    }\n&/' \
     crates/sandbox/src/sys.rs
 }
 plant_descriptor_kinds_ignored() {

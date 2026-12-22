@@ -57,6 +57,8 @@ const fn case(name: &'static str, expect: Expect, why: &'static str) -> Case {
     Case { name, expect, why }
 }
 
+/// Every case the proof runs, by the name the child is started with: what must happen in it, and
+/// why that matters.
 const CASES: &[Case] = &[
     case("baseline", Expect::Reports("ok"), "heap, BTreeMap, String, the sealed document"),
     case("catch-unwind", Expect::Reports("caught"), "a panic is contained by catch_unwind"),

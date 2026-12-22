@@ -3,6 +3,7 @@
 //! `PDFium`'s CMYK-to-sRGB table: the colour at each of 9 levels of cyan, magenta, yellow and
 //! black (index 729 c + 81 m + 9 y + k).
 
+/// Red, green and blue at each grid point, black changing fastest.
 pub(crate) static CMYK: [[u8; 3]; 6561] = [
     [255, 255, 255],
     [225, 226, 228],
