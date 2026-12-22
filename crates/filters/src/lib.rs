@@ -99,8 +99,8 @@ pub enum Error {
     BadRowFilter {
         row: usize,
     },
-    /// Fax data that is damaged or ends early; the rows it gave were kept.
-    DamagedFax,
+    /// Image data (fax, JBIG2) that is damaged or ends early; what it gave was kept.
+    DamagedImage,
     /// The filter is not one this crate decodes.
     Unsupported,
 }
@@ -116,7 +116,7 @@ impl fmt::Display for Error {
             Self::AllocationFailed => f.write_str("memory for the output could not be reserved"),
             Self::BadPredictor => f.write_str("invalid predictor parameters"),
             Self::BadRowFilter { row } => write!(f, "an invalid PNG row filter in row {row}"),
-            Self::DamagedFax => f.write_str("damaged fax data"),
+            Self::DamagedImage => f.write_str("damaged image data"),
             Self::Unsupported => f.write_str("a filter this decoder does not handle"),
         }
     }

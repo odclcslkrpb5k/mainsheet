@@ -10,6 +10,7 @@ mainsheet-filters
 mainsheet-pdf-syntax
 mainsheet-font
 mainsheet-color
+mainsheet-jbig2
 mainsheet-ipc
 mainsheet-sandbox
 mainsheet-pdf-render

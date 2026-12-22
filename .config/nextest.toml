@@ -7,5 +7,5 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 scaling = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'binary(scaling)'
+filter = 'binary(scaling) | binary(meter)'
 test-group = 'scaling'

@@ -90,7 +90,9 @@ the installer prints the command.
 | `mainsheet-raster` | Paths, anti-aliased coverage, strokes, clipping, compositing, blend modes | no (geometry only) |
 | `mainsheet-color` | Colour spaces, ICC subset, functions | yes |
 | `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
-| `mainsheet-codec-*` | flate, lzw, a85, ahx, rl, ccitt, jbig2, dct, jpx | yes |
+| `mainsheet-filters` | a85, ahx, rl and the predictors, and the way to the shared codecs (flate, lzw, ccitt; dct from the interpreter) | yes |
+| `mainsheet-jbig2` | JBIG2 (ITU-T T.88) | yes |
+| `mainsheet-jpx` (planned) | JPEG 2000 | yes |
 | `mainsheet-crypt` | RC4, AES, MD5, SHA-2, for decryption only | yes |
 | `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
@@ -120,7 +122,19 @@ which `paranoid-jpeg` matches exactly. CCITT fax data is
 decoded by `paranoid-ccitt`, from the same repository, as an ordinary stream filter (`mainsheet-filters`):
 its output is plain rows of bits, so images, masks and inline images need nothing of their own. The
 rows wanted are the image's height, whatever `Rows` says, and rows that are not there read as
-zeros, as both oracles have it (measured 2026-12-21). JBIG2 and JPEG 2000 are written here.
+zeros, as both oracles have it (measured 2026-12-21).
+
+JBIG2 data is decoded by `mainsheet-jbig2`, written here from ITU-T T.88: generic regions (arithmetic and
+fax coded), refinement, symbol dictionaries and text regions (arithmetic and Huffman coded), patterns and
+halftones, striped pages. Its output is plain rows of bits too, turned to PDF's polarity. The page is made
+the size PDF says the image has, whatever the data says, as PDFium does; a damaged segment costs itself and
+what builds on it, and the rest of the page is drawn. Two things are refused, and named as such: the
+template of twelve adaptive pixels and coloured regions, neither of which any writer of PDF is known to
+use. Every bitmap is counted against one limit before it is made (128 MiB together), and so is whatever a
+segment keeps for later ones; work is metered per pixel, row, code and segment, and
+`crates/jbig2/tests/meter.rs` proves a unit costs about the same whatever a file does. The proof of
+correctness is the SerenityOS project's suite: one picture coded through each feature of the standard, 116
+files that must all give it bit for bit (`crates/jbig2/tests/suite.rs`). JPEG 2000 will be written here.
 
 **Colour (M5 stage 3).** The truth for colour is `PDFium`, which manages colour, checked against
 textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour

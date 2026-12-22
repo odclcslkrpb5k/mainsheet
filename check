@@ -35,11 +35,11 @@ text_files() {
   done < <(git ls-files -z --eol)
 }
 
-# CD-7: no invisible character stands in a file as itself. The fonts and photos are passed over
+# CD-7: no invisible character stands in a file as itself. The fonts, photos and test images are passed over
 # only while they are binary. PDFs are left out by name, since some hold bytes that are not UTF-8
 # and no NUL; so are the fuzz seeds, which are arbitrary bytes.
 hidden_characters() {
-  rust-checks hidden-chars --binary '*.ttf' --binary '*.jpg' ':!*.pdf' ':!fuzz/seeds'
+  rust-checks hidden-chars --binary '*.ttf' --binary '*.jpg' --binary '*.jbig2' --binary '*.bmp' ':!*.pdf' ':!fuzz/seeds'
 }
 
 # SH-12: no shaped secrets in what would be pushed: cloud and GitHub tokens, Slack and OpenAI-style

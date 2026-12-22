@@ -50,6 +50,13 @@ flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_the
 cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered
 fuzz_lock_stale|lockfiles current|lock
 icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them
+jbig2_polarity_ignored|tests|a_jbig2_image_is_drawn_in_its_own_polarity
+jbig2_pixels_uncharged|tests|a unit of work costs
+jbig2_reads_past_the_end|tests|a_file_cut_short_shows_what_it_has
+jbig2_symbols_weigh_nothing|tests|symbols_are_counted_however_small
+jbig2_kept_uncounted|tests|what_dictionaries_leave_is_counted
+jbig2_empty_side_free|tests|a_side_of_nothing_makes_the_other_no_cheaper
+jbig2_row_prediction_context|tests|every_file_gives_the_same_picture
 fax_polarity_ignored|tests|a_fax_image_is_drawn_in_its_own_polarity|every_fax_coding_gives_the_same_picture
 filter_work_unpaid|tests|inline fax images: a budget unit costs
 fax_rows_uncharged|tests|fax_data_is_bounded_by_the_limit_and_the_work_allowed
@@ -92,7 +99,7 @@ bytes_read_free|tests|a budget unit costs
 constant_unexplained|explained constants|PLANTED_SEED has no comment
 constant_unexplained_in_a_test|structure|crates/bytes/tests/reader.rs:[0-9]+: const PLANTED_LIMIT
 unreviewed_tool_revision|tool reviews|docs/tool-reviews.md has no
-render_crate_not_listed_for_panics|structure|tools/panic-crates.txt: mainsheet-font is not listed
+render_crate_not_listed_for_panics|structure|tools/panic-crates.txt: mainsheet-jbig2 is not listed
 predictor_copy_infallible|tests|a_predictor_without_memory_says_so
 infallible_allocation|panic sites (reviewed inventory)|new: .*fax::Fax>::decode -> alloc::raw_vec::handle_error \(through alloc::vec::from_elem\)
 overflow_checks_off|panic and overflow behaviour (CP-3)|overflow +exit 44, wanted 101

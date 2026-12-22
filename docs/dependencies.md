@@ -39,11 +39,11 @@ THIRD-PARTY-NOTICES.
 
 | Crate | Pinned commit | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-jpeg` | `1b95ef85` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
-| `paranoid-pixels` | `1b95ef85` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
-| `paranoid-inflate` | `1b95ef85` | `mainsheet-filters`, `mainsheet-pdf-syntax` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
-| `paranoid-lzw` | `1b95ef85` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
-| `paranoid-ccitt` | `1b95ef85` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
+| `paranoid-jpeg` | `a8d3312b` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
+| `paranoid-pixels` | `a8d3312b` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
+| `paranoid-inflate` | `a8d3312b` | `mainsheet-filters`, `mainsheet-pdf-syntax` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
+| `paranoid-lzw` | `a8d3312b` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
+| `paranoid-ccitt` | `a8d3312b` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
 
 The viewer side has one dependency: the X11 protocol.
 

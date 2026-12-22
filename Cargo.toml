@@ -11,6 +11,7 @@ default-members = [
     "crates/filters",
     "crates/font",
     "crates/ipc",
+    "crates/jbig2",
     "crates/pdf",
     "crates/pdf-draw",
     "crates/pdf-interp",
@@ -44,14 +45,15 @@ mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "crates/pdf-interp" }
 mainsheet-raster = { path = "crates/raster" }
 mainsheet-ipc = { path = "crates/ipc" }
+mainsheet-jbig2 = { path = "crates/jbig2" }
 mainsheet-display = { path = "crates/display" }
 mainsheet-viewer = { path = "crates/viewer" }
 # The family's shared codecs (owner, 2026-12-20): JPEG for image data, from the paranoid-codecs
 # repository at one reviewed commit, held to the same standard (docs/dependencies.md).
-paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "1b95ef85c281750e75dbadf1f8dea3502507f858" }
-paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "1b95ef85c281750e75dbadf1f8dea3502507f858" }
-paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "1b95ef85c281750e75dbadf1f8dea3502507f858" }
-paranoid-ccitt = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "1b95ef85c281750e75dbadf1f8dea3502507f858" }
+paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "a8d3312bdaf11f86ec5580d61051ca748b6bbdbf" }
+paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "a8d3312bdaf11f86ec5580d61051ca748b6bbdbf" }
+paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "a8d3312bdaf11f86ec5580d61051ca748b6bbdbf" }
+paranoid-ccitt = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "a8d3312bdaf11f86ec5580d61051ca748b6bbdbf" }
 # The one run-time third-party crate: X11 for the display crate only (docs/dependencies.md).
 x11rb = { version = "=0.14.0", default-features = false, features = ["shm"] }
 # Tests only: property tests for every parser (TS-16).

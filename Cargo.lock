@@ -148,6 +148,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-jbig2"
+version = "0.1.0"
+dependencies = [
+ "paranoid-ccitt",
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-lint-canary"
 version = "0.1.0"
 
@@ -174,6 +182,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-color",
  "mainsheet-font",
+ "mainsheet-jbig2",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
  "paranoid-jpeg",
@@ -272,17 +281,17 @@ dependencies = [
 [[package]]
 name = "paranoid-ccitt"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=a8d3312bdaf11f86ec5580d61051ca748b6bbdbf#a8d3312bdaf11f86ec5580d61051ca748b6bbdbf"
 
 [[package]]
 name = "paranoid-inflate"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=a8d3312bdaf11f86ec5580d61051ca748b6bbdbf#a8d3312bdaf11f86ec5580d61051ca748b6bbdbf"
 
 [[package]]
 name = "paranoid-jpeg"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=a8d3312bdaf11f86ec5580d61051ca748b6bbdbf#a8d3312bdaf11f86ec5580d61051ca748b6bbdbf"
 dependencies = [
  "paranoid-pixels",
 ]
@@ -290,12 +299,12 @@ dependencies = [
 [[package]]
 name = "paranoid-lzw"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=a8d3312bdaf11f86ec5580d61051ca748b6bbdbf#a8d3312bdaf11f86ec5580d61051ca748b6bbdbf"
 
 [[package]]
 name = "paranoid-pixels"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=a8d3312bdaf11f86ec5580d61051ca748b6bbdbf#a8d3312bdaf11f86ec5580d61051ca748b6bbdbf"
 
 [[package]]
 name = "proptest"

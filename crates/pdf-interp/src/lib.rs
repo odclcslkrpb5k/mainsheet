@@ -31,6 +31,7 @@ mod features;
 mod fonts;
 mod image;
 mod interp;
+mod jbig2;
 mod jpeg;
 mod resources;
 mod shading;

@@ -648,3 +648,56 @@ fn a_fax_image_has_the_rows_its_height_asks_for() {
     assert!(r.features.contains(Feature::Damaged), "{}", r.features);
     assert_eq!((sample(&r, 200, 39, 39), sample(&r, 200, 39, 150)), ([255; 3], [0; 3]));
 }
+
+// JBIG2 images.
+
+/// The standard's own example (corpus/raster/jbig2/PROVENANCE), 64 × 56, a point a sample at the
+/// page's lower left, with its shared symbols if `shared`.
+fn jbig2(entries: &str, shared: bool) -> Rendered {
+    let globals = include_str!("../../../corpus/raster/jbig2/annex-h-globals.hex");
+    let page = include_str!("../../../corpus/raster/jbig2/annex-h.hex");
+    let parms = if shared { "[null << /JBIG2Globals 6 0 R >>]" } else { "null" };
+    let dict = format!(
+        "/Subtype /Image /Width 64 /Height 56 {entries} /Filter [/ASCIIHexDecode /JBIG2Decode] /DecodeParms {parms}"
+    );
+    render(
+        &document(
+            b"0 0 1 rg q 64 0 0 56 0 0 cm /I Do Q",
+            "<< /XObject << /I 5 0 R >> >>",
+            &[
+                stream(&dict, format!("{}>", page.trim_end()).as_bytes()),
+                stream("/Filter /ASCIIHexDecode", format!("{}>", globals.trim_end()).as_bytes()),
+            ],
+        ),
+        &Options::default(),
+    )
+}
+
+/// How many of the image's pixels are `colour`.
+fn count(r: &Rendered, colour: [u8; 3]) -> usize {
+    (0..56)
+        .flat_map(|y| (0..64).map(move |x| (x, y)))
+        .filter(|&(x, y)| sample(r, 56, x, y) == colour)
+        .count()
+}
+
+#[test]
+fn a_jbig2_image_is_drawn_in_its_own_polarity() {
+    let grey = jbig2("/ColorSpace /DeviceGray /BitsPerComponent 1", true);
+    assert!(grey.features.is_empty(), "{}", grey.features);
+    let (black, white) = (count(&grey, [0; 3]), count(&grey, [255; 3]));
+    assert_eq!(black + white, 64 * 56);
+    assert!(black > 400 && black < white, "{black} black, {white} white");
+    // As a stencil its black is painted, and only that.
+    let stencil = jbig2("/ImageMask true", true);
+    assert_eq!(count(&stencil, [0, 0, 255]), black);
+}
+
+#[test]
+fn a_jbig2_image_without_its_shared_symbols_shows_the_rest() {
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    let (whole, without) = (jbig2(grey, true), jbig2(grey, false));
+    assert!(without.features.contains(Feature::Damaged), "{}", without.features);
+    let black = count(&without, [0; 3]);
+    assert!(black > 0 && black < count(&whole, [0; 3]), "{black}");
+}

@@ -320,7 +320,7 @@ impl<'a> Document<'a> {
     }
 
     /// An image stream's data for its image codec: decoded through every filter but a last
-    /// one that is an image codec (`DCTDecode`), which is returned with its parameters for the
+    /// one that is an image codec ([`ImageCodec`]), which is returned with its parameters for the
     /// caller to run. Without such a filter, the data is decoded through them all.
     #[must_use]
     pub fn image_data(&self, stream: &Stream) -> ImageData {
@@ -370,13 +370,16 @@ impl<'a> Document<'a> {
         };
         let mut filters = list(b"Filter");
         let mut params = list(b"DecodeParms");
-        let is_dct = |o: &Object| matches!(o.as_name(), Some(b"DCTDecode" | b"DCT"));
-        if !filters.last().is_some_and(is_dct) {
-            return ImageData {
-                data: decode_stream(data, &stream, self.limits, &self.meter),
-                codec: None,
-            };
-        }
+        let codec = match filters.last().and_then(Object::as_name) {
+            Some(b"DCTDecode" | b"DCT") => ImageCodec::Dct,
+            Some(b"JBIG2Decode") => ImageCodec::Jbig2,
+            _ => {
+                return ImageData {
+                    data: decode_stream(data, &stream, self.limits, &self.meter),
+                    codec: None,
+                };
+            }
+        };
         // The codec's parameters are those at its own place in the list; the rest go with the
         // filters before it.
         let at = filters.len().saturating_sub(1);
@@ -391,7 +394,7 @@ impl<'a> Document<'a> {
         let codec_params = if let Object::Dict(d) = codec_params { d } else { Dict(Vec::new()) };
         ImageData {
             data: decode_stream(data, &stream, self.limits, &self.meter),
-            codec: Some((ImageCodec::Dct, codec_params)),
+            codec: Some((codec, codec_params)),
         }
     }
 
@@ -483,6 +486,8 @@ fn endstream_in_index(document: &Document<'_>, data: &[u8], from: usize) -> Opti
 pub enum ImageCodec {
     /// `DCTDecode`: baseline and progressive JPEG.
     Dct,
+    /// `JBIG2Decode`, whose shared data is in another stream its parameters name.
+    Jbig2,
 }
 
 /// An image's data, decoded through its filters up to its image codec, if it has one, with

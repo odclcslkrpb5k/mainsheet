@@ -1096,6 +1096,7 @@ impl Interp<'_, '_, '_> {
         match stream.dict.name(b"Subtype") {
             Some(b"Image") => {
                 let image = self.doc.image_data(&stream);
+                let image = crate::jbig2::settle(self.doc, &stream.dict, image, &mut self.budget)?;
                 self.budget.spend_usize(image.data.data.len() / 64)?;
                 if let Some((_, params)) = image.codec {
                     if image.data.problem.is_some() {
@@ -1136,6 +1137,7 @@ impl Interp<'_, '_, '_> {
             return Ok(());
         };
         let image = self.doc.inline_image_codec_data(dict, data);
+        let image = crate::jbig2::settle(self.doc, dict, image, &mut self.budget)?;
         self.budget.spend_usize(image.data.data.len() / 64)?;
         let read = if let Some((_, params)) = image.codec {
             if image.data.problem.is_some() {

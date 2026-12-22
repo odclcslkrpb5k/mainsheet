@@ -40,7 +40,7 @@ impl Fax {
     ) -> Decoded {
         let fail = |problem| Decoded::new(Vec::new(), Some(problem));
         let Some(columns) = u32::try_from(self.columns).ok().filter(|&c| c > 0) else {
-            return fail(Error::DamagedFax);
+            return fail(Error::DamagedImage);
         };
         let params = paranoid_ccitt::Params {
             coding: match self.k {
@@ -71,9 +71,9 @@ impl Fax {
                         *byte = !*byte;
                     }
                 }
-                Decoded::new(data, (!image.complete).then_some(Error::DamagedFax))
+                Decoded::new(data, (!image.complete).then_some(Error::DamagedImage))
             }
-            Err(paranoid_ccitt::Error::Corrupt) => fail(Error::DamagedFax),
+            Err(paranoid_ccitt::Error::Corrupt) => fail(Error::DamagedImage),
             Err(paranoid_ccitt::Error::OutOfMemory) => fail(Error::AllocationFailed),
             Err(paranoid_ccitt::Error::TooLarge { .. } | paranoid_ccitt::Error::WorkLimit) => {
                 fail(Error::OutputLimit { limit })

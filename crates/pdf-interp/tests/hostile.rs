@@ -192,7 +192,7 @@ fn what_is_not_drawn_yet_is_named() {
             b"/Im Do",
             "<< /XObject << /Im 5 0 R >> >>",
             vec![stream(
-                "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JBIG2Decode",
+                "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JPXDecode",
                 b"x",
             )],
             Feature::Image,

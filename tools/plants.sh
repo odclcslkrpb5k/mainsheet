@@ -20,7 +20,8 @@ plant_unreviewed_tool_revision() {
   sed -i -E 's/^(ARG PARANOID_TOOLS_REV=).*/\10123456789abcdef0123456789abcdef01234567/' Dockerfile
 }
 plant_render_crate_not_listed_for_panics() {
-  sed -i '/^mainsheet-font$/d' tools/panic-crates.txt
+  # One whose name has a digit: a pattern of letters alone passed over it.
+  sed -i '/^mainsheet-jbig2$/d' tools/panic-crates.txt
 }
 plant_predictor_copy_infallible() {
   # In debug builds only, as the tests run: a release build would first show in the panic sites.
@@ -183,6 +184,31 @@ plant_tint_fill_uncharged() {
 }
 plant_tint_samples_uncharged() {
   sed -i 's/^        let cost = sample_cost(&table, &alpha, comps, space\.convert_cost());$/        let cost = sample_cost(\&table, \&alpha, comps, space.convert_cost() \/ 1_000_000_000);/' crates/pdf-interp/src/image.rs
+}
+plant_jbig2_polarity_ignored() {
+  sed -i 's/^                \*byte = !\*byte;$/                *byte = byte.saturating_add(0);/' crates/pdf-interp/src/jbig2.rs
+}
+plant_jbig2_pixels_uncharged() {
+  sed -i 's/^const PIXEL_WORK: u64 = 14;$/const PIXEL_WORK: u64 = 14 \/ 64;/' crates/jbig2/src/generic.rs
+}
+plant_jbig2_reads_past_the_end() {
+  # What is decoded from bytes that are not there is taken for the picture.
+  sed -i 's/^        self\.past > SLACK$/        self.past > SLACK * 100_000/' crates/jbig2/src/arith.rs
+}
+plant_jbig2_symbols_weigh_nothing() {
+  # A bitmap counts only its pixels, so that a million empty ones cost no memory.
+  sed -i 's/^const BITMAP_BYTES: u64 = 128;$/const BITMAP_BYTES: u64 = 128 \/ 1024;/' crates/jbig2/src/lib.rs
+}
+plant_jbig2_kept_uncounted() {
+  # What segments keep for later ones is not counted: contexts of 64 KiB for 29 bytes of file.
+  sed -i 's/^        meter\.keep(kept\.bytes())?;$/        meter.keep(kept.bytes() \/ 1024)?;/' crates/jbig2/src/page.rs
+}
+plant_jbig2_empty_side_free() {
+  # A bitmap of no rows counts as no pixels however wide.
+  sed -i 's/u64::from(width\.max(1))\.saturating_mul(u64::from(height\.max(1)))/u64::from(width).saturating_mul(u64::from(height))/' crates/jbig2/src/lib.rs
+}
+plant_jbig2_row_prediction_context() {
+  sed -i 's/^        typical: 0x00E5,$/        typical: 0x00E4,/' crates/jbig2/src/generic.rs
 }
 plant_fax_polarity_ignored() {
   # Fax data is given with 1 for black whatever /BlackIs1 says.

@@ -74,7 +74,7 @@ done
 while IFS= read -r name; do
   grep -qE "^$name( |\$)" tools/panic-crates.txt || bad "tools/panic-crates.txt: $name is not listed"
 done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render \
-  --prefix none --format '{p}' | sed -nE 's/^(mainsheet-[a-z-]+) v.*/\1/p' | sort -u)
+  --prefix none --format '{p}' | sed -nE 's/^(mainsheet-[^ ]+) v.*/\1/p' | sort -u)
 
 # 4. unsafe: `unsafe_code` is deny, so each exception needs an #[expect]; there are exactly as many
 #    as listed here, all in these files, and no unsafe code anywhere else (docs/plan.md §4).
@@ -104,7 +104,7 @@ done <<<"$uses"
 #    crates built on mainsheet-display may reach, and the family's codecs, which come only from
 #    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md).
 x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
-codecs_revs=$(sed -nE 's|^paranoid-[a-z]+ = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml | sort -u)
+codecs_revs=$(sed -nE 's|^paranoid-[a-z0-9-]+ = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml | sort -u)
 codecs_rev=$(head -n1 <<<"$codecs_revs")
 [[ -n "$codecs_rev" ]] || bad "Cargo.toml: the codecs are not pinned to a full commit of paranoid-codecs"
 (($(grep -c . <<<"$codecs_revs") <= 1)) || bad "Cargo.toml: the codecs are pinned to more than one commit: $(paste -sd ' ' <<<"$codecs_revs")"
@@ -129,11 +129,11 @@ done
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|bytes|color)|paranoid-[a-z]+) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|bytes|color|font|jbig2)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do
-  leaked=$(graph "$helper" | grep -oE '^(mainsheet-display|mainsheet-viewer|x11rb[a-z-]*) ' | sort -u || true)
+  leaked=$(graph "$helper" | grep -oE '^(mainsheet-display|mainsheet-viewer|x11rb[^ ]*) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$helper links display code: $(paste -sd ' ' <<<"$leaked")"
 done
 for manifest in crates/*/Cargo.toml; do

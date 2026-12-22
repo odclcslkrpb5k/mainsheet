@@ -1,0 +1,3 @@
+The first page of the worked example in ITU-T T.88 Annex H, as PDF embeds it: its symbol dictionary, which
+belongs to no page, in annex-h-globals.hex, and the page's segments in annex-h.hex, in hexadecimal. Cut from
+annex-h.jbig2 of the SerenityOS project's test suite (crates/jbig2/tests/data/PROVENANCE).

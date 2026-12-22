@@ -16,6 +16,15 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-22, JBIG2 (32 sites, all mainsheet-jbig2):
+# - handle_error: every list is reserved fallibly just before it grows, and the push or extend after that is
+#   what is listed; Table::new's clone is of 32 entries. The review found contexts kept for later segments
+#   (64 KiB for 29 bytes of file) uncounted: what is kept now goes through State::keep, which counts it.
+# - handle_alloc_error: an Rc or Box of fixed size (at most 4 KiB) for a bitmap, table or decoder, each paid
+#   for, and the map's own nodes, one insert a segment.
+# - BTreeMap's internals in State::keep, and its drop glue in page::decode: std's own checks.
+# - add-overflow in of_lengths and standard_tables_are_complete: counters over lists of at most 2^21 lengths.
+#
 # The reviews before it, whose reasons still hold for the lines they name:
 #
 # Reviewed 2026-12-19 (66 sites):
@@ -180,6 +189,38 @@ mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_e
 mainsheet-font: mainsheet_font::type1::read_matrix -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-jbig2: <mainsheet_jbig2::bitmap::Bitmap>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::of_lengths -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::of_lengths -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::zip::Zip as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: <mainsheet_jbig2::page::Given>::pick -> alloc::alloc::handle_alloc_error (through <core::result::Result>::map)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::keep -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::keep -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::keep -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::keep -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::referred_symbols -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::segment -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: <mainsheet_jbig2::page::State>::text -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: <mainsheet_jbig2::symbols::Dictionary>::class -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: <mainsheet_jbig2::symbols::Dictionary>::class -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: <mainsheet_jbig2::symbols::Dictionary>::decode -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-jbig2: <mainsheet_jbig2::symbols::Dictionary>::export -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-jbig2: <mainsheet_jbig2::text::Text>::symbol -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: mainsheet_jbig2::generic::rows::<3> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-jbig2: mainsheet_jbig2::halftone::patterns -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: mainsheet_jbig2::halftone::patterns -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: mainsheet_jbig2::halftone::region -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: mainsheet_jbig2::huffman::standard_tables_are_complete::{closure#0} -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::sum)
+mainsheet-jbig2: mainsheet_jbig2::page::decode -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-jbig2: mainsheet_jbig2::page::header -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jbig2: mainsheet_jbig2::page::symbol_codes -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-jbig2: mainsheet_jbig2::symbols::aggregate_tables -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: mainsheet_jbig2::symbols::aggregate_tables::{closure#1} -> alloc::alloc::handle_alloc_error (through <core::result::Result>::map)
+mainsheet-jbig2: mainsheet_jbig2::symbols::made -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: mainsheet_jbig2::symbols::strip -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jbig2: mainsheet_jbig2::symbols::strip -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-pdf-interp: <*mut [mainsheet_pdf_interp::interp::GState]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)

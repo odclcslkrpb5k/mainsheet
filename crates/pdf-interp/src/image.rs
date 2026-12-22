@@ -462,7 +462,7 @@ fn alpha(
     let get = |key: &[u8]| dict.get(key).and_then(|v| doc.resolve(v).ok());
     // A mask's samples, with their size when a JPEG gave them (eight bits, one component).
     let mut stream_data = |s: &mainsheet_pdf_syntax::Stream, features: &mut Features| {
-        let image = doc.image_data(s);
+        let image = crate::jbig2::settle(doc, &s.dict, doc.image_data(s), budget)?;
         budget.spend_usize(image.data.data.len() / 64)?;
         let mut unsupported = image.data.problem == Some(FilterError::Unsupported);
         note_mask_problem(image.data.problem, features);

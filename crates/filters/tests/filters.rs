@@ -433,7 +433,7 @@ fn every_error_has_a_message() {
         Error::AllocationFailed,
         Error::BadPredictor,
         Error::BadRowFilter { row: 6 },
-        Error::DamagedFax,
+        Error::DamagedImage,
         Error::Unsupported,
     ];
     let messages: std::collections::BTreeSet<String> =
@@ -510,7 +510,7 @@ fn fax_rows_that_are_missing_are_left_out() {
     let whole = decode_fax(fax(-1, 120), &data, BIG).data;
     // Cut partway: the rows before the cut, and word of the damage.
     let cut = decode_fax(fax(-1, 120), &data[..240], BIG);
-    assert_eq!(cut.problem, Some(Error::DamagedFax));
+    assert_eq!(cut.problem, Some(Error::DamagedImage));
     assert!(cut.data.len().is_multiple_of(STRIDE) && (1..WHOLE).contains(&cut.data.len()));
     let kept = cut.data.len() - STRIDE;
     assert_eq!(cut.data[..kept], whole[..kept]);
@@ -540,6 +540,6 @@ fn fax_data_is_bounded_by_the_limit_and_the_work_allowed() {
 fn fax_parameters_that_describe_no_image_are_damage() {
     for columns in [0, -1, i64::MAX] {
         let out = decode_fax(Fax { columns, ..fax(-1, 0) }, &fax_data(G4), BIG);
-        assert!(out.data.is_empty() && out.problem == Some(Error::DamagedFax), "{columns}");
+        assert!(out.data.is_empty() && out.problem == Some(Error::DamagedImage), "{columns}");
     }
 }

@@ -20,6 +20,7 @@ mainsheet-bytes = { path = "../crates/bytes" }
 mainsheet-filters = { path = "../crates/filters" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
+mainsheet-jbig2 = { path = "../crates/jbig2" }
 mainsheet-ipc = { path = "../crates/ipc" }
 mainsheet-font = { path = "../crates/font" }
 mainsheet-color = { path = "../crates/color" }
@@ -115,6 +116,13 @@ bench = false
 [[bin]]
 name = "tiling"
 path = "fuzz_targets/tiling.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jbig2"
+path = "fuzz_targets/jbig2.rs"
 test = false
 doc = false
 bench = false

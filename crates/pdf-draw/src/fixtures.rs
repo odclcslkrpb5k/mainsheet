@@ -304,6 +304,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     shadings(&mut v);
     tilings(&mut v);
     faxes(&mut v);
+    jbig2s(&mut v);
 
     // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
     // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
@@ -1132,5 +1133,37 @@ fn faxes(v: &mut Vec<Fixture>) {
         page: format!("/MediaBox [0 0 504 384] /Resources << /XObject << {names}>> >>"),
         content: c,
         objects,
+    });
+}
+
+/// JBIG2 images (M5 stage 6): the standard's own worked example, with its symbols in a stream of
+/// their own, as an image, a stencil, a soft mask and an indexed image. (Each feature by itself
+/// is in the corpus' `bitmap-*.pdf` and in `crates/jbig2/tests/suite.rs`.)
+fn jbig2s(v: &mut Vec<Fixture>) {
+    const GLOBALS: &str = include_str!("../../../corpus/raster/jbig2/annex-h-globals.hex");
+    const PAGE: &str = include_str!("../../../corpus/raster/jbig2/annex-h.hex");
+    let image = |dict: &str| {
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 64 /Height 56 /BitsPerComponent 1 {dict} /Filter [/ASCIIHexDecode /JBIG2Decode] /DecodeParms [null << /JBIG2Globals 5 0 R >>]"
+            ),
+            &format!("{}>", PAGE.trim_end()),
+        )
+    };
+    v.push(Fixture {
+        name: "images-jbig2.pdf",
+        page: "/MediaBox [0 0 288 252] /Resources << /XObject << /A 6 0 R /B 7 0 R /C 8 0 R /D 10 0 R >> >>".to_owned(),
+        content: "0.8 0.9 1 rg 0 0 288 252 re f 0.8 0.2 0 rg q 128 0 0 112 8 132 cm /A Do Q q 128 0 0 112 152 132 cm /B Do Q q 128 0 0 112 8 8 cm /C Do Q q 128 0 0 112 152 8 cm /D Do Q".to_owned(),
+        objects: vec![
+            stream("/Filter /ASCIIHexDecode", &format!("{}>", GLOBALS.trim_end())),
+            image("/ColorSpace /DeviceGray"),
+            image("/ImageMask true"),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 9 0 R /Filter /ASCIIHexDecode",
+                "007755>",
+            ),
+            image("/ColorSpace /DeviceGray"),
+            image("/ColorSpace [/Indexed /DeviceRGB 1 <0033CCFFEE88>]"),
+        ],
     });
 }

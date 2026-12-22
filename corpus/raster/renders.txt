@@ -33,6 +33,8 @@ tiling.pdf 72 a9f766a54f20f45c
 tiling.pdf 150 669beb4e378a547a
 images-fax.pdf 72 903359d561c1f793
 images-fax.pdf 150 785696eca7b6afa5
+images-jbig2.pdf 72 432830c0395e0a51
+images-jbig2.pdf 150 b013d1460a48804d
 colour-icc.pdf 72 d25ee6a53c18fdb8
 colour-icc.pdf 150 8df47909c2ad982a
 colour-cie.pdf 72 7a2b6dc3034684a5

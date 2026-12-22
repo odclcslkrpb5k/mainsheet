@@ -16,10 +16,12 @@ mainsheet-font::fuel 2
 mainsheet-font::truetype 24
 mainsheet-font::type1 21
 mainsheet-ipc::frames 8
+mainsheet-jbig2::meter 1
+mainsheet-jbig2::suite 14
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 29
 mainsheet-pdf-interp::hostile 19
-mainsheet-pdf-interp::images 37
+mainsheet-pdf-interp::images 39
 mainsheet-pdf-interp::jpeg 15
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::shading 11

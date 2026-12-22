@@ -22,7 +22,9 @@ cd fuzz
 # cargo fuzz resolves the lockfile again unless the dependencies are already fetched (Rust
 # appendix): fetch them from the lockfile first.
 cargo fetch --locked --quiet
-mapfile -t targets < <(sed -nE 's/^name = "([a-z_-]+)"$/\1/p' Cargo.toml | grep -vx mainsheet-fuzz)
+# cargo fuzz's own list: a pattern over Cargo.toml passed over a name with a digit in it.
+list=$(cargo "+${FUZZ_NIGHTLY:?}" fuzz list)
+mapfile -t targets <<<"$list"
 if ((${#wanted[@]} > 0)); then
   for target in "${wanted[@]}"; do
     printf '%s\n' "${targets[@]}" | grep -qx -- "$target" ||
