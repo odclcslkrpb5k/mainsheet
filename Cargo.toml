@@ -48,9 +48,9 @@ mainsheet-display = { path = "crates/display" }
 mainsheet-viewer = { path = "crates/viewer" }
 # The family's shared codecs (owner, 2026-12-20): JPEG for image data, from the paranoid-codecs
 # repository at one reviewed commit, held to the same standard (docs/dependencies.md).
-paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "692964e0f9dcd8fba870dd601cabab3e4554436c" }
-paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "692964e0f9dcd8fba870dd601cabab3e4554436c" }
-paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "692964e0f9dcd8fba870dd601cabab3e4554436c" }
+paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "c7d4914013db7307ac21b35c8ed72b4082851f89" }
+paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "c7d4914013db7307ac21b35c8ed72b4082851f89" }
+paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "c7d4914013db7307ac21b35c8ed72b4082851f89" }
 # The one run-time third-party crate: X11 for the display crate only (docs/dependencies.md).
 x11rb = { version = "=0.14.0", default-features = false, features = ["shm"] }
 # Tests only: property tests for every parser (TS-16).
