@@ -157,6 +157,19 @@ fn a_truncated_jpeg_draws_what_it_has_and_is_named() {
 }
 
 #[test]
+fn a_jpeg_corrupted_partway_draws_what_decodes_and_is_named() {
+    // Runs of ones, which no Huffman table codes, halfway through the scan's data.
+    let mut broken = BASELINE.to_vec();
+    let half = broken.len() / 2;
+    broken[half..half + 16].fill(0xFE);
+    let r = page(&broken, "/ColorSpace /DeviceRGB", W, H, &[], 1);
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+    let full = reference(BASELINE, Scale::Full, Transform::Auto);
+    let (drawn, expected) = pair(&r, H, &full, 10, 10);
+    assert_eq!(drawn, expected);
+}
+
+#[test]
 fn the_jpegs_components_win_over_a_colour_space_that_disagrees() {
     let r = page(GREY, "/ColorSpace /DeviceRGB", W, H, &[], 1);
     assert!(r.features.contains(Feature::Damaged), "{}", r.features);

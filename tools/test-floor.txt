@@ -18,7 +18,7 @@ mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 29
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 35
-mainsheet-pdf-interp::jpeg 14
+mainsheet-pdf-interp::jpeg 15
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::shading 11
 mainsheet-pdf-interp::text 22
