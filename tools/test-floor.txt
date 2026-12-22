@@ -7,7 +7,7 @@ mainsheet-color::cmyk 3
 mainsheet-color::function 6
 mainsheet-color::icc 3
 mainsheet-cp3::bin/mainsheet-cp3 1
-mainsheet-filters::filters 19
+mainsheet-filters::filters 23
 mainsheet-font::cff 29
 mainsheet-font::encoding 2
 mainsheet-font::fuel 2
@@ -17,7 +17,7 @@ mainsheet-ipc::frames 8
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 5
 mainsheet-pdf-interp::features 29
 mainsheet-pdf-interp::hostile 19
-mainsheet-pdf-interp::images 35
+mainsheet-pdf-interp::images 37
 mainsheet-pdf-interp::jpeg 15
 mainsheet-pdf-interp::scaling 1
 mainsheet-pdf-interp::shading 11
@@ -29,7 +29,7 @@ mainsheet-pdf-render::session 5
 mainsheet-pdf-syntax::content 11
 mainsheet-pdf-syntax::document 43
 mainsheet-pdf-syntax::hostile 22
-mainsheet-pdf-syntax::scaling 18
+mainsheet-pdf-syntax::scaling 19
 mainsheet-pdf::cli 10
 mainsheet-raster::raster 50
 mainsheet-red-helper::supervision 12

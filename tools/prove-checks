@@ -181,6 +181,18 @@ plant_tint_fill_uncharged() {
 plant_tint_samples_uncharged() {
   sed -i 's/^        let cost = sample_cost(&table, &alpha, comps, space\.convert_cost());$/        let cost = sample_cost(\&table, \&alpha, comps, space.convert_cost() \/ 1_000_000_000);/' crates/pdf-interp/src/image.rs
 }
+plant_fax_polarity_ignored() {
+  # Fax data is given with 1 for black whatever /BlackIs1 says.
+  sed -i 's/^                if !self\.black_is_1 {$/                if !self.black_is_1 \&\& self.k > 9999 {/' crates/filters/src/fax.rs
+}
+plant_filter_work_unpaid() {
+  # The page's budget does not pay for what the filters did.
+  sed -i 's/^        self\.budget\.spend(owed)$/        self.budget.spend(owed \/ 1_000_000)/' crates/pdf-interp/src/interp.rs
+}
+plant_fax_rows_uncharged() {
+  # The rows and bits of fax data are not charged to the document's allowance.
+  sed -i 's/^        match decode_metered(input, params, limits, work) {$/        match decode_metered(input, params, limits, \&mut (*work \/ 64)) {/' crates/filters/src/fax.rs
+}
 plant_tiling_paints_itself() {
   # A tiling pattern whose cell paints with it is followed down to the depth limit.
   sed -i 's/|k| self\.forms\.contains(&k)/|_| self.forms.len() > 9999/' crates/pdf-interp/src/interp/tiling.rs
@@ -482,6 +494,9 @@ plants=(
   "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
   "fuzz_lock_stale|lockfiles current|lock"
   "icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them"
+  "fax_polarity_ignored|tests|a_fax_image_is_drawn_in_its_own_polarity|every_fax_coding_gives_the_same_picture"
+  "filter_work_unpaid|tests|inline fax images: a budget unit costs"
+  "fax_rows_uncharged|tests|fax_data_is_bounded_by_the_limit_and_the_work_allowed"
   "tiling_paints_itself|tests|a_pattern_painting_with_itself_ends"
   "tiling_colour_leaks|tests|an_uncoloured_cell_takes_the_colour_it_is_selected_with"
   "layer_opacity_lost|tests|a_cell_repeats_by_its_steps_and_its_gaps_show_what_is_beneath"

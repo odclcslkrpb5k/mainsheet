@@ -1,7 +1,7 @@
 //! The stream filters: known vectors, round trips through encoders written here, and arbitrary
 //! input (never a panic, never past the limit).
 
-use mainsheet_filters::{Decoded, Error, Filter, Params, Predictor, decode};
+use mainsheet_filters::{Decoded, Error, Fax, Filter, Params, Predictor, decode, decode_metered};
 use proptest::prelude::*;
 
 // An output limit (16 MiB) no test input comes near: the tests here are not about limits.
@@ -302,7 +302,7 @@ proptest! {
 
     #[test]
     fn arbitrary_input_is_safe(input in proptest::collection::vec(any::<u8>(), 0..600), limit in 0usize..2000) {
-        for filter in [Filter::Flate, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength] {
+        for filter in [Filter::Flate, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength, Filter::CcittFax] {
             for early_change in [true, false] {
                 let params = Params { early_change, ..Params::default() };
                 prop_assert!(decode(filter, &params, &input, limit).data.len() <= limit);
@@ -326,6 +326,21 @@ fn every_fuzz_seed_decodes_cleanly() {
         #[expect(clippy::disallowed_methods, reason = "a test reads its committed seeds")]
         let data = std::fs::read(&path).unwrap();
         let (&choice, rest) = data.split_first().unwrap();
+        count += 1;
+        if choice >= 0xF8 {
+            let [flags, columns, rows, rest @ ..] = rest else { panic!("{}", path.display()) };
+            let fax = Fax {
+                k: i64::from(flags % 3) - 1,
+                columns: i64::from(*columns) * i64::from(1 + (flags >> 4) * 16),
+                rows: i64::from(*rows),
+                byte_align: flags & 4 != 0,
+                black_is_1: flags & 8 != 0,
+            };
+            let params = Params { fax, ..Params::default() };
+            let out = decode(Filter::CcittFax, &params, rest, BIG);
+            assert_eq!(out.problem, None, "{}", path.display());
+            continue;
+        }
         let filter =
             [Filter::Flate, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength]
                 [usize::from(choice % 5)];
@@ -335,12 +350,11 @@ fn every_fuzz_seed_decodes_cleanly() {
             2 => Predictor::from_params(15, 3, 8, 7).unwrap(),
             _ => Predictor::from_params(2, 2, 4, 9).unwrap(),
         };
-        let params = Params { predictor, early_change: choice & 0x80 == 0 };
+        let params = Params { predictor, early_change: choice & 0x80 == 0, ..Params::default() };
         let out = decode(filter, &params, rest, BIG);
         assert_eq!(out.problem, None, "{}", path.display());
-        count += 1;
     }
-    assert!(count >= 5, "only {count} seeds in {}", dir.display());
+    assert!(count >= 9, "only {count} seeds in {}", dir.display());
 }
 
 // --- edges found by mutation testing -------------------------------------------------------
@@ -419,6 +433,7 @@ fn every_error_has_a_message() {
         Error::AllocationFailed,
         Error::BadPredictor,
         Error::BadRowFilter { row: 6 },
+        Error::DamagedFax,
         Error::Unsupported,
     ];
     let messages: std::collections::BTreeSet<String> =
@@ -444,5 +459,87 @@ fn lzw_keeps_twelve_bits_once_the_table_is_full() {
         let out = decode(Filter::Lzw, &params, &lzw_encode(&data, early), BIG);
         assert_eq!(out.problem, None, "early change {early}");
         assert_eq!(out.data, data, "early change {early}");
+    }
+}
+
+// --- CCITTFaxDecode --------------------------------------------------------------------------
+
+/// Fax data of one 163 × 120 drawing, by libtiff (corpus/raster/fax/PROVENANCE).
+fn fax_data(hex: &str) -> Vec<u8> {
+    run(Filter::AsciiHex, hex.as_bytes()).data
+}
+
+fn fax(k: i64, rows: i64) -> Fax {
+    Fax { k, columns: 163, rows, ..Fax::default() }
+}
+
+fn decode_fax(fax: Fax, data: &[u8], limit: usize) -> Decoded {
+    decode(Filter::CcittFax, &Params { fax, ..Params::default() }, data, limit)
+}
+
+const G4: &str = include_str!("../../../corpus/raster/fax/g4.hex");
+const G3: &str = include_str!("../../../corpus/raster/fax/g3.hex");
+const G3_2D: &str = include_str!("../../../corpus/raster/fax/g3-2d.hex");
+const G3_ALIGNED: &str = include_str!("../../../corpus/raster/fax/g3-aligned.hex");
+/// Bytes in a row of 163 pixels, and in the drawing's 120 rows.
+const STRIDE: usize = 21;
+const WHOLE: usize = STRIDE * 120;
+
+#[test]
+fn every_fax_coding_gives_the_same_picture() {
+    let g4 = decode_fax(fax(-1, 0), &fax_data(G4), BIG);
+    assert_eq!((g4.data.len(), g4.problem), (WHOLE, None));
+    // The first row is white: 1 bits, as PDF has it by default.
+    assert_eq!(g4.data[0], 0xFF);
+    for (fax, hex) in [
+        (fax(0, 120), G3),
+        (fax(1, 0), G3_2D),
+        (Fax { byte_align: true, ..fax(0, 120) }, G3_ALIGNED),
+    ] {
+        assert_eq!(decode_fax(fax, &fax_data(hex), BIG), g4, "{fax:?}");
+    }
+    let turned = decode_fax(Fax { black_is_1: true, ..fax(-1, 0) }, &fax_data(G4), BIG);
+    assert!(turned.data.iter().zip(&g4.data).all(|(a, b)| *a == !b));
+    assert_eq!(Filter::from_name(b"CCITTFaxDecode"), Filter::CcittFax);
+    assert_eq!(Filter::from_name(b"CCF"), Filter::CcittFax);
+}
+
+#[test]
+fn fax_rows_that_are_missing_are_left_out() {
+    let data = fax_data(G4);
+    let whole = decode_fax(fax(-1, 120), &data, BIG).data;
+    // Cut partway: the rows before the cut, and word of the damage.
+    let cut = decode_fax(fax(-1, 120), &data[..240], BIG);
+    assert_eq!(cut.problem, Some(Error::DamagedFax));
+    assert!(cut.data.len().is_multiple_of(STRIDE) && (1..WHOLE).contains(&cut.data.len()));
+    let kept = cut.data.len() - STRIDE;
+    assert_eq!(cut.data[..kept], whole[..kept]);
+    // Fewer rows than wanted, and an end-of-block pattern that says so.
+    let short = decode_fax(fax(-1, 200), &data, BIG);
+    assert_eq!((short.data, short.problem), (whole, None));
+}
+
+#[test]
+fn fax_data_is_bounded_by_the_limit_and_the_work_allowed() {
+    // A Group 4 bit of 1 is a row like the one above: eight white rows a byte.
+    let rows = vec![0xFF; 1000];
+    let wide = Fax { k: -1, columns: 8000, ..Fax::default() };
+    let out = decode_fax(wide, &rows, 1 << 20);
+    assert_eq!((out.data.len(), out.problem), (0, Some(Error::OutputLimit { limit: 1 << 20 })));
+    let params = Params { fax: Fax { columns: 8, ..wide }, ..Params::default() };
+    let mut work = 0;
+    let out = decode_metered(Filter::CcittFax, &params, &rows, BIG, u64::MAX, &mut work);
+    assert_eq!((out.data.len(), out.problem), (8000, None));
+    // Sixteen units a row and four a bit.
+    assert!(work >= 8000 * 20, "{work}");
+    let out = decode_metered(Filter::CcittFax, &params, &rows, BIG, 1000, &mut 0);
+    assert_eq!(out.problem, Some(Error::OutputLimit { limit: BIG }));
+}
+
+#[test]
+fn fax_parameters_that_describe_no_image_are_damage() {
+    for columns in [0, -1, i64::MAX] {
+        let out = decode_fax(Fax { columns, ..fax(-1, 0) }, &fax_data(G4), BIG);
+        assert!(out.data.is_empty() && out.problem == Some(Error::DamagedFax), "{columns}");
     }
 }

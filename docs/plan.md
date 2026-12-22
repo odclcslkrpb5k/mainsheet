@@ -116,8 +116,11 @@ JPEG data is decoded by `paranoid-jpeg` (the shared paranoid-codecs repository, 
 and kept per scale in a page-wide cache. The decoder meters its own work step by step; it is
 allowed what the page has left and the page pays what it reports, whatever the outcome. Its
 memory is bounded from the frame before it starts. Both oracles decode with libjpeg-turbo,
-which `paranoid-jpeg` matches exactly. CCITT comes from paranoid-codecs too; JBIG2 and JPEG 2000
-are written here.
+which `paranoid-jpeg` matches exactly. CCITT fax data is
+decoded by `paranoid-ccitt`, from the same repository, as an ordinary stream filter (`mainsheet-filters`):
+its output is plain rows of bits, so images, masks and inline images need nothing of their own. The
+rows wanted are the image's height, whatever `Rows` says, and rows that are not there read as
+zeros, as both oracles have it (measured 2026-12-21). JBIG2 and JPEG 2000 are written here.
 
 **Colour (M5 stage 3).** The truth for colour is `PDFium`, which manages colour, checked against
 textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour

@@ -1,0 +1,10 @@
+Fax data for the images-fax.pdf raster fixture (crates/pdf-draw/src/fixtures.rs), in hexadecimal.
+
+A 163 x 120 drawing of ours, encoded by libtiff through Pillow 12.1 (not by anything of this
+repository's or of paranoid-ccitt's, so that the decoder is not checked against its own reading),
+each file decoded back and compared before it was written:
+
+  g4.hex          TIFF compression 4 (Group 4)
+  g3.hex          compression 3 (Group 3, one-dimensional, end-of-line codes)
+  g3-2d.hex       compression 3 with T4Options 1 (two-dimensional)
+  g3-aligned.hex  compression 2 (one-dimensional rows from whole bytes, no end-of-line codes)

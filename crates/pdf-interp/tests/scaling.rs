@@ -439,6 +439,16 @@ const CLASSES: &[Class] = &[
     Class { name: "overlapping cells", make: |n| tiled(n, "0 0 100 100 re f ", 90, 0.5) },
     Class { name: "cells larger than the shape", make: |n| tiled(n, "9 9 2 2 re f ", 90, 90.0) },
     Class {
+        name: "inline fax images",
+        make: |n| {
+            // 512 rows of 4096 white pixels from 64 bytes, every bit a row like the one above.
+            let mut unit = b"q 9 0 0 9 10 10 cm BI /W 4096 /H 512 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 4096 >> ID ".to_vec();
+            unit.extend_from_slice(&[0xFF; 64]);
+            unit.extend_from_slice(b" EI Q ");
+            document(&unit.repeat(n), "<< >>", &[])
+        },
+    },
+    Class {
         name: "inline images drawn",
         make: |n| {
             let mut unit = b"q 20 0 0 20 10 10 cm BI /W 8 /H 8 /BPC 8 /CS /RGB ID ".to_vec();

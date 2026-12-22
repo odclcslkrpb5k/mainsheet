@@ -17,11 +17,13 @@ use std::cell::Cell;
 pub(crate) struct Meter {
     work: Cell<usize>,
     decoded: Cell<usize>,
+    /// Work the filters metered themselves, ever: only counted, for whoever else must pay it.
+    filtered: Cell<u64>,
 }
 
 impl Meter {
     pub(crate) fn new(work: usize, decoded: usize) -> Self {
-        Self { work: Cell::new(work), decoded: Cell::new(decoded) }
+        Self { work: Cell::new(work), decoded: Cell::new(decoded), filtered: Cell::new(0) }
     }
 
     /// Draws `units` of work: `false` if the allowance cannot cover them, which also empties it
@@ -34,6 +36,15 @@ impl Meter {
             self.work.set(0);
             false
         }
+    }
+
+    /// Counts `units` a filter metered, besides what they draw from the allowance.
+    pub(crate) fn count_filtered(&self, units: u64) {
+        self.filtered.set(self.filtered.get().saturating_add(units));
+    }
+
+    pub(crate) fn filtered(&self) -> u64 {
+        self.filtered.get()
     }
 
     /// Sets both allowances afresh.

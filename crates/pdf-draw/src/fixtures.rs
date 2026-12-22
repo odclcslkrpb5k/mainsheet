@@ -303,6 +303,7 @@ pub(crate) fn all() -> Vec<Fixture> {
 
     shadings(&mut v);
     tilings(&mut v);
+    faxes(&mut v);
 
     // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
     // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
@@ -1084,6 +1085,51 @@ fn tilings(v: &mut Vec<Fixture>) {
         page: format!(
             "/MediaBox [0 0 252 252] /Resources << /ExtGState << /H << /ca 0.5 >> /N << /ca 1 >> >> /ColorSpace << /U [/Pattern /DeviceRGB] >> /Pattern << {names}>> >>"
         ),
+        content: c,
+        objects,
+    });
+}
+
+/// Fax images (M5 stage 5): each coding, both polarities, as a mask, damaged, and with fewer rows
+/// than the image has. The data is libtiff's (`corpus/raster/fax/PROVENANCE`).
+fn faxes(v: &mut Vec<Fixture>) {
+    const G4: &str = include_str!("../../../corpus/raster/fax/g4.hex");
+    const G3: &str = include_str!("../../../corpus/raster/fax/g3.hex");
+    const G3_2D: &str = include_str!("../../../corpus/raster/fax/g3-2d.hex");
+    const ALIGNED: &str = include_str!("../../../corpus/raster/fax/g3-aligned.hex");
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    let images = [
+        (grey, "/K -1", G4),
+        (grey, "/K 0 /EndOfLine true /EndOfBlock false", G3),
+        (grey, "/K 1 /EndOfLine true /EndOfBlock false", G3_2D),
+        (grey, "/K 0 /EncodedByteAlign true /EndOfBlock false", ALIGNED),
+        (grey, "/K -1 /BlackIs1 true", G4),
+        // A stencil: the drawing's black, in the fill colour.
+        ("/ImageMask true", "/K -1", G4),
+        ("/ImageMask true /Decode [1 0]", "/K -1 /BlackIs1 true", G4),
+        (
+            "/ColorSpace [/Indexed /DeviceRGB 1 <0033CCFFEE88>] /BitsPerComponent 1",
+            "/K -1 /Rows 120",
+            G4,
+        ),
+    ];
+    let (mut c, mut names) = ("0.8 0.2 0 rg ".to_owned(), String::new());
+    let mut objects = Vec::new();
+    for (i, (dict, parms, data)) in images.iter().enumerate() {
+        // At a point a sample, then two: neither sampled between pixels at 72, 150 or 300 dpi.
+        let (x, y) = (4 + 168 * (i % 3), 256 - 126 * (i / 3));
+        put(&mut c, format_args!("q 163 0 0 120 {x} {y} cm /I{i} Do Q "));
+        put(&mut names, format_args!("/I{i} {} 0 R ", 5 + i));
+        objects.push(stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 163 /Height 120 {dict} /Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /Columns 163 {parms} >>]"
+            ),
+            &format!("{}>", data.trim_end()),
+        ));
+    }
+    v.push(Fixture {
+        name: "images-fax.pdf",
+        page: format!("/MediaBox [0 0 504 384] /Resources << /XObject << {names}>> >>"),
         content: c,
         objects,
     });

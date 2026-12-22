@@ -126,6 +126,7 @@ name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
+ "paranoid-ccitt",
  "paranoid-inflate",
  "paranoid-lzw",
  "proptest",
@@ -269,14 +270,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "paranoid-ccitt"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
+
+[[package]]
 name = "paranoid-inflate"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=6422739006f6c2428d51e533886250abd1c7216d#6422739006f6c2428d51e533886250abd1c7216d"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
 
 [[package]]
 name = "paranoid-jpeg"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=6422739006f6c2428d51e533886250abd1c7216d#6422739006f6c2428d51e533886250abd1c7216d"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
 dependencies = [
  "paranoid-pixels",
 ]
@@ -284,12 +290,12 @@ dependencies = [
 [[package]]
 name = "paranoid-lzw"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=6422739006f6c2428d51e533886250abd1c7216d#6422739006f6c2428d51e533886250abd1c7216d"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
 
 [[package]]
 name = "paranoid-pixels"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=6422739006f6c2428d51e533886250abd1c7216d#6422739006f6c2428d51e533886250abd1c7216d"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=1b95ef85c281750e75dbadf1f8dea3502507f858#1b95ef85c281750e75dbadf1f8dea3502507f858"
 
 [[package]]
 name = "proptest"

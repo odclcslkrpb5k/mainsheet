@@ -227,6 +227,7 @@ pub fn render_page(
         type3_depth: 0,
         uncolored: false,
         meter: &meter,
+        filters_paid: doc.filter_work(),
         image_room: MAX_CACHED_IMAGE_BYTES,
         origin: (
             i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
@@ -396,6 +397,8 @@ struct Interp<'d, 'a, 'm> {
     type3_depth: u32,
     uncolored: bool,
     meter: &'m ContentMeter,
+    /// The document's filter work already paid for from the budget.
+    filters_paid: u64,
     /// Bytes of decoded JPEG samples the page may still keep for redrawing; past it, a JPEG is
     /// decoded again (and paid for again) each time it is drawn.
     image_room: usize,
@@ -479,7 +482,10 @@ impl Interp<'_, '_, '_> {
             self.budget.spend_usize(at.saturating_sub(read).saturating_add(OPERATOR_COST))?;
             read = at;
             match op {
-                Ok(op) => self.operator(&op, resources)?,
+                Ok(op) => {
+                    self.operator(&op, resources)?;
+                    self.pay_filters()?;
+                }
                 Err(Error::TooLarge) => return Err(Exhausted),
                 Err(_) => {
                     self.features.add(Feature::Damaged);
@@ -489,6 +495,15 @@ impl Interp<'_, '_, '_> {
         }
         // Whatever followed the last operator (comments, stray operands) was read too.
         self.budget.spend_usize(content.position().saturating_sub(read))
+    }
+
+    /// Pays for the filter work done since it was last paid for, whatever had data decoded: an
+    /// image, a font, a form, a mask, a pattern. A few bytes can name a large fax image.
+    fn pay_filters(&mut self) -> Result<(), Exhausted> {
+        let done = self.doc.filter_work();
+        let owed = done.saturating_sub(self.filters_paid);
+        self.filters_paid = done;
+        self.budget.spend(owed)
     }
 
     fn operator(&mut self, op: &Operation<'_>, resources: &Rc<Resources>) -> Result<(), Exhausted> {

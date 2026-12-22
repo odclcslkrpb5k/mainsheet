@@ -12,6 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
+paranoid-ccitt.workspace = true
 paranoid-inflate.workspace = true
 paranoid-lzw.workspace = true
 

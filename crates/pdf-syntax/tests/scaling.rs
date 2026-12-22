@@ -223,6 +223,17 @@ fn empty_deflate_blocks() {
     });
 }
 
+#[test]
+fn fax_rows_of_one_bit() {
+    // Group 4: every bit of 1 is a row like the one above, here of a byte.
+    linear("fax rows", |n| {
+        document(|p| {
+            let parms = "/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 >>";
+            p.stream(3, parms, &vec![0xFF; n]);
+        })
+    });
+}
+
 // --- repair -----------------------------------------------------------------------------------
 
 #[test]

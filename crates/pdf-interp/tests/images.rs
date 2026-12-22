@@ -593,3 +593,58 @@ fn lab_and_cal_rgb_images_convert_as_pdfium_converts_image_lines() {
     );
     assert_eq!(at(&r, 200, 200), [0, 0, 0]);
 }
+
+// Fax images.
+
+const G4: &str = include_str!("../../../corpus/raster/fax/g4.hex");
+
+/// The 163 × 120 drawing as a Group 4 image over `width × height` samples, a point each, at the
+/// page's lower left.
+fn fax(entries: &str, parms: &str, height: u32) -> Rendered {
+    let dict = format!(
+        "/Subtype /Image /Width 163 /Height {height} {entries} /Filter [/AHx /CCF] /DecodeParms [null << /K -1 /Columns 163 {parms} >>]"
+    );
+    let content = format!("0 0 1 rg q 163 0 0 {height} 0 0 cm /I Do Q");
+    let data = format!("{}>", G4.trim_end());
+    render(
+        &document(
+            content.as_bytes(),
+            "<< /XObject << /I 5 0 R >> >>",
+            &[stream(&dict, data.as_bytes())],
+        ),
+        &Options::default(),
+    )
+}
+
+/// The colour of the sample `x` from the left and `y` from the top of an image `height` high.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn sample(r: &Rendered, height: u32, x: u32, y: u32) -> [u8; 3] {
+    r.pixmap.pixel(x, 792 - height + y).unwrap().0
+}
+
+#[test]
+fn a_fax_image_is_drawn_in_its_own_polarity() {
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    // In the ring, and in the hole of it.
+    let r = fax(grey, "", 120);
+    assert!(r.features.is_empty(), "{}", r.features);
+    assert_eq!((sample(&r, 120, 14, 39), sample(&r, 120, 39, 39)), ([0; 3], [255; 3]));
+    let r = fax(grey, "/BlackIs1 true", 120);
+    assert_eq!((sample(&r, 120, 14, 39), sample(&r, 120, 39, 39)), ([255; 3], [0; 3]));
+    // As a stencil its black is painted, and its white is not.
+    let r = fax("/ImageMask true", "", 120);
+    assert_eq!((sample(&r, 120, 14, 39), sample(&r, 120, 39, 39)), ([0, 0, 255], [255; 3]));
+}
+
+#[test]
+fn a_fax_image_has_the_rows_its_height_asks_for() {
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    // Rows below the height is passed over, as both oracles do.
+    let r = fax(grey, "/Rows 20", 120);
+    assert!(r.features.is_empty(), "{}", r.features);
+    assert_eq!(sample(&r, 120, 14, 39), [0; 3]);
+    // Rows that are not there read as zeros: black, and named.
+    let r = fax(grey, "", 200);
+    assert!(r.features.contains(Feature::Damaged), "{}", r.features);
+    assert_eq!((sample(&r, 200, 39, 39), sample(&r, 200, 39, 150)), ([255; 3], [0; 3]));
+}

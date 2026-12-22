@@ -15,7 +15,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use mainsheet_filters::{Decoded, Filter, Params, Predictor};
+use mainsheet_filters::{Decoded, Fax, Filter, Params, Predictor};
 
 use crate::budget::Meter;
 use crate::lexer::Token;
@@ -116,6 +116,14 @@ impl<'a> Document<'a> {
             cache.clear();
         }
         self.meter.renew(work_allowance(self.data, self.limits), self.limits.max_total_decoded);
+    }
+
+    /// The work filters have metered in decoding this document's streams so far, in units of about
+    /// a nanosecond (deflate's blocks, fax data's rows and bits). It is drawn from the document's
+    /// allowance; a caller with a budget of its own charges the difference across what it did.
+    #[must_use]
+    pub fn filter_work(&self) -> u64 {
+        self.meter.filtered()
     }
 
     /// The limits this document was opened with.
@@ -317,7 +325,7 @@ impl<'a> Document<'a> {
     #[must_use]
     pub fn image_data(&self, stream: &Stream) -> ImageData {
         let mut resolved = stream.clone();
-        for key in [&b"Filter"[..], b"DecodeParms"] {
+        for key in [&b"Filter"[..], b"DecodeParms", b"Height"] {
             if let Some(value @ Object::Ref(_)) = stream.dict.get(key) {
                 let value = self.resolve(value).unwrap_or(Object::Null);
                 resolved.dict.0.push((Name(key.to_vec()), value));
@@ -333,10 +341,12 @@ impl<'a> Document<'a> {
         self.split_codec(data, stream)
     }
 
-    /// An inline image's filters and their parameters, under their full names.
+    /// An inline image's filters, their parameters and its height, under their full names.
     fn inline_filters(&self, dict: &Dict) -> Dict {
         let mut entries = Vec::new();
-        for (full, short) in [(&b"Filter"[..], &b"F"[..]), (b"DecodeParms", b"DP")] {
+        for (full, short) in
+            [(&b"Filter"[..], &b"F"[..]), (b"DecodeParms", b"DP"), (b"Height", b"H")]
+        {
             if let Some(value) = dict.get(full).or_else(|| dict.get(short)) {
                 let value = self.resolve(value).unwrap_or(Object::Null);
                 entries.push((Name(full.to_vec()), value));
@@ -521,7 +531,7 @@ pub(crate) fn decode_stream(
     let mut problem = None;
     for (i, &filter) in filters.iter().enumerate() {
         let dict = params.get(i).copied().flatten();
-        let filter_params = match filter_params(dict) {
+        let filter_params = match filter_params(dict, stream.dict.int(b"Height")) {
             Ok(p) => p,
             Err(e) => return fail(e),
         };
@@ -539,6 +549,7 @@ pub(crate) fn decode_stream(
             &mut blocks,
         );
         meter.spend_decoded(decoded.data.len());
+        meter.count_filtered(blocks);
         let blocks = usize::try_from(blocks).unwrap_or(usize::MAX);
         if !meter.work(current.len().saturating_add(decoded.data.len()).saturating_add(blocks)) {
             return fail(mainsheet_filters::Error::OutputLimit { limit });
@@ -552,15 +563,27 @@ pub(crate) fn decode_stream(
     Decoded { data: current, problem }
 }
 
-fn filter_params(parms: Option<&Dict>) -> Result<Params, mainsheet_filters::Error> {
-    let Some(p) = parms else { return Ok(Params::default()) };
+/// A filter's parameters. `height` is the image's, if the stream is one: the rows wanted of
+/// fax data, whatever its own `Rows` says.
+fn filter_params(
+    parms: Option<&Dict>,
+    height: Option<i64>,
+) -> Result<Params, mainsheet_filters::Error> {
+    let mut fax = Fax { rows: height.unwrap_or(0), ..Fax::default() };
+    let Some(p) = parms else { return Ok(Params { fax, ..Params::default() }) };
+    let is = |key: &[u8]| matches!(p.get(key), Some(Object::Bool(true)));
+    fax.k = p.int(b"K").unwrap_or(fax.k);
+    fax.columns = p.int(b"Columns").unwrap_or(fax.columns);
+    fax.rows = height.or_else(|| p.int(b"Rows")).unwrap_or(0);
+    fax.byte_align = is(b"EncodedByteAlign");
+    fax.black_is_1 = is(b"BlackIs1");
     let predictor = Predictor::from_params(
         p.int(b"Predictor").unwrap_or(1),
         p.int(b"Colors").unwrap_or(1),
         p.int(b"BitsPerComponent").unwrap_or(8),
         p.int(b"Columns").unwrap_or(1),
     )?;
-    Ok(Params { predictor, early_change: p.int(b"EarlyChange").unwrap_or(1) != 0 })
+    Ok(Params { predictor, early_change: p.int(b"EarlyChange").unwrap_or(1) != 0, fax })
 }
 
 /// Parses an object stream (§7.5.7): `/N` pairs of object number and offset, then the objects

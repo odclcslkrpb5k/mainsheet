@@ -13,15 +13,18 @@
 //! PDF stream filters (ISO 32000-2 §7.4) for untrusted input (docs/plan.md §5).
 //!
 //! Each decoder caps its output at the caller's `limit`, keeps everything decoded before a
-//! problem, and reports the problem in [`Decoded::problem`]. Image-only filters (DCT, JPX,
-//! `CCITTFax`, JBIG2) are not here: they are later milestones and report [`Error::Unsupported`].
+//! problem, and reports the problem in [`Decoded::problem`]. Image-only filters (DCT, JPX, JBIG2)
+//! are not here, and report [`Error::Unsupported`]; `CCITTFax`, whose output is plain rows of
+//! bits, is.
 
 use std::fmt;
 
 mod ascii;
+mod fax;
 mod predictor;
 mod run_length;
 
+pub use fax::Fax;
 pub use predictor::Predictor;
 
 /// A stream filter, by its PDF name.
@@ -32,7 +35,8 @@ pub enum Filter {
     Ascii85,
     AsciiHex,
     RunLength,
-    /// A filter this crate does not decode (DCT, JPX, `CCITTFax`, JBIG2, Crypt, or unknown).
+    CcittFax,
+    /// A filter this crate does not decode (DCT, JPX, JBIG2, Crypt, or unknown).
     Other,
 }
 
@@ -46,6 +50,7 @@ impl Filter {
             b"ASCII85Decode" | b"A85" => Self::Ascii85,
             b"ASCIIHexDecode" | b"AHx" => Self::AsciiHex,
             b"RunLengthDecode" | b"RL" => Self::RunLength,
+            b"CCITTFaxDecode" | b"CCF" => Self::CcittFax,
             _ => Self::Other,
         }
     }
@@ -58,11 +63,13 @@ pub struct Params {
     pub predictor: Option<Predictor>,
     /// LZW only: code widths grow one code early (the default, 1).
     pub early_change: bool,
+    /// `CCITTFax` only.
+    pub fax: Fax,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { predictor: None, early_change: true }
+        Self { predictor: None, early_change: true, fax: Fax::default() }
     }
 }
 
@@ -92,6 +99,8 @@ pub enum Error {
     BadRowFilter {
         row: usize,
     },
+    /// Fax data that is damaged or ends early; the rows it gave were kept.
+    DamagedFax,
     /// The filter is not one this crate decodes.
     Unsupported,
 }
@@ -107,6 +116,7 @@ impl fmt::Display for Error {
             Self::AllocationFailed => f.write_str("memory for the output could not be reserved"),
             Self::BadPredictor => f.write_str("invalid predictor parameters"),
             Self::BadRowFilter { row } => write!(f, "an invalid PNG row filter in row {row}"),
+            Self::DamagedFax => f.write_str("damaged fax data"),
             Self::Unsupported => f.write_str("a filter this decoder does not handle"),
         }
     }
@@ -135,8 +145,10 @@ pub fn decode(filter: Filter, params: &Params, input: &[u8], limit: usize) -> De
 
 /// [`decode`], with Flate's deflate blocks charged as they are read against `max_work` and added
 /// to `work` (paranoid-inflate's meter: an empty dynamic block is about 11 bytes and three table
-/// builds, some 50 times an ordinary byte's cost). The bytes read and written are the caller's to
-/// charge. Past the allowance, Flate stops with [`Error::Flate`] of `WorkLimit`.
+/// builds, some 50 times an ordinary byte's cost), and fax data's rows and bits likewise (a row
+/// can be one bit). The bytes read and written are the caller's to
+/// charge. Past the allowance, Flate stops with [`Error::Flate`] of `WorkLimit`, and fax
+/// data with [`Error::OutputLimit`].
 #[must_use]
 pub fn decode_metered(
     filter: Filter,
@@ -170,6 +182,7 @@ pub fn decode_metered(
         Filter::Ascii85 => ascii::decode_85(input, limit),
         Filter::AsciiHex => ascii::decode_hex(input, limit),
         Filter::RunLength => run_length::decode(input, limit),
+        Filter::CcittFax => params.fax.decode(input, limit, max_work, work),
         Filter::Other => return Decoded::new(Vec::new(), Some(Error::Unsupported)),
     };
     match (filter, params.predictor) {

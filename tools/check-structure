@@ -116,7 +116,7 @@ for dir in "${product_crates[@]}"; do
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
-  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-lzw; do
+  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-lzw paranoid-ccitt; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
   if grep -q '^mainsheet-display ' <<<"$tree"; then
