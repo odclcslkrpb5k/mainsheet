@@ -1,5 +1,6 @@
-# Minimum non-ignored tests per test binary (tools/check-test-floor). Raise a floor when tests are
-# added; lowering one is a decision to record in the commit message.
+# Tests per test binary, ignored ones apart (rust-checks test-floor): exactly as many as there are.
+# `./dev rust-checks test-floor --record` writes them; a lower count is a decision to record in the
+# commit message.
 mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
 mainsheet-color::cie 3
@@ -8,6 +9,7 @@ mainsheet-color::function 6
 mainsheet-color::icc 3
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-filters::filters 23
+mainsheet-filters::memory 1
 mainsheet-font::cff 29
 mainsheet-font::encoding 2
 mainsheet-font::fuel 2

@@ -183,7 +183,7 @@ You need only Docker. Everything else runs in a pinned container.
 ```sh
 ./check                        # the one gate (21 steps); stamps the tree so it can be pushed
 ./dev cargo test               # any command, in the dev container
-./dev tools/prove-checks       # plants one bug per control; each must fail the gate at its step
+./dev prove-checks             # plants one bug per control; each must fail the gate at its step
 ./dev tools/fuzz 60            # fuzz every target for 60 s each
 tools/soak 8h                  # fuzz every target at once for hours: all cores but one, memory capped
 ./dev tools/corpus-fetch --hostile && tools/hostile-check   # judge the known-hostile set, offline

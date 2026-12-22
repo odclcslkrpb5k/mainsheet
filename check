@@ -23,10 +23,8 @@ step() {
   "$@"
 }
 
-# CD-7: no hidden characters in tracked text: C0 controls but tab, newline and carriage return;
-# DEL; the Unicode bidirectional and zero-width characters that make source read differently
-# from how it compiles; a BOM. Bytes are matched, so a file that is not valid UTF-8 cannot stop
-# the scan partway. Image files git sees as binary are skipped; a source file holding a NUL is not.
+# Tracked files less the images, fonts and documents git sees as binary: what the secret scan and
+# the script check read. (A source file holding a NUL is not left out.)
 text_files() {
   local info path
   while IFS=$'\t' read -r -d '' info path; do
@@ -37,15 +35,11 @@ text_files() {
   done < <(git ls-files -z --eol)
 }
 
+# CD-7: no invisible character stands in a file as itself. The fonts and photos are passed over
+# only while they are binary. PDFs are left out by name, since some hold bytes that are not UTF-8
+# and no NUL; so are the fuzz seeds, which are arbitrary bytes.
 hidden_characters() {
-  # shellcheck disable=SC2016 # perl code, quoted for perl
-  text_files | grep -zv '^fuzz/seeds/' | xargs -0 -r perl -ne '
-    if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]|\xE2\x80[\x8B-\x8F\xAA-\xAE]|\xE2\x81[\xA0-\xA4\xA6-\xA9]|\xEF\xBB\xBF/) {
-      printf "%s:%d: hidden character\n", $ARGV, $.;
-      $bad = 1;
-    }
-    close ARGV if eof;
-    END { $? ||= $bad ? 1 : 0 }'
+  rust-checks hidden-chars --binary '*.ttf' --binary '*.jpg' ':!*.pdf' ':!fuzz/seeds'
 }
 
 # SH-12: no shaped secrets in what would be pushed: cloud and GitHub tokens, Slack and OpenAI-style
@@ -111,7 +105,7 @@ format() {
 
 tests() {
   cargo nextest run --locked --no-fail-fast
-  tools/check-test-floor
+  rust-checks test-floor
 }
 
 # Both lockfiles describe their graphs as they stand: a new crate or dependency updates them.
@@ -140,12 +134,15 @@ committable_tree() {
 }
 tree=$(committable_tree || true)
 
+step "tool reviews" rust-checks tool-reviews Dockerfile 'PARANOID_TOOLS_REV='
+step "workspace lints" rust-checks workspace-lints
 step "structure" tools/check-structure
+step "explained constants" rust-checks constants --strict ':!crates/lint-canary'
 step "lockfiles current" lockfiles
 step "hidden characters" hidden_characters
 step "secrets" secrets
 step "shell scripts (shellcheck)" shell_scripts
-step "plants still apply" tools/prove-checks --applies-only
+step "plants still apply" prove-checks --applies-only
 step "push guard" .claude/hooks/test-guard-push
 step "wait guard" .claude/hooks/test-guard-wait
 step "format" format
@@ -153,7 +150,7 @@ step "clippy" clippy
 step "lint canary" tools/lint-canary
 step "dependencies (cargo-deny, whole graph)" tools/deny
 step "third-party notices" tools/third-party --check
-step "panic sites (reviewed inventory)" tools/panic-sites --check
+step "panic sites (reviewed inventory)" panic-sites --check
 step "tests" tests
 step "release build" release_build
 step "dispatcher" tools/test-dispatcher

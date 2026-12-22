@@ -1,22 +1,7 @@
-#!/usr/bin/env bash
-# Proves each gate control still bites (TS-5 for checkers): plants one bug per control in a copy
-# of the tree and asserts that ./check fails, at that control's step, for that reason.
-#   ./dev tools/prove-checks [--applies-only] [--shard K/N] [plant-name...]
-#
-# --applies-only checks only that each plant still changes the code, without running the gate:
-# seconds, so the gate runs it.
-#
-# One copy serves every plant in turn: before each, only files that differ from the tree are
-# rewritten (and whatever a plant added is removed), so cargo rebuilds only what changed. The copy
-# and its build cache stay under .cache/plants (TS-8). Framework adapted from Cartouche's and
-# Jackstay's tools/prove-checks.
-# shellcheck disable=SC2329 # each plant_* function is called by name, below
-set -euo pipefail
-IFS=$'\n\t'
-
-cd "$(dirname "$0")/.."
-root=$PWD
-work=.cache/plants
+# shellcheck shell=bash
+# shellcheck disable=SC2329 # prove-checks calls each function by its name
+# The planted bugs: one function each, run at the top of a copy of the tree. tools/plants.txt says
+# which gate step must catch each, and why.
 
 # --- structure -----------------------------------------------------------------------------
 # Necessary unsafe, not an empty block: an empty `unsafe {}` fails through unused_unsafe whether
@@ -27,6 +12,23 @@ plant_unsafe_call() {
 }
 plant_constant_unexplained() {
   printf '\npub const PLANTED_SEED: u64 = 0x9e37_79b9_7f4a_7c15;\n' >> crates/bytes/src/lib.rs
+}
+plant_constant_unexplained_in_a_test() {
+  printf '\nconst PLANTED_LIMIT: usize = 4096;\n' >> crates/bytes/tests/reader.rs
+}
+plant_unreviewed_tool_revision() {
+  sed -i -E 's/^(ARG PARANOID_TOOLS_REV=).*/\10123456789abcdef0123456789abcdef01234567/' Dockerfile
+}
+plant_render_crate_not_listed_for_panics() {
+  sed -i '/^mainsheet-font$/d' tools/panic-crates.txt
+}
+plant_predictor_copy_infallible() {
+  # In debug builds only, as the tests run: a release build would first show in the panic sites.
+  sed -i '/hundreds of megabytes/,/^        }$/ s/^        if out\.try_reserve_exact(data\.len())\.is_err() {$/        if cfg!(debug_assertions) {\n            out.reserve_exact(data.len());\n        } else if out.try_reserve_exact(data.len()).is_err() {/' crates/filters/src/predictor.rs
+}
+plant_infallible_allocation() {
+  # In a release build only, in a decoder, sized by the file: what a tiny JPEG once did.
+  sed -i 's/^                let mut data = image\.data;$/&\n                if cfg!(not(debug_assertions)) {\n                    data.append(\&mut vec![0u8; image.stride]);\n                }/' crates/filters/src/fax.rs
 }
 plant_unsafe_exception() {
   printf '\n#[expect(unsafe_code, reason = "planted")]\npub fn planted() {}\n' >> crates/sandbox/src/lockdown.rs
@@ -387,10 +389,9 @@ plant_panic_abort() {
   sed -i 's/^cargo build --release --locked -p mainsheet-cp3 --quiet$/CARGO_PROFILE_RELEASE_PANIC=abort &/' tools/cp3
 }
 plant_unwinder_not_warmed() {
-  sed -i '/^    let _warmed = std::panic::catch_unwind(|| panic!("unwinder warm-up"));$/d' \
-    crates/sandbox/src/lockdown.rs
-  sed -i '/^    #\[expect(clippy::panic, reason = "the warm-up panic, caught at once")\]$/d' \
-    crates/sandbox/src/lockdown.rs
+  # The proof's program never prepares for panics. (In the sandbox crate it would first show in the
+  # panic sites; the call stays in its place, or it would show in the order of the steps.)
+  sed -i 's/^    lockdown::prepare_panics(2);$/    if std::env::args().len() > 99 {\n        lockdown::prepare_panics(2);\n    }/' crates/sandbox-proof/src/main.rs
 }
 plant_filter_never_installed() {
   # In the glibc release build only: the end-to-end tests would find it in their debug build.
@@ -456,253 +457,3 @@ plant_respawns_unbounded() {
 plant_framebuffer_unsealed() {
   sed -i '/^    sys::add_seals(fd.as_raw_fd(), FRAMEBUFFER_SEALS)?;$/d' crates/sandbox/src/memfd.rs
 }
-
-# name | the gate step it must fail at | an extended regex its log must match, so a plant that
-# fails for another reason (no network, an unrelated advisory) is not counted as proof
-plants=(
-  "unsafe_call|structure|unsafe outside the allowed files"
-  "unsafe_exception|structure|expected [0-9]+ unsafe_code exception\\(s\\), found [0-9]+"
-  "no_panic_block_weakened|structure|crates/bytes/src/lib.rs: does not start with the no-panic block"
-  "crate_without_workspace_lints|structure|crates/planted/Cargo.toml: missing"
-  "crate_not_in_default_members|structure|crates/bytes is not in default-members"
-  "member_profile|structure|crates/bytes/Cargo.toml: \[profile\] belongs in the root manifest"
-  "inexact_pin|structure|not an exact pin: proptest"
-  "member_own_version|structure|crates/bytes/Cargo.toml: dependency not inherited"
-  "runtime_dependency|structure|mainsheet-bytes depends on third-party crates at run time"
-  "expired_waiver|structure|waiver expired"
-  "lockdown_reordered|structure|lockdown steps out of order"
-  "lockfile_drift|structure|cannot update the lock file .* because --locked was passed"
-  "hidden_character|hidden characters|crates/bytes/src/lib.rs:[0-9]+: hidden character"
-  "nul_in_source|hidden characters|crates/bytes/src/lib.rs:[0-9]+: hidden character"
-  "private_key_committed|secrets|docs/planted-key.txt:1:"
-  "unquoted_shell_variable|shell scripts \(shellcheck\)|SC2086"
-  "script_not_executable|shell scripts \(shellcheck\)|tools/wait-for: committed as 100644, not executable"
-  "push_guard_allows_no_verify|push guard|FAIL: expected deny, got allow"
-  "push_guard_allows_force|push guard|FAIL: expected deny, got allow: git push --force"
-  "unformatted|format|^Diff in .*/crates/bytes/src/lib.rs"
-  "indexing_in_bytes|clippy|indexing may panic"
-  "arithmetic_in_bytes|clippy|arithmetic operation that can potentially result in unexpected side-effects"
-  "unwrap_in_sandbox|clippy|used .unwrap\(\). on an .Option. value"
-  "hashmap_in_bytes|clippy|use of a disallowed type .std::collections::HashMap."
-  "println_in_sandbox|clippy|use of .println!."
-  "misspelled_lint|clippy|unknown lint: .clippy::dbg_macroo."
-  "lint_without_canary|lint canary|configured lints \(<\) and canary markers \(>\) differ"
-  "lint_group_without_priority|lint canary|lint groups need a negative priority"
-  "disallowed_license_in_dev_dependency|dependencies \(cargo-deny, whole graph\)|MPL-2.0"
-  "advisory_in_dev_dependency|dependencies \(cargo-deny, whole graph\)|RUSTSEC-2020-0071"
-  "stale_third_party_notices|third-party notices|THIRD-PARTY-NOTICES.md is out of date"
-  "failing_test|tests|planted"
-  "deleted_test|tests|has [0-9]+ tests, floor is [0-9]+"
-  "take_reads_one_short|tests|reads_in_order_and_reports_the_end|any_sequence_of_reads_stays_in_bounds"
-  "filter_allows_fd3|tests|allows_only_reads_and_writes_on_the_three_standard_descriptors"
-  "arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded"
-  "lzw_early_change_ignored|tests|round_trips"
-  "flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build"
-  "cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered"
-  "fuzz_lock_stale|lockfiles current|lock"
-  "icc_gamma_inverted|tests|matrix_profiles_convert_as_pdfium_drew_them"
-  "fax_polarity_ignored|tests|a_fax_image_is_drawn_in_its_own_polarity|every_fax_coding_gives_the_same_picture"
-  "filter_work_unpaid|tests|inline fax images: a budget unit costs"
-  "fax_rows_uncharged|tests|fax_data_is_bounded_by_the_limit_and_the_work_allowed"
-  "tiling_paints_itself|tests|a_pattern_painting_with_itself_ends"
-  "tiling_colour_leaks|tests|an_uncoloured_cell_takes_the_colour_it_is_selected_with"
-  "layer_opacity_lost|tests|a_cell_repeats_by_its_steps_and_its_gaps_show_what_is_beneath"
-  "tiling_places_uncharged|tests|each_place_a_cell_repeats_at_is_charged"
-  "shading_extends_unasked|tests|an_axial_shading_runs_along_its_axis_and_extends_only_when_asked"
-  "pattern_follows_cm|tests|a_pattern_is_placed_from_the_page_whatever_cm_does"
-  "mesh_vertices_uncharged|tests|(triangles|lattices): a budget unit costs"
-  "mesh_pixels_uncharged|tests|large (triangles|patches): a budget unit costs"
-  "shading_function_uncharged|tests|function shadings: a budget unit costs"
-  "cie_white_not_inverted|tests|cal_rgb_matches_what_pdfium_drew"
-  "indexed_range_ignored|tests|lab_and_cal_rgb_are_drawn_as_pdfium_draws_them"
-  "function_sample_step_lost|tests|the_probe_functions_give_what_pdfium_drew"
-  "function_sub_reversed|tests|every_operator_does_what_postscript_says"
-  "tint_fill_uncharged|tests|tint transforms: a budget unit costs"
-  "tint_samples_uncharged|tests|tinted images: a budget unit costs"
-  "codec_threads_enabled|structure|the threads feature of a paranoid codec is on"
-  "png_up_uses_left|tests|png_up_rows_and_predictor_parameters|png_rows_round_trip"
-  "xref_prev_loop_unguarded|tests|a_prev_loop_ends"
-  "repair_disabled|tests|wrong_offsets_are_repaired_by_scanning|a_file_with_no_table_at_all_is_repaired"
-  "nesting_unlimited|tests|nesting_past_the_limit_is_refused_not_a_stack_overflow"
-  "page_cycle_unguarded|tests|a_page_tree_cycle_ends_and_keeps_the_pages_found"
-  "decode_budget_ignored|tests|the_decode_budget_spans_every_stream"
-  "free_entries_dropped|tests|a_freed_object_stays_freed_and_generations_must_match"
-  "generation_unchecked|tests|a_freed_object_stays_freed_and_generations_must_match"
-  "lengths_resolved_recursively|tests|a_chain_of_indirect_lengths_does_not_recurse"
-  "repair_unwindowed|tests|repair_is_linear_in_unterminated_objects"
-  "length_check_scans_comments|tests|wrong_lengths_find_endstream_without_rescanning"
-  "dict_keys_deduplicated_quadratically|tests|wide dictionary: cost per byte grew"
-  "xref_row_zero_unguarded|panic sites (reviewed inventory)|xref::stream_section -> core::panicking::panic_fmt"
-  "path_default_not_finite|tests|a_default_path_is_drawable"
-  "join_on_the_inner_side|tests|joins_differ_at_a_corner"
-  "rect_clip_drops_edges|tests|a_rectangle_clip_shows_every_pixel_it_touches"
-  "raster_clamp_restored|panic sites \(reviewed inventory\)|raster: <f64>::clamp -> core::panicking::panic_fmt"
-  "cmyk_inks_swapped|tests|cmyk_converts_as_pdfium_shows_it"
-  "inline_data_keeps_its_separator|tests|an_inline_image_carries_its_dictionary_and_data"
-  "bytes_read_free|tests|a budget unit costs"
-  "constant_unexplained|structure|PLANTED_SEED"
-  "overflow_checks_off|panic and overflow behaviour \(CP-3\)|overflow +exit 44, wanted 101"
-  "panic_abort|panic and overflow behaviour \(CP-3\)|contained +exit 134, wanted 0"
-  "unwinder_not_warmed|sandbox proof \(glibc and static musl\)|FAIL  catch-unwind"
-  "filter_never_installed|sandbox proof \(glibc and static musl\)|not under its seccomp filter"
-  "descriptor_kinds_ignored|sandbox proof \(glibc and static musl\)|FAIL  stderr-null"
-  "descriptors_not_closed|sandbox proof \(glibc and static musl\)|FAIL  leaked-fd +ready line was .lockdown failed: unexpected descriptors"
-  "broken_fuzz_target|fuzz targets \(check, cargo-deny\)|this function takes 1 argument but 2 arguments were supplied"
-  "installer_ignores_signature|install \(signed release, into a throwaway prefix, and out\)|a release signed by another key: the install succeeded"
-  "viewer_links_raster|structure|mainsheet-pdf links document code: mainsheet-raster"
-  "x11rb_outside_display|structure|crates/viewer/Cargo.toml: only crates/display may use x11rb"
-  "unsafe_crate_unreviewed|structure|reviewed-unsafe lists .*, linked with unsafe: .*gethostname"
-  "helper_lockdown_reordered|structure|crates/pdf-render: lockdown steps out of order"
-  "frame_before_expose|time to first frame \(counters, under Xvfb\)|2 frames presented, not 1"
-  "dispatcher_reads_past_a_kib|dispatcher|%PDF- past the first KiB was accepted"
-  "confinement_unchecked|tests|a_helper_that_is_not_confined_is_never_given_the_go_ahead"
-  "reply_id_unchecked|tests|answers_that_do_not_match_the_question_end_the_helper"
-  "respawns_unbounded|tests|a_helper_that_crashes_every_time_is_not_restarted_for_ever"
-  "framebuffer_unsealed|tests|a_framebuffer_is_writable_and_its_size_is_fixed"
-  "truetype_composites_unlimited|tests|a_glyph_that_includes_itself_stops_at_the_depth_limit"
-  "cff_subrs_unlimited|tests|recursion_and_overflow_are_refused"
-  "type1_subrs_unlimited|tests|hostile_fonts_are_refused_or_bounded"
-  "type3_nesting_unlimited|tests|a_type3_glyph_showing_itself_stops_and_is_reported"
-  "type3_uncoloured_ignored|tests|an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own"
-  "image_samples_underpaid|tests|a budget unit costs"
-  "image_side_unbounded|tests|dictionaries_that_describe_no_image_are_damaged"
-  "image_converted_whole|tests|only_the_part_that_shows_is_converted"
-  "stencil_paints_ones|tests|a_stencil_mask_paints_the_fill_colour_where_samples_are_zero"
-  "jpeg_allowance_unbounded|tests|a_decode_stops_at_what_the_page_has_left"
-  "jpeg_memory_unbounded|tests|a_progressive_jpeg_too_large_to_hold_is_refused_before_allocating"
-  "adobe_marker_ignored|tests|an_adobe_marker_decides_the_transform_over_colour_transform"
-  "jpeg_scale_ignored|tests|a_jpeg_drawn_at_half_its_size_is_decoded_at_half_scale"
-  "smoothing_unbounded|tests|an_image_enlarged_up_to_twice_is_smoothed_as_mupdf_smooths"
-  "release_takes_any_programs|install \(signed release, into a throwaway prefix, and out\)|took programs the stamp does not name"
-  "installer_ignores_checksums|install \(signed release, into a throwaway prefix, and out\)|a tampered program: the install succeeded"
-)
-
-# Plants that rewrite what another plant matches: with the first in place, the gate's "plants
-# still apply" step skips the second (it would be stranded by the plant, not by a code change).
-strands=(
-  "misspelled_lint:lint_without_canary"
-)
-is_stranded() {
-  local pair
-  for pair in "${strands[@]}"; do
-    [[ "$pair" == "${MAINSHEET_PLANTED:-}:$1" ]] && return 0
-  done
-  return 1
-}
-applies_only=0
-if [[ "${1:-}" == --applies-only ]]; then
-  applies_only=1
-  shift
-fi
-shard=""
-if [[ "${1:-}" == --shard ]]; then
-  shard=${2:?--shard needs K/N}
-  shift 2
-  if ! [[ "$shard" =~ ^([0-9]+)/([0-9]+)$ ]] ||
-    ((BASH_REMATCH[1] < 1 || BASH_REMATCH[1] > BASH_REMATCH[2])); then
-    printf 'bad shard: %s\n' "$shard"
-    exit 2
-  fi
-fi
-selected=("$@")
-in_shard() {
-  [[ -z "$shard" ]] && return 0
-  local k=${shard%/*} n=${shard#*/}
-  (($1 % n == k - 1))
-}
-
-copy="$work/tree"
-((applies_only)) && copy="$work/applies"
-# One run at a time in a copy: two would plant in each other's tree and prove nothing
-# (2026-12-21). The lock goes when this process ends, however it ends.
-mkdir -p "$work"
-exec 9>"$copy.lock"
-flock --nonblock 9 || { printf 'prove-checks: another run is using %s\n' "$copy" >&2; exit 2; }
-# Makes the copy hold exactly the tree's tracked files, as a repository with all of them staged.
-# A file is rewritten only if it differs, so it keeps its time otherwise and cargo sees no change.
-# The mode is copied too: a plant may change it, and the next plant must start from the tree's.
-sync_copy() {
-  local f
-  local -A tracked=()
-  mkdir -p "$copy"
-  [[ -d "$copy/.git" ]] || git -C "$copy" init --quiet
-  git -C "$copy" clean -fdq
-  while IFS= read -r -d '' f; do
-    tracked[$f]=1
-    if ! cmp -s -- "$f" "$copy/$f"; then
-      mkdir -p -- "$copy/$(dirname -- "$f")"
-      cp -- "$f" "$copy/$f"
-    fi
-    chmod --reference="$f" -- "$copy/$f"
-  done < <(git ls-files -z)
-  while IFS= read -r -d '' f; do
-    [[ -n "${tracked[$f]:-}" ]] || rm -f -- "$copy/$f"
-  done < <(git -C "$copy" ls-files -z)
-  find "$copy" -mindepth 1 \( -path "$copy/.git" -o -path "$copy/.cache" \) -prune \
-    -o -type d -empty -print0 | xargs -0 -r rmdir -p --ignore-fail-on-non-empty 2>/dev/null || true
-  git -C "$copy" add --all
-}
-is_selected() {
-  local s
-  ((${#selected[@]} == 0)) && return 0
-  for s in "${selected[@]}"; do [[ "$s" == "$1" ]] && return 0; done
-  return 1
-}
-for s in "${selected[@]}"; do
-  known=0
-  for entry in "${plants[@]}"; do [[ "${entry%%|*}" == "$s" ]] && known=1; done
-  if ((!known)); then printf 'unknown plant: %s\n' "$s"; exit 2; fi
-done
-
-failures=0
-ran=0
-index=-1
-for entry in "${plants[@]}"; do
-  index=$((index + 1))
-  name=${entry%%|*}
-  rest=${entry#*|}
-  want=${rest%%|*}
-  reason=${rest#*|}
-  if ! is_selected "$name" || ! in_shard "$index"; then continue; fi
-  if ((applies_only)) && [[ "$name" == "${MAINSHEET_PLANTED:-}" ]]; then continue; fi
-  if ((applies_only)) && is_stranded "$name"; then continue; fi
-  ran=$((ran + 1))
-  log="$work/$name.log"
-  sync_copy
-  before=$(git -C "$copy" write-tree)
-  (cd "$copy" && "plant_$name")
-  git -C "$copy" add --all
-  # A plant whose pattern no longer matches the code changes nothing, and would "fail" only
-  # because the gate passed: say so plainly.
-  if [[ "$(git -C "$copy" write-tree)" == "$before" ]]; then
-    printf 'FAIL  %-38s the plant changed nothing: its pattern no longer matches the code\n' "$name"
-    failures=1
-    continue
-  fi
-  ((applies_only)) && continue
-  set +e
-  # The gate's own "plants still apply" step skips the plant already in place (it cannot apply
-  # twice).
-  # A ceiling per run: a plant that makes the gate hang must show as a failure, not stall here.
-  (cd "$copy" && MAINSHEET_PLANTED="$name" timeout 1200 ./check) >"$log" 2>&1
-  status=$?
-  set -e
-  got=$(grep '^== ' "$log" | tail -1 | sed 's/^== //' || true)
-  want_plain=${want//\\/}
-  # A passing test's line names the test too: it must not count as the reason (found by the
-  # paranoid-typescript session, 2026-12-21).
-  failing=$(grep -Ev '^[[:space:]]*(PASS|SLOW|START) |\.\.\. ok$' "$log" || true)
-  if ((status != 0)) && [[ "$got" == "$want_plain" ]] && grep -Eq "$reason" <<<"$failing"; then
-    printf 'ok    %-38s exit %d at "%s"\n' "$name" "$status" "$got"
-  else
-    printf 'FAIL  %-38s exit %d at "%s", wanted a failure at "%s" matching /%s/ (log: %s)\n' \
-      "$name" "$status" "$got" "$want_plain" "$reason" "$log"
-    grep -E 'panicked at|FAILED|FAIL |^error|structure:' "$log" | head -12 | sed 's/^/      /' || true
-    failures=1
-  fi
-done
-cd "$root"
-sync_copy
-if ((ran == 0)); then printf 'no plants ran\n'; exit 2; fi
-((applies_only)) && ((failures == 0)) && printf 'every one of %d plants still applies\n' "$ran"
-exit "$failures"

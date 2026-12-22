@@ -62,5 +62,4 @@ exec docker run --rm --init "${tty[@]}" "${limits[@]}" \
   -e HOME=/tmp \
   -e CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-auto}" \
   -e MAINSHEET_VERSION="${MAINSHEET_VERSION:-}" \
-  -e MAINSHEET_PLANTED="${MAINSHEET_PLANTED:-}" \
   "$image" "$@"

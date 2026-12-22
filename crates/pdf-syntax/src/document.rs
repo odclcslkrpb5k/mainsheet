@@ -512,7 +512,11 @@ pub(crate) fn decode_stream(
         return fail(mainsheet_filters::Error::OutputLimit { limit: meter.decoded_remaining() });
     }
     meter.spend_decoded(raw.len());
-    let mut current = raw.to_vec();
+    let mut current = Vec::new();
+    if current.try_reserve_exact(raw.len()).is_err() {
+        return fail(mainsheet_filters::Error::AllocationFailed);
+    }
+    current.extend_from_slice(raw);
     let filters: Vec<Filter> = match stream.dict.get(b"Filter") {
         Some(Object::Name(n)) => vec![Filter::from_name(n.as_bytes())],
         Some(Object::Array(a)) => {

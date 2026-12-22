@@ -58,6 +58,16 @@ RUN : mainsheet-dev \
  && rm -f deny.tgz nextest.tgz mutants.tgz \
  && cargo deny --version && cargo nextest --version && cargo mutants --version
 
+# The family standard's own gate tools (docs/tool-reviews.md), built from a reviewed commit: the
+# planted-bug runner, the panic inventory and the small checks. The gate refuses a commit here with
+# no review on record.
+ARG PARANOID_TOOLS_REV=15ccb14763ffa8fcf5cf26bbd9bac6c45b5b4655
+RUN : mainsheet-dev \
+ && cargo install --quiet --locked --root /usr/local \
+      --git https://github.com/odclcslkrpb5k/paranoid-typescript --rev "${PARANOID_TOOLS_REV}" \
+      prove-checks panic-sites rust-checks \
+ && rm -rf /opt/cargo/registry /opt/cargo/git
+
 # Fuzzing (TS-16): cargo-fuzz built at an exact version with its own lockfile, and one pinned
 # nightly used only by it (libFuzzer needs -Z flags).
 ARG FUZZ_NIGHTLY=nightly-2026-12-15

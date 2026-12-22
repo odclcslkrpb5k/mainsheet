@@ -629,6 +629,17 @@ fn rate(class: &Class, options: &Options) -> (f64, bool, usize, u64) {
     }
 }
 
+/// How many times the cheapest class's cost a unit may cost in the dearest.
+const MOST: f64 = 16.0;
+/// Times a class that seems to pass that is measured again, if it passes it by less than noise
+/// could make it (three times has been seen).
+const REMEASURED: usize = 4;
+const NOISE: f64 = 4.0;
+
+fn cheapest(rates: &[(&str, f64, bool)]) -> f64 {
+    rates.iter().map(|r| r.1).fold(f64::INFINITY, f64::min)
+}
+
 #[test]
 fn every_class_spends_its_budget_at_a_similar_rate() {
     let options = Options { budget: 1 << 20, budget_per_pixel: 0, ..Options::default() };
@@ -644,12 +655,25 @@ fn every_class_spends_its_budget_at_a_similar_rate() {
         }
         rates.push((class.name, per_unit, exhausted));
     }
-    let cheapest = rates.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
-    for (name, per_unit, _) in &rates {
-        assert!(
-            per_unit / cheapest < 16.0,
-            "{name}: a budget unit costs {per_unit:.1} ns, {:.0}x the cheapest",
-            per_unit / cheapest
-        );
+    // A class that looks dear is measured again before it is blamed: what it costs, it costs every
+    // time, while a neighbour crowding the processor's caches made one three times as dear once.
+    let mut dear = Vec::new();
+    for (class, rate) in CLASSES.iter().zip(&rates) {
+        let mut per_unit = rate.1;
+        for _ in 0..REMEASURED {
+            let times = per_unit / cheapest(&rates);
+            if !(MOST..MOST * NOISE).contains(&times) {
+                break;
+            }
+            per_unit = per_unit.min(self::rate(class, &options).0);
+        }
+        let times = per_unit / cheapest(&rates);
+        if times >= MOST {
+            let name = class.name;
+            dear.push(format!(
+                "{name}: a budget unit costs {per_unit:.1} ns, {times:.0}x the cheapest"
+            ));
+        }
     }
+    assert!(dear.is_empty(), "{}", dear.join("\n"));
 }

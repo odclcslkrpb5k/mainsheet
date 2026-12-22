@@ -74,7 +74,11 @@ impl Predictor {
         if out.try_reserve(data.len()).is_err() {
             return Decoded::new(out, Some(Error::AllocationFailed));
         }
-        let mut previous = vec![0u8; 0];
+        // The row above, never longer than the data: one row can be all of a large stream.
+        let mut previous = Vec::new();
+        if previous.try_reserve_exact(row.min(data.len())).is_err() {
+            return Decoded::new(out, Some(Error::AllocationFailed));
+        }
         let mut problem = None;
         for (index, chunk) in data.chunks(stride).enumerate() {
             let Some((&kind, raw)) = chunk.split_first() else { break };
@@ -113,7 +117,12 @@ impl Predictor {
     }
 
     fn undo_tiff(&self, data: &[u8], row: usize) -> Decoded {
-        let mut out = data.to_vec();
+        // As large as the decoded stream, which a small file can make hundreds of megabytes.
+        let mut out = Vec::new();
+        if out.try_reserve_exact(data.len()).is_err() {
+            return Decoded::new(out, Some(Error::AllocationFailed));
+        }
+        out.extend_from_slice(data);
         let samples_per_row = self.colors.saturating_mul(self.columns);
         let mut problem = None;
         for chunk in out.chunks_mut(row) {

@@ -320,7 +320,7 @@ stretch goal.
 | Syscall matrix | the filter on the real kernel (465 attempts per libc) | `tools/sandbox-proof`, gate |
 | Attack classes | 18 families cost the same per byte at n and 8n | `tests/scaling.rs`, gate |
 | Budget honesty (M2) | 18 rendering attack classes spend a budget unit at rates within 16x of each other | `crates/pdf-interp/tests/scaling.rs`, gate |
-| Panic-site inventory | no new way to panic without review | `tools/panic-sites`, gate |
+| Panic-site inventory | no new way to panic without review | `panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
 | `shading` fuzz target (M5) | one shading of any type, geometry and mesh data, under `sh` or as a pattern, on a 4 M-unit budget | `tools/fuzz` |
 | `tiling` fuzz target (M5) | one tiling pattern of any box, steps, matrix and content, on a 4 M-unit budget | `tools/fuzz` |
@@ -425,7 +425,7 @@ that are not the current tag, stopped containers of them, and build-cache record
 their unused ancestors. It never runs a global prune.
 
 A passing gate stamps the tree hash, and the pre-push hook refuses any tree without a stamp.
-`tools/prove-checks` plants one bug per control and asserts the gate fails at that step.
+`prove-checks` (`tools/plants.txt`) plants one bug per control and asserts the gate fails at that step.
 
 Fuzzing and mutation testing (cargo-mutants; its missed and timeout lists are read) are part of
 each milestone's definition of done.

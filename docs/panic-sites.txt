@@ -1,7 +1,22 @@
-# Panic sites in the decoder crates' release build: written by ./dev tools/panic-sites --record,
-# checked by the gate. Each line is "crate: function -> panic entry"; a new line is a new way to
-# panic and must be reviewed before it is recorded. Cleanup pads and allocation failures are not
-# listed (see the tool). The helper contains a panic (one page fails, ER-5): this is a second line.
+# Every call that never returns which the render helper's crates keep in a release build: written by
+# `./dev panic-sites --record`, checked by the gate. tools/panic-crates.txt says which builds, and what is
+# left out of which. "f -> entry (through g)": f's source calls g, which can end at entry. A new line is a
+# new way to end the helper, and is reviewed before it is recorded. The helper contains a panic (one page
+# fails, ER-5) and dies of an abort (one page fails, and it is started again): this is a second line.
+#
+# Reviewed 2026-12-22, on moving to the family's tool (docs/tool-reviews.md):
+# - handle_error and handle_alloc_error, a failed allocation, in the parsers and decoders. Read with one
+#   question: can a small file ask for much? Capacities from a declared count are bounded first, by a
+#   constant (CFF and TrueType counts are 16 bits; MAX_ENTRIES, MAX_POINTS, MAX_TAGS, MAX_CURVE_POINTS) or
+#   by the bytes that remain (cff::Index). What is as large as a decoded stream is reserved fallibly
+#   (Output::reserve, the predictors, decode_stream, the codecs); two predictor copies were not, and are
+#   now. The rest grow by a push an object, a token or an operator read, each metered.
+# - Vec::remove in Content::next and cff::Machine::run: only where the length was just checked.
+# - rem_euclid in cff::Machine::run: by the length of a part just checked not to be empty.
+# - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
+# - split_off in the charstring machines: at checked_sub of the length.
+#
+# The reviews before it, whose reasons still hold for the lines they name:
 #
 # Reviewed 2026-12-19 (66 sites):
 # - std's BTreeMap, sort, OnceCell and drop internals: invariant checks of std itself.
@@ -67,144 +82,347 @@
 #   is Option<Rc<Outline>>), the CMap's ranges are flattened through a BTreeMap<u32, (u32,
 #   u32)>, and CFF parse's closures are renumbered (one more for FD matrices). Every changed
 #   line is std's BTreeMap insert or collect, the same three or four entry points as before.
-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow
-filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_const::panic_const_add_overflow
-filters: <mainsheet_filters::predictor::Predictor>::undo -> core::panicking::panic_fmt
-filters: mainsheet_filters::decode_metered -> core::panicking::panic_const::panic_const_add_overflow
-font: <[f64]>::rotate_right -> core::panicking::panic
-font: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
-font: <alloc::collections::btree::map::IntoIter<u16, alloc::vec::Vec<f64>>>::dying_next -> core::option::unwrap_failed
-font: <mainsheet_font::type1::Font>::parse -> core::option::unwrap_failed
-font: <mainsheet_font::type1::Font>::parse -> core::panicking::panic
-font: <mainsheet_font::type1::Font>::parse -> core::slice::index::slice_index_fail
-font: mainsheet_font::cff::dict -> core::option::unwrap_failed
-font: mainsheet_font::cff::dict -> core::panicking::panic
-font: mainsheet_font::cff::dict -> core::slice::index::slice_index_fail
-pdf-interp: <alloc::collections::btree::map::BTreeMap<alloc::vec::Vec<u8>, u16> as core::iter::traits::collect::FromIterator<(alloc::vec::Vec<u8>, u16)>>::from_iter::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#7}>> -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::BTreeMap<alloc::vec::Vec<u8>, u16> as core::iter::traits::collect::FromIterator<(alloc::vec::Vec<u8>, u16)>>::from_iter::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#7}>> -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::map::BTreeMap<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::insert -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::BTreeMap<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::insert -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::map::BTreeMap<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::insert -> core::slice::index::slice_index_fail
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, core::option::Option<alloc::rc::Rc<mainsheet_font::Outline>>>>::insert -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, core::option::Option<alloc::rc::Rc<mainsheet_font::Outline>>>>::insert -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, core::option::Option<alloc::rc::Rc<mainsheet_font::Outline>>>>::insert -> core::slice::index::slice_index_fail
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, u16> as core::iter::traits::collect::FromIterator<(u16, u16)>>::from_iter::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#6}>> -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, u16> as core::iter::traits::collect::FromIterator<(u16, u16)>>::from_iter::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#6}>> -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u16, u16> as core::iter::traits::collect::FromIterator<(u16, u16)>>::from_iter::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#6}>> -> core::panicking::panic_const::panic_const_add_overflow
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::map::BTreeMap<u32, (u32, u32)>>::insert -> core::slice::index::slice_index_fail
-pdf-interp: <alloc::collections::btree::map::IntoIter<(mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::fonts::Reading), core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::Program>>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_interp::resources::Cached>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, u16>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<alloc::vec::Vec<u8>, usize>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, alloc::rc::Rc<alloc::vec::Vec<u8>>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, alloc::rc::Rc<mainsheet_pdf_interp::resources::Resources>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, core::option::Option<alloc::rc::Rc<mainsheet_pdf_interp::fonts::LoadedFont>>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<mainsheet_pdf_syntax::object::Ref, mainsheet_pdf_interp::interp::XObject>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<u16, alloc::vec::Vec<f64>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<u16, core::option::Option<alloc::rc::Rc<mainsheet_font::Outline>>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<u32, (u32, u32)>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::map::IntoIter<u8, alloc::vec::Vec<u8>>>::dying_next -> core::option::unwrap_failed
-pdf-interp: <alloc::collections::btree::node::BalancingContext<u32, (u32, u32)>>::bulk_steal_left -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::node::BalancingContext<u32, (u32, u32)>>::bulk_steal_right -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::node::BalancingContext<u32, (u32, u32)>>::merge_tracking_child_edge::<alloc::alloc::Global> -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, (u32, u32), alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, (u32, u32)>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic
-pdf-interp: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, (u32, u32), alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, (u32, u32)>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic_fmt
-pdf-interp: <core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#7}> as core::iter::traits::iterator::Iterator>::next -> core::panicking::panic_const::panic_const_add_overflow
-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_composite -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_composite -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::slice::index::slice_index_fail
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_borrowed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::cell::panic_already_mutably_borrowed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::run -> core::slice::index::slice_index_fail
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::slice::index::slice_index_fail
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::slice::index::slice_index_fail
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic
-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail
-pdf-interp: core::ptr::drop_glue::<alloc::collections::btree::map::BTreeMap<u16, u16>> -> core::option::unwrap_failed
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(alloc::vec::Vec<u8>, u16), <[(alloc::vec::Vec<u8>, u16)]>::sort_by<<alloc::collections::btree::map::BTreeMap<alloc::vec::Vec<u8>, u16> as core::iter::traits::collect::FromIterator<(alloc::vec::Vec<u8>, u16)>>::from_iter<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#7}>>::{closure#0}>::{closure#0}> -> core::panicking::panic_fmt
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(alloc::vec::Vec<u8>, u16), <[(alloc::vec::Vec<u8>, u16)]>::sort_by<<alloc::collections::btree::map::BTreeMap<alloc::vec::Vec<u8>, u16> as core::iter::traits::collect::FromIterator<(alloc::vec::Vec<u8>, u16)>>::from_iter<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#7}>>::{closure#0}>::{closure#0}> -> core::slice::index::slice_index_fail
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(u16, u16), <[(u16, u16)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u16, u16> as core::iter::traits::collect::FromIterator<(u16, u16)>>::from_iter<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#6}>>::{closure#0}>::{closure#0}> -> core::panicking::panic_fmt
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(u16, u16), <[(u16, u16)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u16, u16> as core::iter::traits::collect::FromIterator<(u16, u16)>>::from_iter<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<u16>>, <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse::{closure#6}>>::{closure#0}>::{closure#0}> -> core::slice::index::slice_index_fail
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(u32, u32, f64), <[(u32, u32, f64)]>::sort_by_key<u32, mainsheet_pdf_interp::fonts::read_cid_widths::{closure#5}>::{closure#0}> -> core::panicking::panic_fmt
-pdf-interp: core::slice::sort::stable::quicksort::quicksort::<(u32, u32, f64), <[(u32, u32, f64)]>::sort_by_key<u32, mainsheet_pdf_interp::fonts::read_cid_widths::{closure#5}>::{closure#0}> -> core::slice::index::slice_index_fail
-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option::unwrap_failed
-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::panicking::panic
-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::slice::index::slice_index_fail
-pdf-render: <alloc::collections::btree::map::IntoIter<u32, alloc::rc::Rc<mainsheet_pdf_syntax::document::ObjectStreamCache>>>::dying_next -> core::option::unwrap_failed
-pdf-render: core::ptr::drop_glue::<core::cell::RefCell<alloc::collections::btree::set::BTreeSet<u32>>> -> core::option::unwrap_failed
-pdf-render: core::ptr::drop_glue::<mainsheet_pdf_syntax::document::Document> -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<u32, mainsheet_pdf_syntax::xref::Entry, alloc::alloc::Global> -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::insert -> core::slice::index::slice_index_fail
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, alloc::collections::btree::set_val::SetValZST>>::remove::<u32> -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::object::Object>>::insert -> core::slice::index::slice_index_fail
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>> -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>> -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, alloc::rc::Rc<mainsheet_pdf_syntax::document::ObjectStreamCache>>>::dying_next -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, core::option::Option<alloc::rc::Rc<mainsheet_pdf_syntax::object::Object>>>>::dying_next -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, mainsheet_pdf_syntax::object::Object>>::dying_next -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::IntoIter<u32, mainsheet_pdf_syntax::xref::Entry>>::dying_next -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::option::unwrap_failed
-pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::map::entry::VacantEntry<u32, mainsheet_pdf_syntax::xref::Entry>>::insert_entry -> core::slice::index::slice_index_fail
-pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::bulk_steal_left -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::bulk_steal_right -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::node::BalancingContext<u32, alloc::collections::btree::set_val::SetValZST>>::merge_tracking_child_edge::<alloc::alloc::Global> -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, alloc::collections::btree::set_val::SetValZST, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, alloc::collections::btree::set_val::SetValZST>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic
-pdf-syntax: <alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, u32, alloc::collections::btree::set_val::SetValZST, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<u32, alloc::collections::btree::set_val::SetValZST>>::remove_kv::{closure#0}, alloc::alloc::Global> -> core::panicking::panic_fmt
-pdf-syntax: <core::cell::once::OnceCell<alloc::vec::Vec<usize>>>::try_init::<<core::cell::once::OnceCell<alloc::vec::Vec<usize>>>::get_or_init<<mainsheet_pdf_syntax::document::Document>::endstream_index::{closure#0}>::{closure#0}, !> -> core::panicking::panic_fmt
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::catalog -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::cell::panic_already_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::is_encrypted -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::panicking::panic_const::panic_const_add_overflow
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::panicking::panic
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::slice::index::slice_index_fail
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::cell::panic_already_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::panicking::panic
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::slice::index::slice_index_fail
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::pages -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::cell::panic_already_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::panicking::panic_const::panic_const_add_overflow
-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::trailer -> core::cell::panic_already_mutably_borrowed
-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::next -> core::panicking::panic_const::panic_const_add_overflow
-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::option::unwrap_failed
-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::panicking::panic
-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::slice::index::slice_index_fail
-pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::map::BTreeMap<u32, (usize, usize)>> -> core::option::unwrap_failed
-pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::set::BTreeSet<u32>> -> core::option::unwrap_failed
-pdf-syntax: core::ptr::drop_glue::<alloc::collections::btree::set::BTreeSet<usize>> -> core::option::unwrap_failed
-pdf-syntax: core::slice::sort::stable::quicksort::quicksort::<(u32, mainsheet_pdf_syntax::xref::Entry), <[(u32, mainsheet_pdf_syntax::xref::Entry)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>>::{closure#0}>::{closure#0}> -> core::panicking::panic_fmt
-pdf-syntax: core::slice::sort::stable::quicksort::quicksort::<(u32, mainsheet_pdf_syntax::xref::Entry), <[(u32, mainsheet_pdf_syntax::xref::Entry)]>::sort_by<<alloc::collections::btree::map::BTreeMap<u32, mainsheet_pdf_syntax::xref::Entry> as core::iter::traits::collect::FromIterator<(u32, mainsheet_pdf_syntax::xref::Entry)>>::from_iter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(u32, mainsheet_pdf_syntax::xref::Entry)>>>::{closure#0}>::{closure#0}> -> core::slice::index::slice_index_fail
-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::option::unwrap_failed
-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::panicking::panic
-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::slice::index::slice_index_fail
-pdf-syntax: mainsheet_pdf_syntax::parser::mainsheet_find -> core::panicking::panic_const::panic_const_add_overflow
+mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
+mainsheet-color: <alloc::raw_vec::RawVec<mainsheet_color::function::Function>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-color: <mainsheet_color::exercise::Described as mainsheet_color::function::Source>::data -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-color: <mainsheet_color::exercise::Described as mainsheet_color::function::Source>::numbers -> alloc::raw_vec::handle_error (through <core::option::Option>::map)
+mainsheet-color: <mainsheet_color::function::Function>::build_at::<mainsheet_color::exercise::Described> -> alloc::raw_vec::handle_error (through <[f32]>::to_vec)
+mainsheet-color: <mainsheet_color::function::Proc>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-color: <mainsheet_color::function::Sampled>::eval -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::next)
+mainsheet-color: <mainsheet_color::icc::Profile>::parse -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-color: <mainsheet_color::icc::Tags>::curve -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-color: <mainsheet_color::icc::Tags>::curve -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-color: <mainsheet_color::icc::Tags>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-color: <mainsheet_color::icc::Tags>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-color: mainsheet_color::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-color: mainsheet_color::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
+mainsheet-color: mainsheet_color::function::sampled::<mainsheet_color::exercise::Described> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-color: mainsheet_color::function::sampled::<mainsheet_color::exercise::Described> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-color: mainsheet_color::function::sampled::<mainsheet_color::exercise::Described> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-color: mainsheet_color::function::string_to_float -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-filters: <mainsheet_filters::Output>::extend -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-filters: <mainsheet_filters::Output>::push -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-filters: <mainsheet_filters::predictor::Predictor>::undo_png -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-filters: <mainsheet_filters::predictor::Predictor>::undo_png -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-filters: <mainsheet_filters::predictor::Predictor>::undo_png -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-filters: <mainsheet_filters::predictor::Predictor>::undo_tiff -> core::panicking::panic_fmt (through <[u8]>::chunks_mut)
+mainsheet-filters: mainsheet_filters::ascii::decode_85 -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-filters: mainsheet_filters::ascii::decode_hex -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-font: <mainsheet_font::cff::Index>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Index>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: <mainsheet_font::cff::Machine>::close -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Machine>::curve_to -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Machine>::escape -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
+mainsheet-font: <mainsheet_font::cff::Machine>::escape -> core::panicking::panic (through <[f64]>::rotate_right)
+mainsheet-font: <mainsheet_font::cff::Machine>::escape -> core::panicking::panic_const::panic_const_rem_by_zero (through <i64>::rem_euclid)
+mainsheet-font: <mainsheet_font::cff::Machine>::escape -> core::panicking::panic_const::panic_const_rem_overflow (through <i64>::rem_euclid)
+mainsheet-font: <mainsheet_font::cff::Machine>::escape::{closure#0} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::cff::Machine>::line_to -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Machine>::move_to -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Machine>::push -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::cff::Machine>::run -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
+mainsheet-font: <mainsheet_font::type1::Font>::glyph -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error
+mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: <mainsheet_font::type1::Font>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-font: <mainsheet_font::type1::Font>::parse::{closure#5} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-font: <mainsheet_font::type1::Font>::parse::{closure#5} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-font: <mainsheet_font::type1::Machine>::args::<2> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::args::<4> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::args::<5> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::args::<6> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::close -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::type1::Machine>::curve_by -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::type1::Machine>::line_by -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::type1::Machine>::move_by -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::type1::Machine>::other_subr -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-font: <mainsheet_font::type1::Machine>::other_subr -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: <mainsheet_font::type1::Machine>::other_subr -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::push -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::cff::dict -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::cff::dict -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::cff::dict -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::cff::dict -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-font: mainsheet_font::cff::dict -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::cff::dict -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::cff::private::{closure#0} -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-font: mainsheet_font::cff::read_charset -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::cff::read_charset -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: mainsheet_font::cff::read_fd_select -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-font: mainsheet_font::cff::read_fd_select -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::cff::read_fd_select -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
+mainsheet-font: mainsheet_font::cff::real -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-font: mainsheet_font::cff::real -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-font: mainsheet_font::truetype::contour_ops -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::truetype::read_cmaps -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::truetype::simple -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::truetype::simple -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: mainsheet_font::truetype::simple -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::truetype::simple::{closure#3} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::truetype::simple::{closure#3} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: mainsheet_font::type1::decrypt -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::type1::decrypt -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: mainsheet_font::type1::pfb_body -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::type1::read_charstrings -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error
+mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
+mainsheet-font: mainsheet_font::type1::read_matrix -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <*mut [mainsheet_pdf_interp::interp::GState]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load::{closure#4} -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_composite -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::Iter as core::iter::traits::iterator::Iterator>::next)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::outline -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::outline -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::outline -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::option::unwrap_failed (through <core::option::Option>::map)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::device_colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_jpeg -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_jpeg -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::option::unwrap_failed (through <core::option::Option>::map)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::form -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::paint_path -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::pattern_colour -> core::option::unwrap_failed (through <core::option::Option>::map)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::pattern_colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::read_tiling -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::read_tiling -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through <alloc::vec::Vec>::push)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::text_operator -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cache_pattern -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cached_shading -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cached_space -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cached_state -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::option::unwrap_failed (through <core::option::Option>::or)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::keep -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::Range as core::iter::traits::double_ended::DoubleEndedIterator>::next_back)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::remove)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
+mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::panicking::panic_fmt (through <[(u32, u32, f64)]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::slice::index::slice_index_fail (through <[(u32, u32, f64)]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, u32, f64)]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::interp::render_page -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-render: mainsheet_pdf_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <(mainsheet_pdf_syntax::object::Name, mainsheet_pdf_syntax::object::Object) as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::inline_image -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::inline_image -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::operation -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::operation -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::begin_render -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::catalog -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::endstream_index -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::endstream_index::{closure#0} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::remove)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::panicking::panic_fmt (through <alloc::collections::btree::set::BTreeSet>::remove)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::image_data -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::image_data -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::inline_filters -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::inline_filters -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::is_encrypted -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::remove)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::panicking::panic_fmt (through <alloc::collections::btree::set::BTreeSet>::remove)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::load_object_stream -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::option::unwrap_failed (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_refs -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_stream -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::option::unwrap_failed (through <core::result::Result>::map)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::pages -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec::{closure#0} -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::stream_data -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::stream_data -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::trailer -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::walk -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::escape -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::hex_string -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::literal_string -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::name -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Name as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Object as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Object as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Rect>::from_object::<<mainsheet_pdf_syntax::document::Document>::walk::{closure#0}> -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> alloc::alloc::handle_alloc_error (through <core::option::Option>::map)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::parser::Parser>::array -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::parser::Parser>::dict -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::insert_older -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::insert_older -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::insert_older -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::insert_older -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::merge_trailer -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::xref::Xref>::merge_trailer -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::decode_stream -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::decode_stream -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::object_stream_numbers -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::object_stream_numbers -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::object_stream_numbers -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::object_stream_numbers -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(usize, u32)]>::sort_unstable)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::document::parse_object_stream -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::lexer::number -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::parser::mainsheet_find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::classic -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::header_candidates -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::load -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::load -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::load -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::load -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::load -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::positions -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap as core::clone::Clone>::clone_from)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap as core::clone::Clone>::clone_from)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::option::unwrap_failed (through <alloc::collections::btree::map::Iter as core::iter::traits::iterator::Iterator>::next)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap as core::clone::Clone>::clone_from)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::repair -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> alloc::alloc::handle_alloc_error (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> alloc::raw_vec::handle_error (through <alloc::collections::btree::map::IntoIter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> alloc::raw_vec::handle_error (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::option::unwrap_failed (through <alloc::collections::btree::map::IntoIter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::option::unwrap_failed (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::panicking::panic (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::panicking::panic_fmt (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::slice::index::slice_index_fail (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::section -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-raster: <mainsheet_raster::coverage::Cell as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_raster::coverage::Cell]>::sort_unstable_by_key<(i32, i32), <mainsheet_raster::coverage::Rasterizer>::sweep::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::is_confined -> alloc::raw_vec::handle_error (through <u32 as alloc::string::ToString>::to_string)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics -> core::panicking::panic_cannot_unwind (through std::panic::catch_unwind)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics -> mainsheet_sandbox::lockdown::prepare_panics::{closure#1} (through std::panic::catch_unwind)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics::{closure#1} -> core::panicking::panic_fmt
+mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of::{closure#0}::{closure#1} -> alloc::raw_vec::handle_error (through <str as alloc::borrow::ToOwned>::to_owned)
+mainsheet-sandbox: mainsheet_sandbox::sys::give_descriptor -> alloc::alloc::handle_alloc_error (through <std::process::Command as std::os::unix::process::CommandExt>::pre_exec)
