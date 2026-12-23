@@ -27,6 +27,7 @@ fuzz_target!(|data: &[u8]| {
         dpi: 36.0,
         budget: 1 << 22,
         budget_per_pixel: 16,
+        codec_budget: 1 << 22,
         content_work: 1 << 20,
         max_pixels: 1 << 20,
         viewport: None,

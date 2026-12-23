@@ -13,7 +13,7 @@
 //! allocated fallibly. Samples missing from short data read as zero, and the image is noted
 //! as damaged.
 
-use mainsheet_pdf_syntax::{Decoded, Dict, Document, FilterError, Object};
+use mainsheet_pdf_syntax::{Decoded, Dict, Document, FilterError, ImageCodec, Object};
 use mainsheet_raster::{Budget, Exhausted, Rgb};
 
 use crate::colour::{Lookup, Space};
@@ -213,13 +213,20 @@ fn has_reference(object: &Object) -> bool {
     }
 }
 
-/// The layout of samples decoded by an image codec (JPEG): their size and components, a byte
-/// each.
-#[derive(Debug, Clone, Copy)]
+/// The layout of samples decoded by an image codec (JPEG, JPEG 2000): their size and components,
+/// a byte each; and what a JPEG 2000 file says that the dictionary may leave to it.
+#[derive(Debug, Clone)]
 pub(crate) struct Shape {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) components: usize,
+    /// The colour space, where the dictionary has none.
+    pub(crate) space: Option<Space>,
+    /// Opacity, a byte a pixel, and the colour the others were blended with by it, if any.
+    pub(crate) opacity: Option<(Vec<u8>, Option<Vec<f64>>)>,
+    /// Smoothed however much it is enlarged, as if it had asked for `/Interpolate`: both oracles
+    /// do so with JPEG 2000 images (measured 2026-12-22).
+    pub(crate) smooth: bool,
 }
 
 /// Why an image is not drawn.
@@ -262,23 +269,22 @@ pub(crate) fn read(
         return Ok(Err(Unread::Invalid));
     }
     let damaged = decoded.problem.is_some();
-    let get = |full: &[u8], short: &[u8]| entry(doc, dict, full, short);
+    let get = |full, short| entry(doc, dict, full, short);
     let (Some(width), Some(height)) = (side(get(b"Width", b"W")), side(get(b"Height", b"H")))
     else {
         return Ok(Err(Unread::Invalid));
     };
     // Decoded JPEG samples have their own size at the scale they were decoded at.
-    let (width, height) = shape.map_or((width, height), |s| (s.width, s.height));
-    let stencil = matches!(get(b"ImageMask", b"IM"), Some(Object::Bool(true)));
+    let (width, height) = shape.as_ref().map_or((width, height), |s| (s.width, s.height));
+    let is = |full, short| matches!(get(full, short), Some(Object::Bool(true)));
+    let smooth = is(b"Interpolate", b"I") || shape.as_ref().is_some_and(|s| s.smooth);
+    let stencil = is(b"ImageMask", b"IM");
     if stencil && shape.is_some() {
         return Ok(Err(Unread::Invalid));
     }
     let decode_array = get(b"Decode", b"D").and_then(|d| crate::interp::number_array(&d));
     let image = if stencil {
-        let decode = match decode_array.as_deref() {
-            Some([lo, hi]) => vec![[*lo, *hi]],
-            _ => vec![[0.0, 1.0]],
-        };
+        let decode = one_range(decode_array.as_deref());
         let Some(samples) = Samples::new(width, height, 1, 1, decoded.data, decode) else {
             return Ok(Err(Unread::Invalid));
         };
@@ -292,10 +298,11 @@ pub(crate) fn read(
                 .filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16)),
         };
         let Some(bpc) = bpc else { return Ok(Err(Unread::Invalid)) };
-        let Some(cs) = get(b"ColorSpace", b"CS") else { return Ok(Err(Unread::Invalid)) };
-        let Some(space) = image_space(doc, source, &cs, shape, features) else {
-            return Ok(Err(Unread::Invalid));
+        let space = match get(b"ColorSpace", b"CS") {
+            Some(cs) => image_space(doc, source, &cs, shape.as_ref(), features),
+            None => shape.as_ref().and_then(|s| s.space.clone()),
         };
+        let Some(space) = space else { return Ok(Err(Unread::Invalid)) };
         // An indexed lookup's bytes, a tint transform's data and program.
         budget.spend(space.read_cost())?;
         let comps = space.components();
@@ -330,9 +337,10 @@ pub(crate) fn read(
         } else {
             Table::None
         };
-        let alpha = match source {
-            Source::XObject => alpha(doc, dict, &space, &samples, budget, features)?,
-            Source::Inline(_) => key_mask(doc, dict, &samples, features),
+        let alpha = match (shape.and_then(|s| s.opacity), source) {
+            (Some(own), _) => own_opacity(own, width, height, comps),
+            (None, Source::XObject) => alpha(doc, dict, &space, &samples, budget, features)?,
+            (None, Source::Inline(_)) => key_mask(doc, dict, &samples, features),
         };
         let grid = match &alpha {
             Alpha::Mask(m) | Alpha::Soft { samples: m, .. } => {
@@ -350,12 +358,19 @@ pub(crate) fn read(
             cost,
         }
     };
-    let mut image = image;
-    image.interpolate = matches!(get(b"Interpolate", b"I"), Some(Object::Bool(true)));
+    let image = Image { interpolate: smooth, ..image };
     if damaged || !image.samples.complete() {
         features.add(Feature::Damaged);
     }
     Ok(Ok(image))
+}
+
+/// The decode array of a single component: as given, or the whole range.
+fn one_range(given: Option<&[f64]>) -> Vec<[f64; 2]> {
+    match given {
+        Some([lo, hi]) => vec![[*lo, *hi]],
+        _ => vec![[0.0, 1.0]],
+    }
 }
 
 /// Budget per sample position a tile reads of an image converted through `table` and masked
@@ -391,7 +406,7 @@ fn image_space(
     doc: &Document<'_>,
     source: Source<'_>,
     cs: &Object,
-    shape: Option<Shape>,
+    shape: Option<&Shape>,
     features: &mut Features,
 ) -> Option<Space> {
     let space = match source {
@@ -410,6 +425,27 @@ fn image_space(
         }
         _ => Some(space),
     }
+}
+
+/// The opacity a JPEG 2000 file holds (`/SMaskInData`), which stands in for a soft mask.
+fn own_opacity(
+    (data, matte): (Vec<u8>, Option<Vec<f64>>),
+    width: u32,
+    height: u32,
+    comps: usize,
+) -> Alpha {
+    let matte = matte.filter(|m| m.len() == comps);
+    Samples::new(width, height, 8, 1, data, vec![[0.0, 1.0]])
+        .map_or(Alpha::Opaque, |samples| Alpha::Soft { samples, matte })
+}
+
+/// The components of the colour space an image's dictionary names, and whether it is an index
+/// into a palette.
+pub(crate) fn named_space(doc: &Document<'_>, dict: &Dict) -> Option<(usize, bool)> {
+    let cs = entry(doc, dict, b"ColorSpace", b"CS")?;
+    // What is wrong with it is noted when the image is read.
+    let space = image_space(doc, Source::XObject, &cs, None, &mut Features::default())?;
+    Some((space.components(), matches!(space, Space::Indexed { .. })))
 }
 
 /// The precomputed conversion for `space`'s samples, where they are small enough to table.
@@ -448,6 +484,66 @@ fn byte(v: f64) -> u8 {
     b
 }
 
+/// A mask's samples, whether they are in a format not drawn, and their size when an image codec
+/// gave them (eight bits, one component).
+type MaskSamples = (Vec<u8>, bool, Option<(u32, u32)>);
+
+fn mask_samples(
+    doc: &Document<'_>,
+    s: &mainsheet_pdf_syntax::Stream,
+    budget: &mut Budget,
+    features: &mut Features,
+) -> Result<MaskSamples, Exhausted> {
+    let image = crate::jbig2::settle(doc, &s.dict, doc.image_data(s), budget)?;
+    budget.spend_usize(image.data.data.len() / 64)?;
+    let mut unsupported = image.data.problem == Some(FilterError::Unsupported);
+    note_mask_problem(image.data.problem, features);
+    let mut size = None;
+    let mut data = image.data.data;
+    if let Some((ImageCodec::Jpx, _)) = image.codec {
+        let reduce = crate::jpx::probe(&data, budget)?
+            .map_or(0, |info| crate::jpx::reduction(info, u32::MAX, u32::MAX));
+        // The first of its colours, whatever they are.
+        let wanted = crate::jpx::Wanted { space: Some((1, false)), opacity: 0 };
+        match crate::jpx::decode(&data, reduce, wanted, budget)? {
+            crate::jpx::Outcome::Image(j) => {
+                if !j.complete {
+                    features.add(Feature::Damaged);
+                }
+                size = Some((j.width, j.height));
+                data = j.samples;
+            }
+            crate::jpx::Outcome::Beyond => {
+                features.add(Feature::Image);
+                unsupported = true;
+            }
+            crate::jpx::Outcome::Invalid => {
+                features.add(Feature::Damaged);
+                unsupported = true;
+            }
+        }
+    } else if let Some((_, params)) = image.codec {
+        match crate::jpeg::decode(&data, &params, paranoid_jpeg::Scale::Full, budget)? {
+            crate::jpeg::Outcome::Image(j) if j.components == 1 => {
+                if !j.complete {
+                    features.add(Feature::Damaged);
+                }
+                size = Some((j.width, j.height));
+                data = j.samples;
+            }
+            crate::jpeg::Outcome::TooLarge => {
+                features.add(Feature::Image);
+                unsupported = true;
+            }
+            crate::jpeg::Outcome::Image(_) | crate::jpeg::Outcome::Invalid => {
+                features.add(Feature::Damaged);
+                unsupported = true;
+            }
+        }
+    }
+    Ok((data, unsupported, size))
+}
+
 /// The image's mask, from `/SMask` (which wins, §11.6.5.3) or `/Mask`. A mask in a format not
 /// decoded yet is left out, so the image is drawn opaque, and noted; a mask whose data is
 /// short reads zeros for the rest, as the image does.
@@ -460,38 +556,9 @@ fn alpha(
     features: &mut Features,
 ) -> Result<Alpha, Exhausted> {
     let get = |key: &[u8]| dict.get(key).and_then(|v| doc.resolve(v).ok());
-    // A mask's samples, with their size when a JPEG gave them (eight bits, one component).
-    let mut stream_data = |s: &mainsheet_pdf_syntax::Stream, features: &mut Features| {
-        let image = crate::jbig2::settle(doc, &s.dict, doc.image_data(s), budget)?;
-        budget.spend_usize(image.data.data.len() / 64)?;
-        let mut unsupported = image.data.problem == Some(FilterError::Unsupported);
-        note_mask_problem(image.data.problem, features);
-        let mut size = None;
-        let mut data = image.data.data;
-        if let Some((_, params)) = image.codec {
-            match crate::jpeg::decode(&data, &params, paranoid_jpeg::Scale::Full, budget)? {
-                crate::jpeg::Outcome::Image(j) if j.components == 1 => {
-                    if !j.complete {
-                        features.add(Feature::Damaged);
-                    }
-                    size = Some((j.width, j.height));
-                    data = j.samples;
-                }
-                crate::jpeg::Outcome::TooLarge => {
-                    features.add(Feature::Image);
-                    unsupported = true;
-                }
-                crate::jpeg::Outcome::Image(_) | crate::jpeg::Outcome::Invalid => {
-                    features.add(Feature::Damaged);
-                    unsupported = true;
-                }
-            }
-        }
-        Ok((data, unsupported, size))
-    };
     if let Some(Object::Stream(s)) = get(b"SMask") {
         let mask_get = |full: &[u8]| entry(doc, &s.dict, full, full);
-        let (data, unsupported, size) = stream_data(&s, features)?;
+        let (data, unsupported, size) = mask_samples(doc, &s, budget, features)?;
         let (width, height, bpc) = match size {
             Some((w, h)) => (Some(w), Some(h), Some(8)),
             None => (
@@ -522,7 +589,7 @@ fn alpha(
     match get(b"Mask") {
         Some(Object::Stream(s)) => {
             let mask_get = |full: &[u8]| entry(doc, &s.dict, full, full);
-            let (data, unsupported, size) = stream_data(&s, features)?;
+            let (data, unsupported, size) = mask_samples(doc, &s, budget, features)?;
             let decode = match mask_get(b"Decode")
                 .and_then(|d| crate::interp::number_array(&d))
                 .as_deref()

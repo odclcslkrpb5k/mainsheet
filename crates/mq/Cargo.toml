@@ -1,0 +1,15 @@
+[package]
+name = "mainsheet-mq"
+description = "The MQ arithmetic decoder of JBIG2 and JPEG 2000, for untrusted input: no panics, no reads outside its data."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[lints]
+workspace = true

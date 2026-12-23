@@ -92,7 +92,8 @@ the installer prints the command.
 | `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
 | `mainsheet-filters` | a85, ahx, rl and the predictors, and the way to the shared codecs (flate, lzw, ccitt; dct from the interpreter) | yes |
 | `mainsheet-jbig2` | JBIG2 (ITU-T T.88) | yes |
-| `mainsheet-jpx` (planned) | JPEG 2000 | yes |
+| `mainsheet-jpx` | JPEG 2000 (ITU-T T.800) | yes |
+| `mainsheet-mq` | The arithmetic decoder of JBIG2 and JPEG 2000 | yes |
 | `mainsheet-crypt` | RC4, AES, MD5, SHA-2, for decryption only | yes |
 | `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
@@ -134,7 +135,25 @@ use. Every bitmap is counted against one limit before it is made (128 MiB togeth
 segment keeps for later ones; work is metered per pixel, row, code and segment, and
 `crates/jbig2/tests/meter.rs` proves a unit costs about the same whatever a file does. The proof of
 correctness is the SerenityOS project's suite: one picture coded through each feature of the standard, 116
-files that must all give it bit for bit (`crates/jbig2/tests/suite.rs`). JPEG 2000 will be written here.
+files that must all give it bit for bit (`crates/jbig2/tests/suite.rs`).
+
+JPEG 2000 data is decoded by `mainsheet-jpx`, written here from ITU-T T.800: JP2 files and bare codestreams,
+every progression and coding style, both wavelets, regions of interest, tile-parts and packed headers. Refused
+and named: the high-throughput coding of part 15. JBIG2 and JPEG 2000 share an arithmetic decoder,
+`mainsheet-mq`. An image is decoded at half its size, or a quarter, as often as that still covers the pixels it
+is drawn over, or as it must be to fit in 192 MiB. Rounding is OpenJPEG's, which both oracles use. The measure
+(2026-12-22): against the ISO conformance suite (T.803, fetched and not committed, its licence allowing only
+such use) every lossless component is exact, and the lossy ones of eight bits are off by at most 2 levels, but
+for one file by 15; against the
+oracles, 87 of 94 pages made of that suite and SerenityOS' agree with one of them to within one level in every
+pixel, nothing masked. SerenityOS' suite is committed: 37 files that must give one picture
+(`crates/jpx/tests/suite.rs`). PDF's rules: a `/ColorSpace` entry wins over the file's own, a palette gives way
+to an `Indexed` space, and opacity in the file counts only where `/SMaskInData` says so. Such images are smoothed
+however far they are enlarged, as both oracles do.
+
+A dense JPEG 2000 scan takes more work than any page's drawing, so its decoding has an allowance of its own
+(`Options::codec_budget`, 2^31 units a page, about four seconds): an image it does not suffice for is left out
+and named, and the page goes on.
 
 **Colour (M5 stage 3).** The truth for colour is `PDFium`, which manages colour, checked against
 textbook conversions; the `MuPDF` build used as an oracle has no colour management (colour
@@ -337,6 +356,7 @@ stretch goal.
 | Panic-site inventory | no new way to panic without review | `panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
 | `shading` fuzz target (M5) | one shading of any type, geometry and mesh data, under `sh` or as a pattern, on a 4 M-unit budget | `tools/fuzz` |
+| `jbig2` and `jpx` fuzz targets (M5) | any segments, any file, on 8 M units and 16 MiB | `tools/fuzz` |
 | `tiling` fuzz target (M5) | one tiling pattern of any box, steps, matrix and content, on a 4 M-unit budget | `tools/fuzz` |
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |

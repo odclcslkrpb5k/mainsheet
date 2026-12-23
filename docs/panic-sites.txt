@@ -16,6 +16,16 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-22, JPEG 2000 (mainsheet-jpx; mainsheet-mq has none):
+# - handle_error: what the file sizes is reserved through Meter::reserve, which counts it first, and the push,
+#   extend or resize after that is what is listed. Not through it: a tile's Params (clone), at most 16 384
+#   components of 19 bytes and 1024 progression changes, one at a time; box entries, at most 255 of each kind;
+#   the pieces of packed headers and the buffer their sort takes, no larger than the file.
+# - handle_alloc_error: an Rc of a coding style or a quantisation, under 512 bytes, one a marker segment.
+# - split_at, chunk_by, sorts (by integers): std's own checks of its own arithmetic.
+# - add-overflow: counters from 0 beside lists that are far shorter than 2^32.
+# - pdf-interp: draw_jpeg is now draw_scaled, its two borrows as before; and a sort of at most 255 channels.
+#
 # Reviewed 2026-12-22, JBIG2 (32 sites, all mainsheet-jbig2):
 # - handle_error: every list is reserved fallibly just before it grows, and the push or extend after that is
 #   what is listed; Table::new's clone is of 32 entries. The review found contexts kept for later segments
@@ -221,6 +231,46 @@ mainsheet-jbig2: mainsheet_jbig2::symbols::aggregate_tables::{closure#1} -> allo
 mainsheet-jbig2: mainsheet_jbig2::symbols::made -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
 mainsheet-jbig2: mainsheet_jbig2::symbols::strip -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
 mainsheet-jbig2: mainsheet_jbig2::symbols::strip -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <[mainsheet_jpx::codestream::Part]>::split_at -> core::panicking::panic_fmt
+mainsheet-jpx: <mainsheet_jpx::codestream::Coding>::parse -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jpx: <mainsheet_jpx::codestream::Main>::find_parts -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::codestream::Main>::gather -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-jpx: <mainsheet_jpx::codestream::Main>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::codestream::Main>::share_packed -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::codestream::Params as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-jpx: <mainsheet_jpx::codestream::Params>::segment -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-jpx: <mainsheet_jpx::codestream::Params>::segment -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::codestream::Part as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_jpx::codestream::Part]>::sort_unstable_by_key<(u16, usize), <mainsheet_jpx::codestream::Main>::find_parts::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-jpx: <mainsheet_jpx::codestream::Progression as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
+mainsheet-jpx: <mainsheet_jpx::codestream::Size>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::contributions -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::follow -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::follow -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::zip::Zip as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::follow -> core::panicking::panic_fmt (through <core::slice::iter::ChunkBy as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::follow -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[u32]>::sort_unstable_by_key)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::grid -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::grid -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::new -> core::panicking::panic_const::panic_const_add_overflow
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::resolution -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::packets::Layout>::take -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::tile::Target>::draw -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::tile::Target>::draw -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::zip::Zip as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jpx: <mainsheet_jpx::tile::Target>::load -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-jpx: <mainsheet_jpx::tile::Target>::load -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: <mainsheet_jpx::tile::Target>::load -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-jpx: mainsheet_jpx::boxes::channels -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-jpx: mainsheet_jpx::boxes::columns -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: mainsheet_jpx::boxes::columns -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-jpx: mainsheet_jpx::boxes::mapping -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-jpx: mainsheet_jpx::codestream::joined -> alloc::raw_vec::handle_error (through <[&[u8]]>::sort_by_key)
+mainsheet-jpx: mainsheet_jpx::codestream::joined -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-jpx: mainsheet_jpx::codestream::joined -> core::panicking::panic_fmt (through <[&[u8]]>::sort_by_key)
+mainsheet-jpx: mainsheet_jpx::codestream::joined -> core::slice::index::slice_index_fail (through <[&[u8]]>::sort_by_key)
+mainsheet-jpx: mainsheet_jpx::codestream::joined -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[&[u8]]>::sort_by_key)
+mainsheet-jpx: mainsheet_jpx::tile::decode -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-jpx: mainsheet_jpx::wavelet::rows::<f32> -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-jpx: mainsheet_jpx::wavelet::rows::<i32> -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-pdf-interp: <&mainsheet_jpx::boxes::Channel as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[&mainsheet_jpx::boxes::Channel]>::sort_unstable_by_key<u16, mainsheet_pdf_interp::jpx::assemble::{closure#5}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_network)
 mainsheet-pdf-interp: <*mut [mainsheet_pdf_interp::interp::GState]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -248,8 +298,8 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through core::ptr::drop_glue)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_jpeg -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_jpeg -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_scaled -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_scaled -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)

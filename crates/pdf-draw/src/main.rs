@@ -13,6 +13,11 @@
 //!   `mainsheet-pdf-draw fixtures DIR [--check]`
 //!       writes the raster fixtures into `DIR`, or with `--check` fails if it differs from them
 //!
+//!   `mainsheet-pdf-draw jpx REDUCE OUT_DIR FILE...`
+//!       decodes JPEG 2000 files, both sides halved REDUCE times, into
+//!       `OUT_DIR/<name>.<component>`: a line of width, height, precision and sign, then the
+//!       samples, two bytes each, the low one first; and prints one line per file
+//!
 //! It reads files directly: the sandboxed path is the render helper's, from M3.
 
 mod check;
@@ -38,6 +43,43 @@ fn say(line: &str) {
 #[expect(clippy::disallowed_methods, reason = "a test tool reading files it was given")]
 fn read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
+}
+
+/// Decodes JPEG 2000 files by themselves, for tools/jpx-check.
+fn jpx(reduce: &str, out: &std::path::Path, files: &[String]) -> Result<(), String> {
+    let reduce = reduce.parse::<u8>().map_err(|e| e.to_string())?;
+    // Far above what any file of the conformance suite needs.
+    let limits =
+        mainsheet_jpx::Limits { max_samples: 1 << 30, max_bytes: 1 << 32, max_work: 1 << 40 };
+    for path in files {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let data = read(std::path::Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+        let mut work = 0;
+        let image = match mainsheet_jpx::decode_metered(&data, reduce, limits, &mut work) {
+            Ok(image) => image,
+            Err(e) => {
+                say(&format!("{name}\terror\t{e}"));
+                continue;
+            }
+        };
+        for (n, c) in image.components.iter().enumerate() {
+            let sign = if c.signed { '-' } else { '+' };
+            let mut bytes =
+                format!("{} {} {} {sign}\n", c.width, c.height, c.precision).into_bytes();
+            bytes.extend(c.samples.iter().flat_map(|s| s.to_le_bytes()));
+            let to = out.join(format!("{name}.{n}"));
+            std::fs::write(&to, bytes).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
+        let whole = if image.complete { "complete" } else { "damaged" };
+        say(&format!(
+            "{name}\t{whole}\t{}x{}\t{} components\t{:?}\t{work} work",
+            image.width,
+            image.height,
+            image.components.len(),
+            image.colour,
+        ));
+    }
+    Ok(())
 }
 
 /// One page's outcome: the document, the page number (0 when the document did not open), and
@@ -223,6 +265,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 compare::Image::from_ppm(&bytes).ok_or_else(|| format!("{ppm}: not a P6 PPM"))?;
             std::fs::write(png, png::encode(image.width, image.height, &image.data))
                 .map_err(|e| format!("{png}: {e}"))
+        }
+        [cmd, reduce, out, files @ ..] if cmd == "jpx" => {
+            jpx(reduce, std::path::Path::new(out), files)
         }
         [cmd, dir] if cmd == "fixtures" => fixtures(std::path::Path::new(dir), false),
         [cmd, dir, flag] if cmd == "fixtures" && flag == "--check" => {

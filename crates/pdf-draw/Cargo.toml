@@ -11,6 +11,7 @@ license.workspace = true
 mainsheet-pdf-syntax.workspace = true
 mainsheet-pdf-interp.workspace = true
 mainsheet-font.workspace = true
+mainsheet-jpx.workspace = true
 
 [lints]
 workspace = true

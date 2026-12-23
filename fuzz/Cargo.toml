@@ -21,10 +21,10 @@ mainsheet-filters = { path = "../crates/filters" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
 mainsheet-jbig2 = { path = "../crates/jbig2" }
+mainsheet-jpx = { path = "../crates/jpx" }
 mainsheet-ipc = { path = "../crates/ipc" }
 mainsheet-font = { path = "../crates/font" }
 mainsheet-color = { path = "../crates/color" }
-miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 
 [[bin]]
 name = "reader"
@@ -123,6 +123,13 @@ bench = false
 [[bin]]
 name = "jbig2"
 path = "fuzz_targets/jbig2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jpx"
+path = "fuzz_targets/jpx.rs"
 test = false
 doc = false
 bench = false

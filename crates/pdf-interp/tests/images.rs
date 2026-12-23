@@ -326,7 +326,7 @@ fn short_data_draws_zeros_for_the_rest_and_is_named() {
 fn an_image_in_a_format_not_decoded_yet_is_named_not_drawn() {
     let r = draw(
         "",
-        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JPXDecode",
+        "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /NoSuchDecode",
         &[0],
         [100.0, 100.0, 200.0],
     );
@@ -516,7 +516,7 @@ q 100 0 0 100 100 300 cm BI /W 1 /H 1 /BPC 8 /CS /P ID \x01 EI Q";
 
 #[test]
 fn an_inline_image_in_a_format_not_decoded_yet_is_named() {
-    let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /JPXDecode ID \x00 EI", "<< >>", &[]);
+    let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /NoSuchDecode ID \x00 EI", "<< >>", &[]);
     let r = render(&bytes, &Options::default());
     assert!(r.features.contains(Feature::InlineImage), "{}", r.features);
 }
@@ -700,4 +700,105 @@ fn a_jbig2_image_without_its_shared_symbols_shows_the_rest() {
     assert!(without.features.contains(Feature::Damaged), "{}", without.features);
     let black = count(&without, [0; 3]);
     assert!(black > 0 && black < count(&whole, [0; 3]), "{black}");
+}
+
+// JPEG 2000 images.
+
+/// An image of the suite's (crates/jpx/tests/data), 119 × 101, a point a sample at the page's lower
+/// left over green.
+fn jpx(entries: &str, data: &[u8], options: &Options) -> Rendered {
+    let dict = format!("/Subtype /Image /Width 119 /Height 101 {entries} /Filter /JPXDecode");
+    render(
+        &document(
+            b"0 1 0 rg 0 0 200 200 re f q 119 0 0 101 0 0 cm /I Do Q",
+            "<< /XObject << /I 5 0 R >> >>",
+            &[stream(&dict, data)],
+        ),
+        options,
+    )
+}
+
+const JPX_RGBA: &[u8] =
+    include_bytes!("../../jpx/tests/data/kakadu-lossless-rgba-u8-prog1-layers1-res6-mct.jp2");
+const JPX_INDEXED: &[u8] =
+    include_bytes!("../../jpx/tests/data/openjpeg-lossless-indexed-u8-rgb-u8.jp2");
+
+/// The suite's picture, four bytes a pixel.
+fn jpx_pixel(x: u32, y: u32) -> [u8; 4] {
+    let all = include_bytes!("../../jpx/tests/data/ref.rgba");
+    let at = usize::try_from(y * 119 + x).unwrap_or(usize::MAX);
+    all.as_chunks::<4>().0.get(at).copied().unwrap_or_default()
+}
+
+#[test]
+fn a_jpeg_2000_image_shows_its_own_colours() {
+    let r = jpx("", JPX_RGBA, &Options::default());
+    assert!(r.features.is_empty(), "{}", r.features);
+    let blended = jpx("/ColorSpace /DeviceRGB /SMaskInData 1", JPX_RGBA, &Options::default());
+    let mut see_through = 0;
+    for (x, y) in (0..101).step_by(7).flat_map(|y| (0..119).step_by(7).map(move |x| (x, y))) {
+        let [red, green, blue, opacity] = jpx_pixel(x, y);
+        // Opacity in the file counts only when it is asked for.
+        assert_eq!(sample(&r, 101, x, y), [red, green, blue], "at {x}, {y}");
+        let over = |c: u8, under: u16| {
+            let sum = u16::from(c) * u16::from(opacity) + under * (255 - u16::from(opacity));
+            u8::try_from((sum + 127) / 255).unwrap()
+        };
+        let wanted = [over(red, 0), over(green, 255), over(blue, 0)];
+        let got = sample(&blended, 101, x, y);
+        assert!(got.iter().zip(&wanted).all(|(a, b)| a.abs_diff(*b) <= 1), "{got:?} {wanted:?}");
+        see_through += usize::from(opacity < 255);
+    }
+    assert!(see_through > 10, "{see_through}");
+}
+
+#[test]
+fn a_jpeg_2000_palette_gives_way_to_the_dictionarys() {
+    let reference = include_bytes!("../../jpx/tests/data/ref-indexed.rgb");
+    let own = jpx("", JPX_INDEXED, &Options::default());
+    let theirs =
+        jpx("/ColorSpace [/Indexed /DeviceRGB 255 5 0 R]", JPX_INDEXED, &Options::default());
+    for (x, y) in [(10u32, 10u32), (60, 50), (100, 90)] {
+        let at = usize::try_from(y * 119 + x).unwrap();
+        let wanted = reference.as_chunks::<3>().0.get(at).copied().unwrap();
+        assert_eq!(sample(&own, 101, x, y), wanted, "at {x}, {y}");
+        // The dictionary's palette, here the image's own data, is not the file's.
+        assert_ne!(sample(&theirs, 101, x, y), wanted, "at {x}, {y}");
+    }
+}
+
+#[test]
+fn a_jpeg_2000_image_too_costly_is_left_out_and_the_page_goes_on() {
+    let options = Options { codec_budget: 1 << 20, ..Options::default() };
+    let r = jpx("", JPX_RGBA, &options);
+    assert!(r.features.contains(Feature::Image) && !r.features.contains(Feature::Exhausted));
+    assert_eq!(sample(&r, 101, 50, 50), [0, 255, 0]);
+}
+
+#[test]
+fn a_jpeg_2000_image_drawn_small_is_decoded_small() {
+    // Drawn at a quarter of its size, it takes what the reduced picture costs: an allowance that
+    // does not suffice for the whole.
+    let draw = |points: &str, codec_budget: u64| {
+        let dict = "/Subtype /Image /Width 119 /Height 101 /Filter /JPXDecode";
+        let content = format!("q {points} 0 0 cm /I Do Q");
+        let bytes = document(
+            content.as_bytes(),
+            "<< /XObject << /I 5 0 R >> >>",
+            &[stream(dict, JPX_RGBA)],
+        );
+        render(&bytes, &Options { codec_budget, ..Options::default() })
+    };
+    assert!(draw("29 0 0 25", 1 << 20).features.is_empty());
+    assert!(draw("119 0 0 101", 1 << 20).features.contains(Feature::Image));
+}
+
+#[test]
+fn a_jpeg_2000_of_the_high_throughput_kind_is_named_not_drawn() {
+    // The capabilities of its SIZ marker segment say that part 15 is needed.
+    let mut data = JPX_RGBA.to_vec();
+    let siz = data.windows(4).position(|w| w == [0xFF, 0x4F, 0xFF, 0x51]).unwrap();
+    data[siz + 6] |= 0x40;
+    let r = jpx("", &data, &Options::default());
+    assert!(r.features.contains(Feature::Image) && !r.features.contains(Feature::Damaged));
 }

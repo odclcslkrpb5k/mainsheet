@@ -185,6 +185,27 @@ plant_tint_fill_uncharged() {
 plant_tint_samples_uncharged() {
   sed -i 's/^        let cost = sample_cost(&table, &alpha, comps, space\.convert_cost());$/        let cost = sample_cost(\&table, \&alpha, comps, space.convert_cost() \/ 1_000_000_000);/' crates/pdf-interp/src/image.rs
 }
+plant_jpx_third_refinement_context() {
+  # 14 | 2 is 14: the third context of refinement is never used.
+  sed -i 's/REFINE\.wrapping_add(context)/REFINE | context/' crates/jpx/src/block.rs
+}
+plant_jpx_passes_uncharged() {
+  sed -i 's/^const PASS_WORK: u64 = 3;$/const PASS_WORK: u64 = 3 \/ 4;/' crates/jpx/src/tile.rs
+}
+plant_jpx_precincts_uncounted() {
+  # What is reserved is not held against the limit: a hundred bytes lay out gigabytes.
+  sed -i 's/^        if self\.held > self\.limits\.max_bytes {$/        if self.held \/ 1024 > self.limits.max_bytes {/' crates/jpx/src/lib.rs
+}
+plant_jpx_budget_ends_the_page() {
+  sed -i 's/^        Err(Error::WorkLimit | /        Err(/; s/^        Err(Error::Corrupt(_)) => return Ok(Outcome::Invalid),$/        Err(Error::WorkLimit) => return Err(Exhausted),\n&/' crates/pdf-interp/src/jpx.rs
+}
+plant_jpx_opacity_always() {
+  # Opacity in the file counts whether the dictionary asks for it or not.
+  sed -i 's/^    if wanted\.opacity > 0 \&\& !as_index {$/    if wanted.opacity < 3 \&\& !as_index {/' crates/pdf-interp/src/jpx.rs
+}
+plant_comparison_of_nothing_is_a_match() {
+  sed -i 's/^    if left < len \/ LEAST_LEFT {$/    if left < len \/ LEAST_LEFT \/ len.max(1) {/' crates/pdf-draw/src/compare.rs
+}
 plant_jbig2_polarity_ignored() {
   sed -i 's/^                \*byte = !\*byte;$/                *byte = byte.saturating_add(0);/' crates/pdf-interp/src/jbig2.rs
 }
@@ -193,7 +214,7 @@ plant_jbig2_pixels_uncharged() {
 }
 plant_jbig2_reads_past_the_end() {
   # What is decoded from bytes that are not there is taken for the picture.
-  sed -i 's/^        self\.past > SLACK$/        self.past > SLACK * 100_000/' crates/jbig2/src/arith.rs
+  sed -i 's/^        self\.past > SLACK$/        self.past > SLACK * 100_000/' crates/mq/src/lib.rs
 }
 plant_jbig2_symbols_weigh_nothing() {
   # A bitmap counts only its pixels, so that a million empty ones cost no memory.
@@ -333,7 +354,7 @@ plant_adobe_marker_ignored() {
   sed -i 's/^        (Some(flag), _) => flag != 0,$/        (Some(flag), _) => flag != 0 || params.get(b"ColorTransform").is_some(),/' crates/pdf-interp/src/jpeg.rs
 }
 plant_jpeg_scale_ignored() {
-  sed -i 's/^        crate::jpeg::scale_for(frame, whole(w, 1, u32::MAX), whole(h, 1, u32::MAX))$/        crate::jpeg::scale_for(frame, whole(w * 8.0, 1, u32::MAX), whole(h, 1, u32::MAX))/' crates/pdf-interp/src/interp.rs
+  sed -i 's/crate::jpeg::scale_for(\*frame, w, h)/crate::jpeg::scale_for(*frame, w.max(9999), h)/' crates/pdf-interp/src/interp.rs
 }
 plant_smoothing_unbounded() {
   sed -i 's/^const MAX_SMOOTHED_MAGNIFICATION: f64 = 2\.0;$/const MAX_SMOOTHED_MAGNIFICATION: f64 = 4.0;/' crates/raster/src/image.rs

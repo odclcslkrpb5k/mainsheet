@@ -11,6 +11,8 @@ mainsheet-pdf-syntax
 mainsheet-font
 mainsheet-color
 mainsheet-jbig2
+mainsheet-jpx
+mainsheet-mq
 mainsheet-ipc
 mainsheet-sandbox
 mainsheet-pdf-render

@@ -12,6 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
+mainsheet-mq.workspace = true
 paranoid-ccitt.workspace = true
 
 [dev-dependencies]

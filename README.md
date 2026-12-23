@@ -18,7 +18,7 @@ In priority order, it aims for:
 ## Status
 
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
-fax and JBIG2 scans included.** JPEG 2000 images (M5, under way) are not drawn yet; a page that uses them
+JPEG 2000, fax and JBIG2 included.** Transparency groups and blend modes (M6) are not drawn yet; a page that uses them
 says so in the window title. M0–M4 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
@@ -122,7 +122,7 @@ What M0 established:
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
 | M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
-| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | in progress: images, every kind of mask, and JPEG drawn; CMYK as Acrobat shows it; colour: CMYK as Acrobat shows it, spot colours (Separation, DeviceN), PDF functions, Lab, CalRGB and ICC profiles; shadings of all seven types; shading and tiling patterns; CCITT fax images; JBIG2 images; JPEG 2000 next |
+| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | in progress: images, every kind of mask, and JPEG drawn; CMYK as Acrobat shows it; colour: CMYK as Acrobat shows it, spot colours (Separation, DeviceN), PDF functions, Lab, CalRGB and ICC profiles; shadings of all seven types; shading and tiling patterns; CCITT fax images; JBIG2 images; JPEG 2000 images. Left: small gaps |
 | M6 | Transparency and blend modes | |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |

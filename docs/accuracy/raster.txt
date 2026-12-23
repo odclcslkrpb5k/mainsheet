@@ -105,6 +105,7 @@ ok	images-inline.pdf	1	72: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
 ok	images-jbig2.pdf	1	72: mupdf 0.0000/0.6 pdfium 0.0000/0.0 oracles 0.0000/0.6; 150: mupdf 0.0000/0.6 pdfium 0.0000/0.0 oracles 0.0000/0.6; 300: mupdf 0.0000/0.6 pdfium 0.0000/0.0 oracles 0.0000/0.6
 triage	images-jpeg.pdf	1	72: mupdf 0.0008/8.2 pdfium 0.0016/8.2 oracles 0.0008/5.8 matches mupdf; 150: mupdf 0.0004/8.1 pdfium 0.0027/8.0 oracles 0.0024/7.3 matches mupdf; 300: mupdf 0.0008/9.5 pdfium 0.0057/10.6 oracles 0.0052/10.6 matches mupdf
 skip	images-jpeg-truncated.pdf	1	damaged
+triage	images-jpx.pdf	1	72: mupdf 0.0937/74.3 pdfium 0.2439/100.0 oracles 0.3379/100.0; 150: mupdf 0.1006/76.3 pdfium 0.2457/100.0 oracles 0.3464/100.0; 300: mupdf 0.0997/76.3 pdfium 0.2432/100.0 oracles 0.3413/100.0; settled: seven pictures, each exactly as at least one oracle has it (claude-notes/tools/pagediff): MuPDF paints a file's opacity without /SMaskInData asking, PDFium ignores /Decode and indices past an Indexed palette's end; ISO 32000-2 7.4.9 and 8.6.6.3 are followed
 ok	images-masks.pdf	1	72: mupdf 0.0000/0.6 pdfium 0.0000/0.9 oracles 0.0000/0.6; 150: mupdf 0.0002/4.2 pdfium 0.0007/5.9 oracles 0.0009/5.9; 300: mupdf 0.0000/1.2 pdfium 0.0000/3.0 oracles 0.0000/2.8
 ok	images-rotated-page.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	images-transform.pdf	1	72: mupdf 0.0000/2.2 pdfium 0.0000/0.5 oracles 0.0000/2.3; 150: mupdf 0.0000/0.4 pdfium 0.0000/0.8 oracles 0.0000/0.8; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.5 oracles 0.0000/0.5
@@ -118,7 +119,7 @@ ok	issue11473.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 1
 skip	issue11578_reduced.pdf	1	font-missing
 ok	issue11718_reduced.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/100.0 pdfium 0.0000/100.0 oracles 0.0000/0.0
 ok	issue11913.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-skip	issue12213.pdf	1	image
+ok	issue12213.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	issue12705.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	issue1293r.pdf	1	font-substituted
 ok	issue13211.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.4 pdfium 0.0000/0.0 oracles 0.0000/0.4
@@ -267,7 +268,7 @@ ok	issue9458.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 15
 skip	issue9972-1.pdf	1	annotations,encrypted,damaged
 ok	javauninstall-7r.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 ok	joins.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
-skip	jpx_smaskindata.pdf	1	image
+triage	jpx_smaskindata.pdf	1	72: mupdf 0.3211/27.4 pdfium 0.5581/44.0 oracles 0.5581/41.9; 150: mupdf 0.3448/27.4 pdfium 0.5833/45.8 oracles 0.5833/45.4; 300: mupdf 0.3346/27.4 pdfium 0.5659/47.1 oracles 0.5659/47.1; settled: /SMaskInData 2, colours multiplied by the opacity: they are divided by it again (ISO 32000-2 table 87); the oracles differ from each other, PDFium ignoring the opacity and MuPDF applying it to colours that have it already; the image with /SMaskInData 1 is as MuPDF has it
 skip	knockout_blend_multiply.pdf	1	transparency-group,blend-mode
 skip	knockout_nested.pdf	1	transparency-group
 skip	listbox_actions.pdf	1	annotations

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mainsheet_pdf_syntax::{
-    Content, ContentMeter, Dict, Document, Error, Limits, Object, Operation, Page, Ref, Stream,
+    Content, ContentMeter, Dict, Document, Error, ImageCodec, Limits, Object, Operation, Page, Ref,
+    Stream,
 };
 use mainsheet_raster::{
     Budget, Cap, Clip, Dash, Exhausted, FillRule, Inside, Join, Paint, Path, Pixmap, Point, Rgb,
@@ -61,6 +62,10 @@ pub struct Options {
     /// Work allowed per pixel of the page, on top of `budget`: a page drawn at a higher
     /// resolution has more pixels to paint and may do more.
     pub budget_per_pixel: u64,
+    /// Work allowed for decoding JPEG 2000 images, on top of both, in the same units: a dense scan
+    /// takes far more than any page's drawing. An image it does not suffice for is not drawn, and
+    /// the page goes on.
+    pub codec_budget: u64,
     /// Content lexer work: about one unit per byte read, forms included each time they run.
     pub content_work: usize,
     /// Most pixels in the rendered page (or viewport).
@@ -85,6 +90,8 @@ impl Default for Options {
             dpi: 72.0,
             budget: 1 << 27,
             budget_per_pixel: 64,
+            // Four seconds at the most, far inside the viewer's deadline of 20.
+            codec_budget: 1 << 31,
             content_work: 1 << 30,
             max_pixels: 1 << 27,
             viewport: None,
@@ -210,7 +217,7 @@ pub fn render_page(
         doc,
         limits: doc.limits(),
         pixmap,
-        budget: Budget::new(budget),
+        budget: Budget::new(budget).with_codecs(options.codec_budget),
         features: Features::default(),
         gs: GState::new(ctm),
         stack: Vec::new(),
@@ -333,22 +340,35 @@ struct Form {
 enum XObject {
     Form(Rc<Form>),
     Image(Result<Rc<Image>, Unread>),
-    Jpeg(Rc<Jpeg>),
+    Scaled(Rc<Scaled>),
     Other,
 }
 
-/// A JPEG image `XObject`: its data up to the DCT filter and its frame, read once; decoded at
-/// each scale it is drawn at, and kept per scale.
+/// A JPEG or JPEG 2000 image `XObject`: its data up to that filter and its size, read once;
+/// decoded at each scale it is drawn at, and kept per scale.
 #[derive(Debug)]
-struct Jpeg {
+struct Scaled {
     dict: Dict,
     data: Vec<u8>,
-    params: Dict,
-    frame: crate::jpeg::Frame,
-    scales: RefCell<Vec<(paranoid_jpeg::Scale, Decode)>>,
+    codec: Codec,
+    scales: RefCell<Vec<(Scale, Decode)>>,
 }
 
-/// An image decoded from a JPEG at one scale, or why it could not be.
+/// What decodes a scaled image, with what its headers say.
+#[derive(Debug, Clone)]
+enum Codec {
+    Jpeg(Dict, crate::jpeg::Frame),
+    Jpx(crate::jpx::Info),
+}
+
+/// The scale to decode at: a JPEG's by the DCT, or how often a JPEG 2000 is halved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scale {
+    Jpeg(paranoid_jpeg::Scale),
+    Jpx(u8),
+}
+
+/// An image decoded at one scale, or why it could not be.
 type Decode = Result<Rc<Image>, Unread>;
 
 /// A dash setting from a graphics state dictionary: a pattern, or solid.
@@ -1061,7 +1081,7 @@ impl Interp<'_, '_, '_> {
         };
         match kind {
             XObject::Image(Ok(image)) => self.draw_image(&image)?,
-            XObject::Jpeg(jpeg) => self.draw_jpeg(&jpeg)?,
+            XObject::Scaled(image) => self.draw_scaled(&image)?,
             XObject::Image(Err(Unread::Unsupported)) => self.features.add(Feature::Image),
             XObject::Image(Err(Unread::Invalid)) => self.features.add(Feature::Damaged),
             XObject::Other => {}
@@ -1098,19 +1118,19 @@ impl Interp<'_, '_, '_> {
                 let image = self.doc.image_data(&stream);
                 let image = crate::jbig2::settle(self.doc, &stream.dict, image, &mut self.budget)?;
                 self.budget.spend_usize(image.data.data.len() / 64)?;
-                if let Some((_, params)) = image.codec {
+                if let Some(codec) = image.codec {
                     if image.data.problem.is_some() {
                         self.features.add(Feature::Damaged);
                     }
-                    let Some(frame) = crate::jpeg::probe(&image.data.data, &mut self.budget)?
-                    else {
-                        return Ok(XObject::Image(Err(Unread::Invalid)));
+                    let data = image.data.data;
+                    let codec = match self.codec(codec, &data)? {
+                        Ok(codec) => codec,
+                        Err(why) => return Ok(XObject::Image(Err(why))),
                     };
-                    return Ok(XObject::Jpeg(Rc::new(Jpeg {
+                    return Ok(XObject::Scaled(Rc::new(Scaled {
                         dict: stream.dict.clone(),
-                        data: image.data.data,
-                        params,
-                        frame,
+                        data,
+                        codec,
                         scales: RefCell::new(Vec::new()),
                     })));
                 }
@@ -1139,16 +1159,21 @@ impl Interp<'_, '_, '_> {
         let image = self.doc.inline_image_codec_data(dict, data);
         let image = crate::jbig2::settle(self.doc, dict, image, &mut self.budget)?;
         self.budget.spend_usize(image.data.data.len() / 64)?;
-        let read = if let Some((_, params)) = image.codec {
+        let read = if let Some(codec) = image.codec {
             if image.data.problem.is_some() {
                 self.features.add(Feature::Damaged);
             }
-            let Some(frame) = crate::jpeg::probe(&image.data.data, &mut self.budget)? else {
+            // An inline image is not JPEG 2000 (§8.9.7).
+            let codec = match codec.0 {
+                ImageCodec::Jpx => Err(Unread::Invalid),
+                ImageCodec::Dct | ImageCodec::Jbig2 => self.codec(codec, &image.data.data)?,
+            };
+            let Ok(codec) = codec else {
                 self.features.add(Feature::Damaged);
                 return Ok(());
             };
-            let scale = self.jpeg_scale(frame);
-            self.jpeg_image(dict, &image.data.data, &params, scale, Source::Inline(resources))?
+            let scale = self.scale(&codec);
+            self.scaled_image(dict, &image.data.data, &codec, scale, Source::Inline(resources))?
         } else {
             crate::image::read(
                 self.doc,
@@ -1173,36 +1198,98 @@ impl Interp<'_, '_, '_> {
         }
     }
 
-    /// The DCT scale a JPEG of `frame` is decoded at under the current transform: the smallest
-    /// whose output still covers the device pixels it is drawn over.
-    fn jpeg_scale(&self, frame: crate::jpeg::Frame) -> paranoid_jpeg::Scale {
-        let place = mainsheet_raster::gridfit(&self.gs.ctm);
-        let (w, h) = (place.a.hypot(place.b).ceil(), place.c.hypot(place.d).ceil());
-        crate::jpeg::scale_for(frame, whole(w, 1, u32::MAX), whole(h, 1, u32::MAX))
+    /// What decodes an image whose codec is `codec`, its headers read; or why they cannot be.
+    fn codec(
+        &mut self,
+        (codec, params): (ImageCodec, Dict),
+        data: &[u8],
+    ) -> Result<Result<Codec, Unread>, Exhausted> {
+        Ok(match codec {
+            ImageCodec::Jpx => crate::jpx::probe(data, &mut self.budget)?.map(Codec::Jpx),
+            ImageCodec::Dct => crate::jpeg::probe(data, &mut self.budget)?
+                .map(|frame| Codec::Jpeg(params, frame))
+                .ok_or(Unread::Invalid),
+            // Decoded before it comes here.
+            ImageCodec::Jbig2 => Err(Unread::Invalid),
+        })
     }
 
-    /// A JPEG decoded at `scale` and read as an image with `dict`'s colour space, decode array
-    /// and masks.
-    fn jpeg_image(
+    /// The scale an image is decoded at under the current transform: the smallest whose output
+    /// still covers the device pixels it is drawn over.
+    fn scale(&self, codec: &Codec) -> Scale {
+        let place = mainsheet_raster::gridfit(&self.gs.ctm);
+        let (w, h) = (place.a.hypot(place.b).ceil(), place.c.hypot(place.d).ceil());
+        let (w, h) = (whole(w, 1, u32::MAX), whole(h, 1, u32::MAX));
+        match codec {
+            Codec::Jpeg(_, frame) => Scale::Jpeg(crate::jpeg::scale_for(*frame, w, h)),
+            Codec::Jpx(info) => Scale::Jpx(crate::jpx::reduction(*info, w, h)),
+        }
+    }
+
+    /// An image decoded at `scale` and read with `dict`'s colour space, decode array and masks.
+    fn scaled_image(
         &mut self,
         dict: &Dict,
         data: &[u8],
-        params: &Dict,
-        scale: paranoid_jpeg::Scale,
+        codec: &Codec,
+        scale: Scale,
         source: Source<'_>,
     ) -> Result<Result<Image, Unread>, Exhausted> {
-        let decoded = match crate::jpeg::decode(data, params, scale, &mut self.budget)? {
-            crate::jpeg::Outcome::Image(decoded) => decoded,
-            crate::jpeg::Outcome::Invalid => return Ok(Err(Unread::Invalid)),
-            // Not drawn, and named as an image not drawn.
-            crate::jpeg::Outcome::TooLarge => return Ok(Err(Unread::Unsupported)),
+        let (shape, samples, complete) = match (codec, scale) {
+            (Codec::Jpeg(params, _), Scale::Jpeg(scale)) => {
+                match crate::jpeg::decode(data, params, scale, &mut self.budget)? {
+                    crate::jpeg::Outcome::Image(d) => {
+                        let (width, height) = (d.width, d.height);
+                        let components = d.components;
+                        let shape = Shape {
+                            width,
+                            height,
+                            components,
+                            space: None,
+                            opacity: None,
+                            smooth: false,
+                        };
+                        (shape, d.samples, d.complete)
+                    }
+                    crate::jpeg::Outcome::Invalid => return Ok(Err(Unread::Invalid)),
+                    // Not drawn, and named as an image not drawn.
+                    crate::jpeg::Outcome::TooLarge => return Ok(Err(Unread::Unsupported)),
+                }
+            }
+            (Codec::Jpx(_), Scale::Jpx(reduce)) => {
+                let opacity = dict.get(b"SMaskInData").and_then(|v| self.doc.resolve(v).ok());
+                let opacity = opacity.and_then(|v| v.as_int()).unwrap_or(0);
+                let wanted = crate::jpx::Wanted {
+                    space: crate::image::named_space(self.doc, dict),
+                    opacity: u8::try_from(opacity).ok().filter(|o| *o <= 2).unwrap_or(0),
+                };
+                // What the colours were blended with: black, unless the dictionary says.
+                let matte = (wanted.opacity == 2).then(|| {
+                    let given = dict.get(b"Matte").and_then(|m| self.doc.resolve(m).ok());
+                    given.and_then(|m| number_array(&m)).unwrap_or_else(|| vec![0.0; 3])
+                });
+                match crate::jpx::decode(data, reduce, wanted, &mut self.budget)? {
+                    crate::jpx::Outcome::Image(d) => {
+                        let shape = Shape {
+                            width: d.width,
+                            height: d.height,
+                            components: d.components,
+                            space: Some(d.space),
+                            opacity: d.opacity.map(|o| (o, matte)),
+                            smooth: true,
+                        };
+                        (shape, d.samples, d.complete)
+                    }
+                    crate::jpx::Outcome::Invalid => return Ok(Err(Unread::Invalid)),
+                    crate::jpx::Outcome::Beyond => return Ok(Err(Unread::Unsupported)),
+                }
+            }
+            _ => return Ok(Err(Unread::Invalid)),
         };
-        if !decoded.complete {
+        if !complete {
             self.features.add(Feature::Damaged);
         }
-        let shape =
-            Shape { width: decoded.width, height: decoded.height, components: decoded.components };
-        let samples = mainsheet_pdf_syntax::Decoded { data: decoded.samples, problem: None };
+        let samples = mainsheet_pdf_syntax::Decoded { data: samples, problem: None };
         crate::image::read(
             self.doc,
             source,
@@ -1214,24 +1301,25 @@ impl Interp<'_, '_, '_> {
         )
     }
 
-    /// Draws a JPEG image `XObject`, decoded at the scale it is drawn at, once per scale while
-    /// the page's image cache has room.
-    fn draw_jpeg(&mut self, jpeg: &Jpeg) -> Result<(), Exhausted> {
+    /// Draws a scaled image `XObject`, decoded at the scale it is drawn at, once per scale while
+    /// there is room to keep it.
+    fn draw_scaled(&mut self, scaled: &Scaled) -> Result<(), Exhausted> {
         if self.gs.ctm.invert().is_none() {
             return Ok(());
         }
-        let scale = self.jpeg_scale(jpeg.frame);
-        let cached = jpeg.scales.borrow().iter().find(|(s, _)| *s == scale).map(|(_, i)| i.clone());
+        let scale = self.scale(&scaled.codec);
+        let cached =
+            scaled.scales.borrow().iter().find(|(s, _)| *s == scale).map(|(_, i)| i.clone());
         let image = if let Some(image) = cached {
             image
         } else {
             let image = self
-                .jpeg_image(&jpeg.dict, &jpeg.data, &jpeg.params, scale, Source::XObject)?
+                .scaled_image(&scaled.dict, &scaled.data, &scaled.codec, scale, Source::XObject)?
                 .map(Rc::new);
             let size = image.as_ref().map_or(0, |i| i.bytes());
             if size <= self.image_room {
                 self.image_room = self.image_room.saturating_sub(size);
-                jpeg.scales.borrow_mut().push((scale, image.clone()));
+                scaled.scales.borrow_mut().push((scale, image.clone()));
             }
             image
         };

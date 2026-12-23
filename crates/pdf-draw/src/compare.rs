@@ -5,7 +5,8 @@
 //! after growing them by one pixel: anti-aliasing differs between renderers by design, and an
 //! edge a pixel away is not a different picture. Everywhere else a pixel differs when its
 //! CIEDE2000 distance exceeds [`DELTA_E`]; two renders match when at most [`MATCH_FRACTION`]
-//! of the unmasked pixels differ.
+//! of the unmasked pixels differ. Where edges would hide nearly all of a page, as in a photo drawn
+//! small, nothing is masked: a comparison of nothing says that all is well.
 
 /// A colour difference a viewer would notice side by side.
 pub(crate) const DELTA_E: f64 = 3.0;
@@ -13,6 +14,8 @@ pub(crate) const DELTA_E: f64 = 3.0;
 pub(crate) const MATCH_FRACTION: f64 = 0.001;
 /// A step between neighbouring pixels, in any channel, that makes an edge.
 const EDGE_STEP: u8 = 16;
+/// The least part of a page a mask must leave to be compared: one in this many pixels.
+const LEAST_LEFT: usize = 10;
 
 /// An RGB image.
 #[derive(Debug, Clone)]
@@ -123,6 +126,10 @@ pub(crate) fn edge_mask(images: &[&Image], width: usize, height: usize) -> Vec<b
                 }
             }
         }
+    }
+    let left = grown.iter().filter(|&&masked| !masked).count();
+    if left < len / LEAST_LEFT {
+        grown.fill(false);
     }
     grown
 }
@@ -253,7 +260,23 @@ fn ciede2000([l1, a1, b1]: [f64; 3], [l2, a2, b2]: [f64; 3]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::{Image, difference, edge_mask};
     use super::{ciede2000, lab};
+
+    /// Two pictures of noise, wholly edges, are compared all the same.
+    #[test]
+    fn a_page_that_is_all_edges_is_not_masked() {
+        let noise = |seed: usize| Image {
+            width: 40,
+            height: 40,
+            data: (0..4800usize)
+                .map(|n| u8::from((n / 3 * 7919 + seed).is_multiple_of(3)) * 255)
+                .collect(),
+        };
+        let (a, b) = (noise(0), noise(1));
+        let mask = edge_mask(&[&a, &b], 40, 40);
+        assert!(difference(&a, &b, &mask, 40, 40).fraction > 0.5);
+    }
 
     #[test]
     fn ciede2000_matches_published_test_data() {

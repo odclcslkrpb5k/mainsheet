@@ -33,6 +33,7 @@ mod image;
 mod interp;
 mod jbig2;
 mod jpeg;
+mod jpx;
 mod resources;
 mod shading;
 

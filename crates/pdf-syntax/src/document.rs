@@ -372,6 +372,7 @@ impl<'a> Document<'a> {
         let mut params = list(b"DecodeParms");
         let codec = match filters.last().and_then(Object::as_name) {
             Some(b"DCTDecode" | b"DCT") => ImageCodec::Dct,
+            Some(b"JPXDecode") => ImageCodec::Jpx,
             Some(b"JBIG2Decode") => ImageCodec::Jbig2,
             _ => {
                 return ImageData {
@@ -486,6 +487,8 @@ fn endstream_in_index(document: &Document<'_>, data: &[u8], from: usize) -> Opti
 pub enum ImageCodec {
     /// `DCTDecode`: baseline and progressive JPEG.
     Dct,
+    /// `JPXDecode`: JPEG 2000.
+    Jpx,
     /// `JBIG2Decode`, whose shared data is in another stream its parameters name.
     Jbig2,
 }

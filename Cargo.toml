@@ -12,6 +12,8 @@ default-members = [
     "crates/font",
     "crates/ipc",
     "crates/jbig2",
+    "crates/jpx",
+    "crates/mq",
     "crates/pdf",
     "crates/pdf-draw",
     "crates/pdf-interp",
@@ -46,6 +48,8 @@ mainsheet-pdf-interp = { path = "crates/pdf-interp" }
 mainsheet-raster = { path = "crates/raster" }
 mainsheet-ipc = { path = "crates/ipc" }
 mainsheet-jbig2 = { path = "crates/jbig2" }
+mainsheet-jpx = { path = "crates/jpx" }
+mainsheet-mq = { path = "crates/mq" }
 mainsheet-display = { path = "crates/display" }
 mainsheet-viewer = { path = "crates/viewer" }
 # The family's shared codecs (owner, 2026-12-20): JPEG for image data, from the paranoid-codecs

@@ -50,6 +50,7 @@ use num::floor_i32;
 #[derive(Debug, Clone)]
 pub struct Budget {
     left: u64,
+    codecs: u64,
 }
 
 /// The budget ran out: the operation stopped where it was.
@@ -59,7 +60,25 @@ pub struct Exhausted;
 impl Budget {
     #[must_use]
     pub fn new(units: u64) -> Self {
-        Self { left: units }
+        Self { left: units, codecs: 0 }
+    }
+
+    /// The same with `units` more for image codecs alone, whose work goes with the bytes of an
+    /// image and not with the size of a page.
+    #[must_use]
+    pub fn with_codecs(self, units: u64) -> Self {
+        Self { codecs: units, ..self }
+    }
+
+    /// What is left for image codecs.
+    #[must_use]
+    pub fn remaining_for_codecs(&self) -> u64 {
+        self.codecs
+    }
+
+    /// Draws `units` from what is left for image codecs, or all of it.
+    pub fn spend_on_codecs(&mut self, units: u64) {
+        self.codecs = self.codecs.saturating_sub(units);
     }
 
     /// Draws `units`; an overdraft empties the budget, so a path that overspent once stops.

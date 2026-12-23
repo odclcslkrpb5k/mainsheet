@@ -305,6 +305,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     tilings(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
+    jpxs(&mut v);
 
     // ICC profiles of the matrix-and-curve kind (M5 stage 3): the colour probe's
     // Adobe-RGB-like profile and a linear grey one, as fill colours and as an image. PDFium draws
@@ -1165,5 +1166,50 @@ fn jbig2s(v: &mut Vec<Fixture>) {
             image("/ColorSpace /DeviceGray"),
             image("/ColorSpace [/Indexed /DeviceRGB 1 <0033CCFFEE88>]"),
         ],
+    });
+}
+
+/// JPEG 2000 images (M5 stage 7), from the suite in `crates/jpx/tests/data`: by the file's own
+/// colours and by the dictionary's, with opacity ignored and asked for, through the file's palette
+/// and through the dictionary's, and as a soft mask.
+fn jpxs(v: &mut Vec<Fixture>) {
+    const RGBA: &[u8] =
+        include_bytes!("../../jpx/tests/data/kakadu-lossless-rgba-u8-prog1-layers1-res6-mct.jp2");
+    const TILED: &[u8] = include_bytes!(
+        "../../jpx/tests/data/openjpeg-lossless-rgba-u8-prog2-tile4x2-cblk4x16-tp3-layers3-res2.jp2"
+    );
+    const INDEXED: &[u8] =
+        include_bytes!("../../jpx/tests/data/openjpeg-lossless-indexed-u8-rgb-u8.jp2");
+    const GREY: &[u8] =
+        include_bytes!("../../jpx/tests/data/kakadu-lossless-gray-u8-prog1-layers1-res6.jp2");
+    let hex = |data: &[u8]| -> String {
+        data.iter().map(|b| format!("{b:02X}")).chain([">".to_owned()]).collect()
+    };
+    let image = |dict: &str, data: &[u8]| {
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 119 /Height 101 {dict} /Filter [/ASCIIHexDecode /JPXDecode]"
+            ),
+            &hex(data),
+        )
+    };
+    let images = vec![
+        image("", RGBA),
+        image("/ColorSpace /DeviceRGB /SMaskInData 1", RGBA),
+        image("/ColorSpace /DeviceRGB", TILED),
+        image("", INDEXED),
+        image("/ColorSpace [/Indexed /DeviceRGB 1 <0033CCFFEE88>]", INDEXED),
+        image("/ColorSpace /DeviceGray /Decode [1 0]", GREY),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 12 0 R /Filter /ASCIIHexDecode",
+            "007755>",
+        ),
+        image("/ColorSpace /DeviceGray", GREY),
+    ];
+    v.push(Fixture {
+        name: "images-jpx.pdf",
+        page: "/MediaBox [0 0 504 252] /Resources << /XObject << /I0 5 0 R /I1 6 0 R /I2 7 0 R /I3 8 0 R /I4 9 0 R /I5 10 0 R /I6 11 0 R >> >>".to_owned(),
+        content: "0.8 0.9 1 rg 0 0 504 252 re f q 119 0 0 101 8 128 cm /I0 Do Q q 119 0 0 101 132 128 cm /I1 Do Q q 119 0 0 101 256 128 cm /I2 Do Q q 119 0 0 101 380 128 cm /I3 Do Q q 119 0 0 101 8 8 cm /I4 Do Q q 119 0 0 101 132 8 cm /I5 Do Q q 119 0 0 101 256 8 cm /I6 Do Q".to_owned(),
+        objects: images,
     });
 }
