@@ -25,23 +25,23 @@ fn on_cpu() -> Duration {
     Duration::from_nanos(stat.split_whitespace().next().unwrap().parse().unwrap())
 }
 
-/// Nanoseconds a unit of work takes on `data`, the best of three.
+/// Times every file is run, the best counting: each round goes over all the files, so that a busy
+/// moment of the machine spoils one run of a file and not all of them.
+const ROUNDS: usize = 3;
+
+/// Nanoseconds a unit of work takes on `data`.
 fn rate(data: &[u8], sides: (u32, u32)) -> f64 {
     let limits = Limits { max_pixels: 1 << 26, max_bytes: 1 << 27, max_work: 1 << 23 };
-    let mut best = f64::INFINITY;
-    for _ in 0..3 {
-        let (start, mut work) = (on_cpu(), 0u64);
-        let took = loop {
-            let _outcome = decode_metered(&[], data, sides.0, sides.1, limits, &mut work);
-            let took = on_cpu().saturating_sub(start);
-            if took >= ENOUGH {
-                break took;
-            }
-        };
-        let units = f64::from(u32::try_from(work.max(1)).unwrap_or(u32::MAX));
-        best = best.min(took.as_secs_f64() * 1e9 / units);
-    }
-    best
+    let (start, mut work) = (on_cpu(), 0u64);
+    let took = loop {
+        let _outcome = decode_metered(&[], data, sides.0, sides.1, limits, &mut work);
+        let took = on_cpu().saturating_sub(start);
+        if took >= ENOUGH {
+            break took;
+        }
+    };
+    let units = f64::from(u32::try_from(work.max(1)).unwrap_or(u32::MAX));
+    took.as_secs_f64() * 1e9 / units
 }
 
 fn segment(number: u32, kind: u8, refers: &[u8], data: &[u8]) -> Vec<u8> {
@@ -127,12 +127,15 @@ fn hostile() -> Vec<(&'static str, Vec<u8>)> {
 
 #[test]
 fn a_unit_of_work_costs_about_the_same_in_every_class() {
-    let mut rates: Vec<(String, f64)> = Vec::new();
-    for (name, data) in suite() {
-        rates.push((name, rate(&data, support::SIDES)));
-    }
-    for (name, data) in hostile() {
-        rates.push((name.to_owned(), rate(&data, (1000, 1000))));
+    let mut files: Vec<(String, Vec<u8>, (u32, u32))> =
+        suite().into_iter().map(|(name, data)| (name, data, support::SIDES)).collect();
+    files.extend(hostile().into_iter().map(|(name, data)| (name.to_owned(), data, (1000, 1000))));
+    let mut rates: Vec<(String, f64)> =
+        files.iter().map(|(name, ..)| (name.clone(), f64::INFINITY)).collect();
+    for _ in 0..ROUNDS {
+        for ((_, best), (_, data, sides)) in rates.iter_mut().zip(&files) {
+            *best = best.min(rate(data, *sides));
+        }
     }
     rates.sort_by(|a, b| a.1.total_cmp(&b.1));
     let ordinary = rates.iter().find(|r| r.0 == ORDINARY).unwrap().1;

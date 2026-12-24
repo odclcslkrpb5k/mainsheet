@@ -3,13 +3,15 @@
 # container:  ./dev tools/xrun COMMAND...
 # xfwm4 needs Xfconf, which needs a session bus: a private one for the run (as Cartouche's xtest).
 # The window manager is ready when the root window names its check window; the wait matches that
-# positive answer (xprop says "no such atom on any window" before then) and gives up after 10 s.
+# positive answer (xprop says "no such atom on any window" before then) and gives up after 60 s: a
+# start takes under a second, but several on a busy machine. What xfwm4 said is shown then.
 set -euo pipefail
 (($# >= 1)) || { echo "usage: tools/xrun COMMAND..." >&2; exit 2; }
 # shellcheck disable=SC2016 # expanded by the inner shell
 exec xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' dbus-run-session -- bash -c '
-  xfwm4 --compositor=off >/dev/null 2>&1 &
-  timeout 10 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q \"window id #\"; do :; done" ||
-    { echo "xrun: the window manager did not start" >&2; exit 1; }
+  said=$(mktemp)
+  xfwm4 --compositor=off >"$said" 2>&1 &
+  timeout 60 bash -c "until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q \"window id #\"; do :; done" ||
+    { echo "xrun: the window manager did not start" >&2; cat "$said" >&2; exit 1; }
   "$@"
 ' _ "$@"
