@@ -253,7 +253,9 @@ impl Rasterizer {
         if x >= self.visible.x1 {
             return Ok(());
         }
-        let x = x.max(self.visible.x0);
+        // An edge left of the box covers its first pixel whole, wherever it lay: one on the border
+        // can come out a rounding error short of it, in the pixel before.
+        let (x, mid) = if x < self.visible.x0 { (self.visible.x0, 0.0) } else { (x, mid) };
         let area = narrow(dy * (1.0 - mid.clamp(0.0, 1.0)));
         let cover = narrow(dy);
         if let Some(last) = self.cells.last_mut()

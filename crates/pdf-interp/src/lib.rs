@@ -37,6 +37,6 @@ mod jpx;
 mod resources;
 mod shading;
 
-pub use exercise::{exercise_shading, exercise_tiling};
+pub use exercise::{exercise_shading, exercise_tiling, exercise_transparency};
 pub use features::{Feature, Features};
 pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};

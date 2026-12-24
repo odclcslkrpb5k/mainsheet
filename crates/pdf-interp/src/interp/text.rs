@@ -433,15 +433,10 @@ impl Interp<'_, '_, '_> {
         if let Some(clip) = self.text.clip.take()
             && !clip.is_empty()
         {
-            let (w, h) = (self.pixmap.width(), self.pixmap.height());
-            self.gs.clip = self.gs.clip.intersect_path(
-                w,
-                h,
-                &clip,
-                &self.gs.ctm,
-                FillRule::NonZero,
-                &mut self.budget,
-            )?;
+            let (w, h) = self.pixmap.reach();
+            let (old, ctm, rule) = (&self.gs.clip, &self.gs.ctm, FillRule::NonZero);
+            let clip = old.intersect_path(w, h, &clip, ctm, rule, &mut self.budget)?;
+            self.gs.clip_to(clip);
         }
         Ok(())
     }

@@ -135,7 +135,7 @@ fn the_layout_is_as_documented() {
 #[test]
 fn features_have_one_bit_each() {
     assert_eq!(feature_bit("text"), Some(1));
-    assert_eq!(feature_bit("exhausted"), Some(1 << 12));
+    assert_eq!(feature_bit("exhausted"), Some(1 << 9));
     assert_eq!(feature_bit("sound"), None);
     let names: Vec<&str> = feature_names(0b101 | (1 << 30)).collect();
     assert_eq!(names, ["text", "inline-image"]);

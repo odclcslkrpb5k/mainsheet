@@ -16,14 +16,7 @@ pub enum Feature {
     InlineImage,
     /// A colour space beyond the device ones: Separation, `DeviceN`, Lab (M5).
     SpecialColour,
-    /// A transparency group whose result differs from drawing its content directly: knockout,
-    /// isolated, or drawn with an opacity below one (M6).
-    TransparencyGroup,
-    /// A soft mask (M6).
-    SoftMask,
-    /// A blend mode other than Normal (M6).
-    BlendMode,
-    /// A transfer function, or alpha-is-shape (M6).
+    /// A transfer function, which is not applied.
     TransferFunction,
     /// Optional content (M7).
     OptionalContent,
@@ -44,14 +37,11 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 12] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
         Self::SpecialColour,
-        Self::TransparencyGroup,
-        Self::SoftMask,
-        Self::BlendMode,
         Self::TransferFunction,
         Self::OptionalContent,
         Self::Annotations,
@@ -69,9 +59,6 @@ impl Feature {
             Self::Image => "image",
             Self::InlineImage => "inline-image",
             Self::SpecialColour => "special-colour",
-            Self::TransparencyGroup => "transparency-group",
-            Self::SoftMask => "soft-mask",
-            Self::BlendMode => "blend-mode",
             Self::TransferFunction => "transfer-function",
             Self::OptionalContent => "optional-content",
             Self::Annotations => "annotations",

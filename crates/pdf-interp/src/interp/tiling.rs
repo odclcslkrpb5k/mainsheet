@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use mainsheet_pdf_syntax::{Object, Ref};
 use mainsheet_raster::{
-    Area, Clip, Exhausted, FillRule, Inside, Path, Pixmap, Point, Rgb, Transform, paint_layer,
+    Area, Clip, Exhausted, FillRule, Ink, Inside, Path, Pixmap, Point, Rgb, Transform, paint_layer,
     place_layer, visible_area,
 };
 
@@ -22,7 +22,7 @@ use crate::resources::Resources;
 /// calls that composite it (about 60 ns, against 1 to 9 ns a unit: tests/scaling.rs).
 const PLACE_COST: u64 = 16;
 /// Budget per pixel of a layer made: cleared, and its four bytes held.
-const LAYER_PIXEL_COST: u64 = 2;
+pub(super) const LAYER_PIXEL_COST: u64 = 2;
 /// A cell of fewer pixels than this is drawn at [`SMALL_SIDE`] pixels a side and shrunk, as
 /// `PDFium` does: drawn at its own size its content would mostly fall between pixels.
 const SMALL_CELL: u32 = 16;
@@ -167,12 +167,12 @@ impl Interp<'_, '_, '_> {
         Ok(Some(Rc::new(Tiling { key, form, bbox, step, coloured })))
     }
 
-    /// Paints `inside` with the pattern, at opacity `alpha`, seen through `clip`.
+    /// Paints `inside` with the pattern in `ink`, seen through `clip`.
     pub(super) fn paint_tiling(
         &mut self,
         pattern: &Placed,
         inside: &Inside<'_>,
-        alpha: f64,
+        ink: Ink,
         clip: &Clip,
     ) -> Result<(), Exhausted> {
         let tiling = &pattern.tiling;
@@ -246,7 +246,7 @@ impl Interp<'_, '_, '_> {
             inside,
             &screen,
             (area.x, area.y),
-            alpha,
+            ink,
             clip,
             &mut self.budget,
         )
@@ -261,10 +261,15 @@ impl Interp<'_, '_, '_> {
         (at.x - m.e, at.y - m.f)
     }
 
+    /// Pays for a layer of `width × height` pixels.
+    pub(super) fn pay_layer(&mut self, width: u32, height: u32) -> Result<(), Exhausted> {
+        let pixels = u64::from(width).saturating_mul(u64::from(height));
+        self.budget.spend(pixels.saturating_mul(LAYER_PIXEL_COST))
+    }
+
     /// A clear layer, paid for.
     fn layer(&mut self, width: u32, height: u32) -> Result<Pixmap, Exhausted> {
-        let pixels = u64::from(width).saturating_mul(u64::from(height));
-        self.budget.spend(pixels.saturating_mul(LAYER_PIXEL_COST))?;
+        self.pay_layer(width, height)?;
         Pixmap::transparent(width, height).ok_or(Exhausted)
     }
 
@@ -312,25 +317,14 @@ impl Interp<'_, '_, '_> {
         let (w, h) = (target.width(), target.height());
         gs.clip = gs.clip.intersect_path(w, h, &bbox, ctm, FillRule::NonZero, &mut self.budget)?;
         let page = std::mem::replace(&mut self.pixmap, target);
-        let gs = std::mem::replace(&mut self.gs, gs);
-        let stack = std::mem::take(&mut self.stack);
-        let path = std::mem::take(&mut self.path);
-        let pending = self.pending_clip.take();
-        let text = std::mem::take(&mut self.text);
-        let uncoloured = std::mem::replace(&mut self.uncolored, !tiling.coloured);
         let origin = std::mem::take(&mut self.origin);
         // A pattern given directly (a damaged file) has no reference: the depth still counts.
         self.forms.push(tiling.key.unwrap_or(Ref { num: 0, generation: u16::MAX }));
         let empty = Rc::new(Resources::default());
         let resources = tiling.form.resources.as_ref().unwrap_or(&empty);
-        let result = self.run(&tiling.form.data, resources);
+        let result =
+            self.aside(gs, !tiling.coloured, |interp| interp.run(&tiling.form.data, resources));
         self.forms.pop();
-        self.gs = gs;
-        self.stack = stack;
-        self.path = path;
-        self.pending_clip = pending;
-        self.text = text;
-        self.uncolored = uncoloured;
         self.origin = origin;
         let drawn = std::mem::replace(&mut self.pixmap, page);
         result.map(|()| drawn)

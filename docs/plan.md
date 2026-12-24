@@ -205,10 +205,28 @@ them, and repeated at each cell's rounded place (by whole pixels when cells meet
 larger than what shows is drawn directly at each place instead; one of under 16 pixels is drawn at
 8 × 8 and shrunk. The repeated cells are then composited once through the shape and its opacity.
 - The layer is a `Pixmap` that keeps opacity, its colours premultiplied, so painting blends both by
-  one rule (`mainsheet-raster`'s `canvas.rs`, `layer.rs`). Transparency groups (M6) will use it too.
+  one rule (`mainsheet-raster`'s `canvas.rs`, `layer.rs`). Transparency groups use it too.
 - A pattern that paints with itself is caught by its reference, and nesting by the form depth limit.
   Layers are reserved fallibly and paid for by the pixel, and each place a cell repeats at is
   charged besides its pixels.
+
+**Transparency (M6).** Where the oracles split, the standard (ISO 32000-2 §11) decides: `PDFium` ignores
+knockout and departs from it for nested groups that are not isolated, `MuPDF` for some blend modes and masks.
+- A group is a layer (`Pixmap::cover` and `lift`) the size of what shows of it, painted into and then
+  composited once, with the opacity, mode, clip and soft mask it was shown with. A layer never holds a
+  copy of its backdrop: painting in a mode other than Normal reads the backdrop through the layers
+  beneath, as far as the first isolated group or opaque pixel, so nothing needs taking out after.
+- A page is itself such a group, laid on white paper last, so nothing blends with bare paper. Only a page
+  that selects a mode other than Normal pays for that: it is drawn again on a clear layer.
+- In a knockout group an object takes the place of what the group painted before, as far as the object's
+  *shape* goes (§11.4.6), which is kept apart from its opacity there and in the groups within. A path
+  filled and stroked at once by a stroke that lets something through is such a group (§11.7.4.4).
+- A soft mask is drawn when something is first painted through it, over what the clip then shows, and
+  narrows the clip; where shapes matter the clip keeps its own outline beside it. An image with a soft
+  mask of its own is not seen through the state's.
+- Layers are reserved fallibly and paid for by the pixel, and blending by the layers read. Nesting is
+  bounded by the form depth limit, and a group or mask that draws itself is caught by its reference.
+- Not done: transfer functions (`/TR`, `/TR2`), which are named when a page has one, and overprint.
 
 **Engineer controls on this structure:**
 
@@ -357,6 +375,7 @@ stretch goal.
 | Panic-site inventory | no new way to panic without review | `panic-sites`, gate |
 | `pdf_tight` fuzz target | no work the meter misses (2 s timeout on a 4 M-unit allowance) | `tools/soak` |
 | `shading` fuzz target (M5) | one shading of any type, geometry and mesh data, under `sh` or as a pattern, on a 4 M-unit budget | `tools/fuzz` |
+| `transparency` fuzz target (M6) | two groups, a soft mask and three graphics states, drawing one another, on a 4 M-unit budget | `tools/fuzz` |
 | `jbig2` and `jpx` fuzz targets (M5) | any segments, any file, on 8 M units and 16 MiB | `tools/fuzz` |
 | `tiling` fuzz target (M5) | one tiling pattern of any box, steps, matrix and content, on a 4 M-unit budget | `tools/fuzz` |
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
@@ -424,8 +443,8 @@ listed for review, and the gate diffs that list against what is actually linked.
   (a step of more than 16 in any channel between neighbours, in any of the three renders) are
   grown by a pixel and masked. Elsewhere a pixel differs when CIEDE2000 exceeds 3, and two
   renders match when at most 0.1% of the unmasked pixels differ. A page that uses something
-  not drawn yet (text, images, shadings, patterns, special colour spaces, transparency groups,
-  soft masks, blend modes, optional content, annotations, encryption) is `skip`, named with
+  not drawn yet (text and images of some kinds, transfer functions, optional content,
+  annotations, encryption) is `skip`, named with
   what it used. The other verdicts are as for the structure check; `--record` commits them to
   `docs/accuracy/raster.txt`, and a strip image is left beside each page that is not `ok`.
   The fixtures are `corpus/raster/`, generated from `crates/pdf-draw/src/fixtures.rs` (a test

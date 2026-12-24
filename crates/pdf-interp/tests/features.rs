@@ -199,9 +199,9 @@ fn features_print_by_name() {
     assert!(features.is_empty());
     assert_eq!(features.to_string(), "-");
     features.add(Feature::Text);
-    features.add(Feature::BlendMode);
+    features.add(Feature::Annotations);
     assert!(!features.is_empty());
-    assert_eq!(features.to_string(), "text,blend-mode");
+    assert_eq!(features.to_string(), "text,annotations");
 }
 
 #[test]
@@ -220,19 +220,15 @@ fn state_features(entries: &str) -> Features {
 #[test]
 fn graphics_state_entries_that_change_pixels_are_reported() {
     let none = Features::default();
-    let cases: [(&str, Option<Feature>); 13] = [
+    let cases: [(&str, Option<Feature>); 9] = [
         ("/SMask /None", None),
-        ("/SMask << /S /Luminosity /G 5 0 R >>", Some(Feature::SoftMask)),
-        ("/SMask /Other", Some(Feature::SoftMask)),
-        ("/BM /Normal", None),
-        ("/BM /Compatible", None),
-        ("/BM [/Normal /Multiply]", None),
-        ("/BM /Multiply", Some(Feature::BlendMode)),
-        ("/BM [/Multiply /Normal]", Some(Feature::BlendMode)),
-        ("/TR /Identity", Some(Feature::TransferFunction)),
+        ("/TR /Identity", None),
+        ("/TR << /FunctionType 2 /Domain [0 1] /N 1 >>", Some(Feature::TransferFunction)),
         ("/TR2 /Default", None),
-        ("/TR2 /Identity", Some(Feature::TransferFunction)),
-        ("/AIS true", Some(Feature::TransferFunction)),
+        ("/TR2 /Identity", None),
+        ("/TR2 << /FunctionType 2 /Domain [0 1] /N 1 >>", Some(Feature::TransferFunction)),
+        ("/TR << /FunctionType 2 /Domain [0 1] /N 1 >> /TR2 /Default", None),
+        ("/AIS true", None),
         ("/AIS false", None),
     ];
     for (entries, want) in cases {
@@ -242,27 +238,6 @@ fn graphics_state_entries_that_change_pixels_are_reported() {
             None => assert_eq!(got, none, "{entries}: {got}"),
         }
     }
-}
-
-/// The features a form with `group` in its dictionary raises when drawn after `setup`.
-fn group_features(group: &str, setup: &str) -> Features {
-    let form = stream(&format!("/Subtype /Form /BBox [0 0 10 10] {group}"), b"0 0 1 1 re f");
-    let resources =
-        "<< /XObject << /X 5 0 R >> /ExtGState << /A << /ca 0.5 >> /B << /CA 0.5 >> >> >>";
-    page(&format!("{setup} /X Do"), resources, &[form]).features
-}
-
-#[test]
-fn a_transparency_group_is_reported_when_it_would_look_different() {
-    let group = |entries: &str| format!("/Group << /S /Transparency {entries} >>");
-    let reported =
-        |g: &str, setup: &str| group_features(g, setup).contains(Feature::TransparencyGroup);
-    assert!(!reported(&group(""), ""), "drawn directly, a plain group looks the same");
-    assert!(reported(&group("/K true"), ""), "knockout");
-    assert!(reported(&group("/I true"), ""), "isolated");
-    assert!(reported(&group(""), "/A gs"), "under a fill opacity");
-    assert!(reported(&group(""), "/B gs"), "under a stroke opacity");
-    assert!(!reported("/Group << /S /Other /K true >>", ""), "not a transparency group");
 }
 
 #[test]

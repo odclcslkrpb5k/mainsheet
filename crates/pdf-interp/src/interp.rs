@@ -10,8 +10,9 @@ use mainsheet_pdf_syntax::{
     Stream,
 };
 use mainsheet_raster::{
-    Budget, Cap, Clip, Dash, Exhausted, FillRule, Inside, Join, Paint, Path, Pixmap, PlacedImage,
-    Point, Rgb, StrokeStyle, Transform, clip_to_image,
+    Area, Blend, Budget, Cap, Clip, Dash, Exhausted, FillRule, Group, Ink, Inside, Join, Paint,
+    Path, Pixmap, PlacedImage, Point, Rgb, StrokeStyle, Transform, clip_to_image, paint_group,
+    visible_area,
 };
 
 use crate::colour::{Lookup, Space};
@@ -21,6 +22,7 @@ use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
+mod mask;
 mod text;
 mod tiling;
 
@@ -212,12 +214,51 @@ pub fn render_page(
     let pixmap = Pixmap::new(width, height, Rgb::WHITE).ok_or(RenderError::OutOfMemory)?;
     let meter = ContentMeter::new(options.content_work);
     let pixels = u64::from(width).saturating_mul(u64::from(height));
-    let budget = options.budget.saturating_add(pixels.saturating_mul(options.budget_per_pixel));
+    let units = options.budget.saturating_add(pixels.saturating_mul(options.budget_per_pixel));
+    let budget = Budget::new(units).with_codecs(options.codec_budget);
+    let origin = (
+        i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
+        i32::try_from(y).map_or(i32::MIN, i32::saturating_neg),
+    );
+    let mut drawn = draw_page(doc, page, ctm, origin, pixmap, budget, &meter);
+    if drawn.paper_matters {
+        // Again on a clear sheet, laid on the paper after, out of what is left of the budget. Only
+        // pages that blend pay for keeping every pixel's opacity.
+        let sheet = Pixmap::transparent(width, height).ok_or(RenderError::OutOfMemory)?;
+        doc.begin_render();
+        // The sheet costs what a layer does; if that is more than is left, nothing more is drawn.
+        let mut left = drawn.budget;
+        let _paid = left.spend(pixels.saturating_mul(tiling::LAYER_PIXEL_COST));
+        drawn = draw_page(doc, page, ctm, origin, sheet, left, &meter);
+    }
+    let work = units.saturating_sub(drawn.budget.remaining());
+    Ok(Rendered { pixmap: drawn.pixmap.on_paper(Rgb::WHITE), features: drawn.features, work })
+}
+
+/// A page as far as it was drawn.
+struct Drawn {
+    pixmap: Pixmap,
+    features: Features,
+    budget: Budget,
+    /// It stopped because it blends with the page, which has to know where it is still bare.
+    paper_matters: bool,
+}
+
+/// Draws `page` onto `pixmap`: white paper, or a clear sheet.
+fn draw_page(
+    doc: &Document<'_>,
+    page: &Page,
+    ctm: Transform,
+    origin: (i32, i32),
+    pixmap: Pixmap,
+    budget: Budget,
+    meter: &ContentMeter,
+) -> Drawn {
     let mut interp = Interp {
         doc,
         limits: doc.limits(),
         pixmap,
-        budget: Budget::new(budget).with_codecs(options.codec_budget),
+        budget,
         features: Features::default(),
         gs: GState::new(ctm),
         stack: Vec::new(),
@@ -233,13 +274,11 @@ pub fn render_page(
         glyph_resources: BTreeMap::new(),
         type3_depth: 0,
         uncolored: false,
-        meter: &meter,
+        meter,
         filters_paid: doc.filter_work(),
         image_room: MAX_CACHED_IMAGE_BYTES,
-        origin: (
-            i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
-            i32::try_from(y).map_or(i32::MIN, i32::saturating_neg),
-        ),
+        origin,
+        paper_matters: false,
     };
     if doc.is_encrypted() {
         interp.features.add(Feature::Encrypted);
@@ -252,8 +291,8 @@ pub fn render_page(
     if interp.page(page).is_err() {
         interp.features.add(Feature::Exhausted);
     }
-    let work = budget.saturating_sub(interp.budget.remaining());
-    Ok(Rendered { pixmap: interp.pixmap, features: interp.features, work })
+    let Interp { pixmap, features, budget, paper_matters, .. } = interp;
+    Drawn { pixmap, features, budget, paper_matters }
 }
 
 /// A colour: its space, and its components converted once when it is set (a tint
@@ -295,27 +334,56 @@ struct GState {
     /// The transform the page or the form being drawn starts from: a pattern's matrix maps to
     /// its coordinates, whatever `cm` has done since (§8.7.3.1).
     base: Transform,
+    /// The clip; changed through [`GState::clip_to`].
     clip: Clip,
+    /// The soft mask, and the clip as it narrows it, once something was painted through both.
+    mask: Option<mask::SoftMask>,
+    masked: Option<Clip>,
     style: StrokeStyle,
     fill: Colour,
     stroke: Colour,
     fill_alpha: f64,
     stroke_alpha: f64,
+    /// How what is painted combines with what is there (§11.3.5).
+    blend: Blend,
+    /// Whether opacities and soft masks count as shape (`/AIS`): it shows only where objects knock
+    /// out others.
+    alpha_is_shape: bool,
     text: text::TextState,
 }
 
 impl GState {
+    fn clip_to(&mut self, clip: Clip) {
+        (self.clip, self.masked) = (clip, None);
+    }
+
+    fn ink(&self, alpha: f64) -> Ink {
+        Ink { alpha, blend: self.blend, alpha_is_shape: self.alpha_is_shape }
+    }
+
+    fn fill_ink(&self) -> Ink {
+        self.ink(self.fill_alpha)
+    }
+
+    fn stroke_ink(&self) -> Ink {
+        self.ink(self.stroke_alpha)
+    }
+
     fn new(ctm: Transform) -> Self {
         let black = Colour::new(Rc::new(Space::Gray), &[0.0]);
         Self {
             ctm,
             base: ctm,
             clip: Clip::none(),
+            mask: None,
+            masked: None,
             style: StrokeStyle::default(),
             fill: black.clone(),
             stroke: black,
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
+            blend: Blend::Normal,
+            alpha_is_shape: false,
             text: text::TextState::default(),
         }
     }
@@ -329,8 +397,8 @@ struct Form {
     bbox: Option<[f64; 4]>,
     /// The form's own resources; `None` uses the resources of whatever draws it.
     resources: Option<Rc<Resources>>,
-    /// For a transparency group, whether it is knockout or isolated.
-    group: Option<bool>,
+    /// What a transparency group says of itself; `None` for a form that is no group.
+    group: Option<Group>,
     /// Whether it is optional content.
     optional: bool,
 }
@@ -384,8 +452,11 @@ pub(crate) struct StateParams {
     miter_limit: Option<f64>,
     /// A new dash setting: a pattern, or solid (`None`).
     dash: Option<DashSetting>,
+    blend: Option<Blend>,
+    mask: Option<mask::Setting>,
     stroke_alpha: Option<f64>,
     fill_alpha: Option<f64>,
+    alpha_is_shape: Option<bool>,
     features: Features,
 }
 
@@ -424,6 +495,10 @@ struct Interp<'d, 'a, 'm> {
     image_room: usize,
     /// The page's top left in the pixmap's pixels: (0, 0), or offset by a viewport.
     origin: (i32, i32),
+    /// A mode other than Normal was selected with nothing but white paper beneath: the page is a
+    /// group of its own, laid on the paper last (§11.4.7), so what is bare does not blend. The page
+    /// has to be drawn on a clear sheet instead, and this drawing of it ends.
+    paper_matters: bool,
 }
 
 /// The last `N` operands as numbers, if there are that many and they are numbers.
@@ -531,6 +606,9 @@ impl Interp<'_, '_, '_> {
         match op.operator {
             b"q" | b"Q" | b"cm" | b"w" | b"J" | b"j" | b"M" | b"d" | b"gs" => {
                 self.state(op.operator, o, resources);
+                if self.paper_matters {
+                    return Err(Exhausted);
+                }
             }
             b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => {
                 if self.path.len() >= MAX_PATH_SEGMENTS {
@@ -744,9 +822,10 @@ impl Interp<'_, '_, '_> {
         }
         self.paint_path(&path, fill, stroke)?;
         if let Some(rule) = clip {
-            let (w, h) = (self.pixmap.width(), self.pixmap.height());
-            self.gs.clip =
-                self.gs.clip.intersect_path(w, h, &path, &self.gs.ctm, rule, &mut self.budget)?;
+            let (w, h) = self.pixmap.reach();
+            let (clip, ctm) = (&self.gs.clip, &self.gs.ctm);
+            let clip = clip.intersect_path(w, h, &path, ctm, rule, &mut self.budget)?;
+            self.gs.clip_to(clip);
         }
         Ok(())
     }
@@ -759,14 +838,41 @@ impl Interp<'_, '_, '_> {
         fill: Option<FillRule>,
         stroke: bool,
     ) -> Result<(), Exhausted> {
+        if fill.is_none() && !stroke {
+            return Ok(());
+        }
+        let shows = |c: &Colour| c.rgb.is_some() || c.pattern.is_some();
+        // A stroke that lets something through shows what lies beneath both, and not the fill: the
+        // two are a knockout group (§11.7.4.4), as both oracles have it.
+        let gs = &self.gs;
+        let through = gs.mask.is_some() || gs.stroke_alpha < 1.0 || gs.blend != Blend::Normal;
+        if fill.is_some() && stroke && through && shows(&self.gs.fill) && shows(&self.gs.stroke) {
+            let (ctm, style) = (self.gs.ctm, self.gs.style.clone());
+            let inside = Inside::Stroke { path, ctm: &ctm, style: &style };
+            let group = Group { isolated: false, knockout: true };
+            let ink = Ink { alpha_is_shape: self.gs.alpha_is_shape, ..Ink::PLAIN };
+            return self
+                .in_group(&inside, group, ink, |interp| interp.paint_parts(path, fill, stroke));
+        }
+        self.paint_parts(path, fill, stroke)
+    }
+
+    /// Fills `path` and then strokes it, each by itself.
+    fn paint_parts(
+        &mut self,
+        path: &Path,
+        fill: Option<FillRule>,
+        stroke: bool,
+    ) -> Result<(), Exhausted> {
+        let clip = self.seen()?;
         if let Some(rule) = fill {
             if let Some(pattern) = self.gs.fill.pattern.clone() {
-                let (ctm, clip) = (self.gs.ctm, self.gs.clip.clone());
+                let ctm = self.gs.ctm;
                 let inside = Inside::Fill { path, ctm: &ctm, rule };
-                self.paint_pattern(&pattern, &inside, self.gs.fill_alpha, &clip)?;
+                self.paint_pattern(&pattern, &inside, self.gs.fill_ink(), &clip)?;
             } else if let Some(colour) = self.gs.fill.rgb {
                 let gs = &self.gs;
-                let paint = Paint { colour, alpha: gs.fill_alpha, clip: &gs.clip };
+                let paint = Paint { colour, ink: gs.fill_ink(), clip: &clip };
                 mainsheet_raster::fill(
                     &mut self.pixmap,
                     path,
@@ -779,13 +885,13 @@ impl Interp<'_, '_, '_> {
         }
         if stroke {
             if let Some(pattern) = self.gs.stroke.pattern.clone() {
-                let (ctm, clip) = (self.gs.ctm, self.gs.clip.clone());
+                let ctm = self.gs.ctm;
                 let style = self.gs.style.clone();
                 let inside = Inside::Stroke { path, ctm: &ctm, style: &style };
-                self.paint_pattern(&pattern, &inside, self.gs.stroke_alpha, &clip)?;
+                self.paint_pattern(&pattern, &inside, self.gs.stroke_ink(), &clip)?;
             } else if let Some(colour) = self.gs.stroke.rgb {
                 let gs = &self.gs;
-                let paint = Paint { colour, alpha: gs.stroke_alpha, clip: &gs.clip };
+                let paint = Paint { colour, ink: gs.stroke_ink(), clip: &clip };
                 mainsheet_raster::stroke(
                     &mut self.pixmap,
                     path,
@@ -838,12 +944,13 @@ impl Interp<'_, '_, '_> {
             self.features.add(f);
         }
         let Some(shading) = entry else { return Ok(()) };
+        let clip = self.seen()?;
         shading.paint(
             &mut self.pixmap,
             &Inside::Clip,
             &self.gs.ctm,
-            self.gs.fill_alpha,
-            &self.gs.clip,
+            self.gs.fill_ink(),
+            &clip,
             false,
             &mut self.budget,
         )
@@ -937,7 +1044,7 @@ impl Interp<'_, '_, '_> {
         &mut self,
         pattern: &Pattern,
         inside: &Inside<'_>,
-        alpha: f64,
+        ink: Ink,
         clip: &Clip,
     ) -> Result<(), Exhausted> {
         match pattern {
@@ -945,12 +1052,12 @@ impl Interp<'_, '_, '_> {
                 &mut self.pixmap,
                 inside,
                 to_device,
-                alpha,
+                ink,
                 clip,
                 true,
                 &mut self.budget,
             ),
-            Pattern::Tiling(tiling) => self.paint_tiling(tiling, inside, alpha, clip),
+            Pattern::Tiling(tiling) => self.paint_tiling(tiling, inside, ink, clip),
         }
     }
 
@@ -1015,11 +1122,27 @@ impl Interp<'_, '_, '_> {
         if let Some(DashSetting(d)) = &params.dash {
             style.dash.clone_from(d);
         }
+        if let Some(setting) = &params.mask {
+            self.gs.mask = match setting {
+                mask::Setting::Off => None,
+                mask::Setting::On(source) => {
+                    Some(mask::SoftMask { source: Rc::clone(source), ctm: self.gs.ctm })
+                }
+            };
+            self.gs.masked = None;
+        }
+        if let Some(b) = params.blend {
+            self.gs.blend = b;
+            self.paper_matters |= b != Blend::Normal && self.pixmap.shows_paper();
+        }
         if let Some(a) = params.stroke_alpha {
             self.gs.stroke_alpha = a;
         }
         if let Some(a) = params.fill_alpha {
             self.gs.fill_alpha = a;
+        }
+        if let Some(shape) = params.alpha_is_shape {
+            self.gs.alpha_is_shape = shape;
         }
         for f in params.features.iter() {
             self.features.add(f);
@@ -1045,23 +1168,31 @@ impl Interp<'_, '_, '_> {
         params.fill_alpha = number(b"ca");
         match dict.get(b"SMask").and_then(|v| self.doc.resolve(v).ok()) {
             None | Some(Object::Null) => {}
-            Some(Object::Name(n)) if n.as_bytes() == b"None" => {}
-            Some(_) => params.features.add(Feature::SoftMask),
+            Some(Object::Dict(d)) => {
+                params.mask = Some(mask::Setting::On(Rc::new(mask::MaskSource::new(d))));
+            }
+            // `/None`, or what is no mask.
+            Some(_) => params.mask = Some(mask::Setting::Off),
         }
-        let blend = dict.get(b"BM").and_then(|v| self.doc.resolve(v).ok());
-        let normal = |o: &Object| matches!(o.as_name(), Some(b"Normal" | b"Compatible"));
-        match blend {
-            None => {}
-            Some(Object::Array(modes)) if modes.first().is_some_and(normal) => {}
-            Some(ref mode) if normal(mode) => {}
-            Some(_) => params.features.add(Feature::BlendMode),
-        }
-        if dict.get(b"TR").is_some()
-            || dict.get(b"TR2").is_some_and(|t| t.as_name() != Some(b"Default"))
-            || matches!(dict.get(b"AIS"), Some(Object::Bool(true)))
-        {
+        let known = |o: &Object| o.as_name().and_then(Blend::named);
+        // Of an array, the first this reader knows; a name nobody knows is Normal (§11.6.3).
+        params.blend = dict.get(b"BM").and_then(|v| self.doc.resolve(v).ok()).map(|b| {
+            let listed =
+                if let Object::Array(modes) = &b { modes.iter().find_map(known) } else { None };
+            listed.or_else(|| known(&b)).unwrap_or_default()
+        });
+        // A name leaves colours as they are: `Identity`, and `Default`, the device's own.
+        let changes = |key: &[u8]| {
+            let function = dict.get(key).and_then(|f| self.doc.resolve(f).ok());
+            function.is_some_and(|f| !matches!(f, Object::Name(_) | Object::Null))
+        };
+        if changes(b"TR2") || (dict.get(b"TR2").is_none() && changes(b"TR")) {
             params.features.add(Feature::TransferFunction);
         }
+        params.alpha_is_shape = dict.get(b"AIS").and_then(|v| match self.doc.resolve(v) {
+            Ok(Object::Bool(b)) => Some(b),
+            _ => None,
+        });
         params
     }
 
@@ -1089,18 +1220,25 @@ impl Interp<'_, '_, '_> {
                 if form.optional {
                     self.features.add(Feature::OptionalContent);
                 }
-                // A transparency group looks different from its content drawn directly when it
-                // knocks out, is isolated, or is composited with an opacity below one (§11.6.6).
-                if form.group.is_some_and(|special| {
-                    special || self.gs.fill_alpha < 1.0 || self.gs.stroke_alpha < 1.0
-                }) {
-                    self.features.add(Feature::TransparencyGroup);
-                }
                 if self.forms.len() >= MAX_FORM_DEPTH || self.forms.contains(&key) {
                     self.features.add(Feature::Damaged);
                     return Ok(());
                 }
-                self.draw_form(key, &form, resources)?;
+                // A group looks different from its content drawn directly when it is isolated, or is
+                // composited at an opacity below one, in a mode of its own or through a mask
+                // (§11.6.6), and when objects knock out others, in it or where it is drawn.
+                match form.group {
+                    Some(group)
+                        if group != Group::default()
+                            || self.pixmap.knocks_out()
+                            || self.gs.mask.is_some()
+                            || self.gs.fill_alpha < 1.0
+                            || self.gs.blend != Blend::Normal =>
+                    {
+                        self.draw_group(key, &form, group, resources)?;
+                    }
+                    _ => self.draw_form(key, &form, resources)?,
+                }
             }
         }
         Ok(())
@@ -1383,8 +1521,9 @@ impl Interp<'_, '_, '_> {
             Region { x: axis(gw, wide, u0, u1), y: axis(gh, high, 1.0 - v1, 1.0 - v0) };
         // A tile is never much larger than the page: a sheared or rotated image's visible part
         // can bound far more of it than shows, so past the limit the tile is coarser.
-        let limit = u64::from(self.pixmap.width())
-            .saturating_mul(u64::from(self.pixmap.height()))
+        let (right, bottom) = self.pixmap.reach();
+        let limit = u64::from(right)
+            .saturating_mul(u64::from(bottom))
             .saturating_mul(2)
             .saturating_add(TILE_SLACK);
         let pixels = |r: &Region| {
@@ -1419,14 +1558,17 @@ impl Interp<'_, '_, '_> {
             tile,
             full: natural,
             interpolate: image.interpolate,
+            shaped: !image.is_softly_masked() || self.gs.alpha_is_shape,
             origin: self.origin,
         };
-        let (clip, alpha) = (&self.gs.clip, self.gs.fill_alpha);
+        // An image with a soft mask of its own is seen through that alone (§11.6.5.2).
+        let clip = if image.is_softly_masked() { self.gs.clip.clone() } else { self.seen()? };
+        let (clip, ink) = (&clip, self.gs.fill_ink());
         if let Some(pattern) = pattern {
             let clip = clip_to_image(&self.pixmap, &placed, clip, &mut self.budget)?;
-            return self.paint_pattern(&pattern, &Inside::Clip, alpha, &clip);
+            return self.paint_pattern(&pattern, &Inside::Clip, ink, &clip);
         }
-        mainsheet_raster::draw_image(&mut self.pixmap, &placed, alpha, clip, &mut self.budget)
+        mainsheet_raster::draw_image(&mut self.pixmap, &placed, ink, clip, &mut self.budget)
     }
 
     fn form(&mut self, stream: &Stream) -> Result<Rc<Form>, Exhausted> {
@@ -1444,7 +1586,7 @@ impl Interp<'_, '_, '_> {
         let group = match resolve(b"Group") {
             Some(Object::Dict(g)) if g.name(b"S") == Some(b"Transparency") => {
                 let flag = |key: &[u8]| matches!(g.get(key), Some(Object::Bool(true)));
-                Some(flag(b"K") || flag(b"I"))
+                Some(Group { isolated: flag(b"I"), knockout: flag(b"K") })
             }
             _ => None,
         };
@@ -1454,6 +1596,102 @@ impl Interp<'_, '_, '_> {
             None => None,
         };
         Ok(Rc::new(Form { data: decoded.data, matrix, bbox, resources, group, optional }))
+    }
+
+    /// Lays a clear layer over `area`, paid for, to paint into until [`Interp::lift`].
+    fn cover(&mut self, area: Area, group: Group) -> Result<(), Exhausted> {
+        self.pay_layer(area.width, area.height)?;
+        match std::mem::take(&mut self.pixmap).cover(area, group) {
+            Ok(layer) => {
+                self.pixmap = layer;
+                Ok(())
+            }
+            Err(back) => {
+                self.pixmap = *back;
+                Err(Exhausted)
+            }
+        }
+    }
+
+    /// Takes the last layer off, leaving what it covered to paint on.
+    fn lift(&mut self) -> Option<Pixmap> {
+        let (below, layer) = std::mem::take(&mut self.pixmap).lift();
+        self.pixmap = below;
+        layer
+    }
+
+    /// Runs `draw` in the graphics state `gs`, with no path, text or saved states; everything it
+    /// changes of these is put back.
+    fn aside(
+        &mut self,
+        gs: GState,
+        uncoloured: bool,
+        draw: impl FnOnce(&mut Self) -> Result<(), Exhausted>,
+    ) -> Result<(), Exhausted> {
+        let gs = std::mem::replace(&mut self.gs, gs);
+        let stack = std::mem::take(&mut self.stack);
+        let path = std::mem::take(&mut self.path);
+        let pending = self.pending_clip.take();
+        let text = std::mem::take(&mut self.text);
+        let uncoloured = std::mem::replace(&mut self.uncolored, uncoloured);
+        let result = draw(self);
+        self.gs = gs;
+        self.stack = stack;
+        self.path = path;
+        self.pending_clip = pending;
+        self.text = text;
+        self.uncolored = uncoloured;
+        result
+    }
+
+    /// Draws a transparency group (§11.6.6): its content into a layer of its own, from an opaque,
+    /// Normal state, and the layer then onto what was there, in the ink the group was shown with.
+    fn draw_group(
+        &mut self,
+        key: Ref,
+        form: &Form,
+        group: Group,
+        outer: &Rc<Resources>,
+    ) -> Result<(), Exhausted> {
+        let ctm = form.matrix.then(&self.gs.ctm);
+        let mut bbox = Path::new();
+        let inside = match form.bbox {
+            Some([x0, y0, x1, y1]) => {
+                bbox.rect(x0, y0, x1 - x0, y1 - y0);
+                Inside::Fill { path: &bbox, ctm: &ctm, rule: FillRule::NonZero }
+            }
+            None => Inside::Clip,
+        };
+        self.in_group(&inside, group, self.gs.fill_ink(), |interp| {
+            let gs = &mut interp.gs;
+            (gs.fill_alpha, gs.stroke_alpha, gs.blend) = (1.0, 1.0, Blend::Normal);
+            interp.draw_form(key, form, outer)
+        })
+    }
+
+    /// Runs `draw` on a layer of its own over what shows of `inside`, without the clip and the soft
+    /// mask, and paints the layer through them in `ink`; the graphics state is put back.
+    fn in_group(
+        &mut self,
+        inside: &Inside<'_>,
+        group: Group,
+        ink: Ink,
+        draw: impl FnOnce(&mut Self) -> Result<(), Exhausted>,
+    ) -> Result<(), Exhausted> {
+        let shown = visible_area(&self.pixmap, inside, &self.gs.clip, &mut self.budget)?;
+        let Some(area) = shown else { return Ok(()) };
+        self.cover(area, group)?;
+        let saved = self.gs.clone();
+        // The clip is applied to the layer as a whole, once, and not to each thing in it.
+        self.gs.clip_to(Clip::none());
+        self.gs.mask = None;
+        let drawn = draw(self);
+        self.gs = saved;
+        if let Some(layer) = self.lift() {
+            let clip = self.seen()?;
+            paint_group(&mut self.pixmap, &layer, ink, &clip, &mut self.budget)?;
+        }
+        drawn
     }
 
     /// Draws a form (§8.10.1): in its own graphics state, through its matrix, clipped to its
@@ -1469,15 +1707,10 @@ impl Interp<'_, '_, '_> {
         if let Some([x0, y0, x1, y1]) = form.bbox {
             let mut bbox = Path::new();
             bbox.rect(x0, y0, x1 - x0, y1 - y0);
-            let (w, h) = (self.pixmap.width(), self.pixmap.height());
-            self.gs.clip = self.gs.clip.intersect_path(
-                w,
-                h,
-                &bbox,
-                &self.gs.ctm,
-                FillRule::NonZero,
-                &mut self.budget,
-            )?;
+            let (w, h) = self.pixmap.reach();
+            let (clip, ctm, rule) = (&self.gs.clip, &self.gs.ctm, FillRule::NonZero);
+            let clip = clip.intersect_path(w, h, &bbox, ctm, rule, &mut self.budget)?;
+            self.gs.clip_to(clip);
         }
         self.forms.push(key);
         let resources = form.resources.as_ref().unwrap_or(outer);

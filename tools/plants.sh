@@ -249,11 +249,11 @@ plant_tiling_paints_itself() {
 }
 plant_tiling_colour_leaks() {
   # An uncoloured cell may set colours of its own.
-  sed -i 's/std::mem::replace(&mut self\.uncolored, !tiling\.coloured);$/std::mem::replace(\&mut self.uncolored, false);/' crates/pdf-interp/src/interp/tiling.rs
+  sed -i 's/self\.aside(gs, !tiling\.coloured, /self.aside(gs, tiling.key.is_none(), /' crates/pdf-interp/src/interp/tiling.rs
 }
 plant_stencil_pattern_fills_the_box() {
   # A pattern paints the whole square a stencil is placed in, not only where the stencil is open.
-  sed -i 's/^            mul(alpha, sample(x, y)\.1)$/            alpha.max(sample(x, y).1)/' crates/raster/src/canvas.rs
+  sed -i 's/^            mul(alpha, sample(x, y)\.opacity)$/            alpha.max(sample(x, y).opacity)/' crates/raster/src/canvas.rs
 }
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
@@ -265,6 +265,45 @@ plant_clip_side_points_kept() {
 plant_layer_opacity_lost() {
   # What is painted into a layer does not add to its opacity.
   sed -i 's/^                    \*o = blend(u8::MAX, \*o, a);$/                    *o = blend(u8::MAX, *o, a \/ 64);/' crates/raster/src/canvas.rs
+}
+plant_blend_over_bare_paper() {
+  # A page in any mode but Multiply, which cannot tell, blends with the white it is drawn on.
+  sed -i 's/^            self\.paper_matters |= b != Blend::Normal \&\& /            self.paper_matters |= b == Blend::Multiply \&\& /' crates/pdf-interp/src/interp.rs
+}
+plant_group_opacity_twice() {
+  # What a group paints takes the opacity the group is shown with, and then so does the group.
+  sed -i 's/^            (gs\.fill_alpha, gs\.stroke_alpha, gs\.blend) = (1\.0, 1\.0, Blend::Normal);$/            (gs.stroke_alpha, gs.blend) = (1.0, Blend::Normal);/' crates/pdf-interp/src/interp.rs
+}
+plant_group_isolation_ignored() {
+  sed -i 's/^                Some(Group { isolated: flag(b"I"), /                Some(Group { isolated: flag(b"J"), /' crates/pdf-interp/src/interp.rs
+}
+plant_mask_backdrop_ignored() {
+  # Outside its group a brightness mask hides everything, whatever its backdrop colour.
+  sed -i 's/^    let empty = paper\.map_or(0, |p| brightness(p\.0));$/    let empty = paper.map_or(0, |p| brightness(p.0).saturating_sub(u8::MAX));/' crates/raster/src/layer.rs
+}
+plant_mask_hides_shape() {
+  # In a knockout group, what a soft mask hides no longer takes the place of what was there.
+  sed -i 's/^    Ok(if pixmap\.minds_shape() { seen\.outlined_by(clip) } else { seen })$/    Ok(if pixmap.minds_shape() { seen.clone().outlined_by(\&seen) } else { seen })/' crates/raster/src/layer.rs
+}
+plant_knockout_only_as_opaque() {
+  # An object takes the place of the ones before only as far as it is opaque: it goes over them.
+  sed -i 's/ { shape\.max(a) } else { a };$/ { shape.min(a) } else { a };/' crates/raster/src/canvas.rs
+}
+plant_knockout_blends_within() {
+  # An object in a knockout group blends with the ones before it.
+  sed -i 's/ = if self\.knocks_out() { (\[0; 3\], 0) } else { self\.sample(x, y) };$/ = if self.shape.is_some() { ([0; 3], 0) } else { self.sample(x, y) };/' crates/raster/src/canvas.rs
+}
+plant_stroke_shows_the_fill() {
+  # A stroke that lets something through shows the fill beneath it.
+  sed -i 's/^        let through = gs\.mask\.is_some() || gs\.stroke_alpha < 1\.0 || /        let through = gs.mask.is_some() || gs.stroke_alpha < 0.1 || /' crates/pdf-interp/src/interp.rs
+}
+plant_clip_border_rounded() {
+  # A shape that starts on its clip's border loses its first pixels in some rows.
+  sed -i 's/ { (self\.visible\.x0, 0\.0) } else { (x, mid) };$/ { (self.visible.x0, mid) } else { (x, mid) };/' crates/raster/src/coverage.rs
+}
+plant_backdrops_uncharged() {
+  # Blending costs the same however many layers its backdrop is read through.
+  sed -i 's/^                budget\.spend(read\.saturating_mul(BLEND_COST))?;$/                budget.spend(read.saturating_mul(BLEND_COST) >> 8)?;/' crates/raster/src/canvas.rs
 }
 plant_tiling_places_uncharged() {
   # Repeating a cell costs nothing but its pixels.

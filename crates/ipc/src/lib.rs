@@ -120,14 +120,11 @@ pub enum Reply {
 /// What a page may use that is not drawn yet, by bit number in [`Reply::Rendered`]'s
 /// `features`. The helper maps the interpreter's names onto these; a test there checks that
 /// every name the interpreter has appears here.
-pub const FEATURES: [&str; 15] = [
+pub const FEATURES: [&str; 12] = [
     "text",
     "image",
     "inline-image",
     "special-colour",
-    "transparency-group",
-    "soft-mask",
-    "blend-mode",
     "transfer-function",
     "optional-content",
     "annotations",

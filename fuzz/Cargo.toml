@@ -121,6 +121,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "transparency"
+path = "fuzz_targets/transparency.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "jbig2"
 path = "fuzz_targets/jbig2.rs"
 test = false

@@ -6,13 +6,13 @@
     reason = "the geometry's own names: x y, red green blue, a triangle's a b c, a patch's u v"
 )]
 
-use crate::canvas::{Clip, Pixmap, Rgb};
-use crate::coverage::{PixelBox, Rasterizer, Spans};
+use crate::canvas::{Clip, Pixmap, Rgb, Texel};
+use crate::coverage::{PixelBox, Spans};
 use crate::geom::{Point, Transform};
-use crate::num::{f, floor_i32, narrow, u32_to_i32};
+use crate::num::{f, floor_i32, narrow};
 use crate::path::{Path, Segment};
 use crate::stroke::StrokeStyle;
-use crate::{Budget, Exhausted, FillRule, flatten, stroke};
+use crate::{Budget, Exhausted, FillRule, Ink, flatten, stroke};
 
 /// Budget to set up a triangle: its corners' box and edges.
 const TRIANGLE_COST: u64 = 8;
@@ -40,8 +40,7 @@ pub enum Inside<'p> {
 }
 
 fn visible(pixmap: &Pixmap, clip: &Clip) -> PixelBox {
-    let device =
-        PixelBox { x0: 0, y0: 0, x1: u32_to_i32(pixmap.width()), y1: u32_to_i32(pixmap.height()) };
+    let device = pixmap.area();
     clip.bounds().map_or(device, |c| c.intersect(&device))
 }
 
@@ -52,7 +51,7 @@ impl Inside<'_> {
         clip: &Clip,
         budget: &mut Budget,
     ) -> Result<Spans, Exhausted> {
-        let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), clip.bounds());
+        let mut raster = pixmap.rasterizer(clip);
         match self {
             Self::Clip => Ok(Spans::covering(&visible(pixmap, clip))),
             // A pattern or shading is painted through its shape as through a clip.
@@ -70,8 +69,8 @@ impl Inside<'_> {
         }
     }
 
-    /// The pixels that could be painted: what the clip shows and, for a fill, the box of the
-    /// path's points (a curve lies within its control points' box).
+    /// The pixels that could be painted: what the clip shows and, for a path, the box of its
+    /// points (a curve lies within its control points' box), as far around as a stroke reaches.
     pub(crate) fn bounds(
         &self,
         pixmap: &Pixmap,
@@ -79,9 +78,13 @@ impl Inside<'_> {
         budget: &mut Budget,
     ) -> Result<PixelBox, Exhausted> {
         let all = visible(pixmap, clip);
-        let Self::Fill { path, ctm, .. } = self else { return Ok(all) };
+        let (path, ctm, margin) = match self {
+            Self::Clip => return Ok(all),
+            Self::Fill { path, ctm, .. } => (path, ctm, 0.0),
+            Self::Stroke { path, ctm, style } => (path, ctm, stroke::margin(style, ctm)),
+        };
         budget.spend_usize(path.len())?;
-        if let Some(area) = crate::device_rect(path, ctm) {
+        if let (Self::Fill { .. }, Some(area)) = (self, crate::device_rect(path, ctm)) {
             return Ok(all.intersect(&area));
         }
         let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
@@ -99,16 +102,16 @@ impl Inside<'_> {
             }
         }
         let shape = PixelBox {
-            x0: floor_i32(x0),
-            y0: floor_i32(y0),
-            x1: floor_i32(x1).saturating_add(1),
-            y1: floor_i32(y1).saturating_add(1),
+            x0: floor_i32(x0 - margin),
+            y0: floor_i32(y0 - margin),
+            x1: floor_i32(x1 + margin).saturating_add(1),
+            y1: floor_i32(y1 + margin).saturating_add(1),
         };
         Ok(all.intersect(&shape))
     }
 }
 
-/// Paints `inside`, seen through `clip` at opacity `alpha`, with the colour `sample` gives each
+/// Paints `inside`, seen through `clip` in `ink`, with the colour `sample` gives each
 /// device pixel (`None` paints nothing there). Each pixel costs `cost` units, for the sample,
 /// on top of its painting.
 ///
@@ -117,16 +120,16 @@ impl Inside<'_> {
 pub fn paint_shaded(
     pixmap: &mut Pixmap,
     inside: &Inside<'_>,
-    alpha: f64,
+    ink: Ink,
     clip: &Clip,
     cost: u64,
     budget: &mut Budget,
     mut sample: impl FnMut(i32, i32) -> Option<Rgb>,
 ) -> Result<(), Exhausted> {
     let spans = inside.spans(pixmap, clip, budget)?;
-    pixmap.paint_image(&spans, alpha, clip, cost, budget, |x, y| match sample(x, y) {
-        Some(colour) => (colour.0, u8::MAX),
-        None => ([0; 3], 0),
+    pixmap.paint_image(&spans, ink, clip, cost, budget, |x, y| match sample(x, y) {
+        Some(colour) => Texel::solid(colour.0, u8::MAX),
+        None => Texel::default(),
     })
 }
 

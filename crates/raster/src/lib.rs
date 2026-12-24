@@ -24,6 +24,7 @@
 //!   however large, reaches an integer conversion that could overflow;
 //! - a point that is not finite drops the path it belongs to.
 
+mod blend;
 mod canvas;
 mod coverage;
 mod flatten;
@@ -35,10 +36,11 @@ mod path;
 mod shade;
 mod stroke;
 
-pub use canvas::{Clip, Pixmap, Rgb};
+pub use blend::{Blend, Ink};
+pub use canvas::{Clip, Group, Pixmap, Rgb};
 pub use geom::{Point, Transform};
 pub use image::{Image, PlacedImage, clip_to_image, draw_image, gridfit, visible_unit};
-pub use layer::{Area, paint_layer, place_layer, visible_area};
+pub use layer::{Area, clip_to_mask, paint_group, paint_layer, place_layer, visible_area};
 pub use path::{Path, Segment};
 pub use shade::{Inside, Mesh, Vertex, paint_shaded};
 pub use stroke::{Cap, Dash, Join, StrokeStyle};
@@ -116,12 +118,11 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// How a shape is painted: its colour, constant opacity and the clip it is seen through.
+/// How a shape is painted: its colour, opacity and blend mode, and the clip it is seen through.
 #[derive(Debug, Clone, Copy)]
 pub struct Paint<'c> {
     pub colour: Rgb,
-    /// Constant opacity, 0 to 1 (`/ca` or `/CA`); anything else is clamped, NaN is opaque.
-    pub alpha: f64,
+    pub ink: Ink,
     pub clip: &'c Clip,
 }
 
@@ -137,7 +138,7 @@ pub fn fill(
     paint: &Paint<'_>,
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
-    let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), paint.clip.bounds());
+    let mut raster = pixmap.rasterizer(paint.clip);
     flatten::fill_edges(path, ctm, &mut raster, budget)?;
     pixmap.paint(&raster.sweep(rule, budget)?, paint, budget)
 }
@@ -154,7 +155,7 @@ pub fn stroke(
     paint: &Paint<'_>,
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
-    let mut raster = Rasterizer::new(pixmap.width(), pixmap.height(), paint.clip.bounds());
+    let mut raster = pixmap.rasterizer(paint.clip);
     stroke::stroke_edges(path, ctm, style, &mut raster, budget)?;
     // Stroke pieces overlap with the same orientation: their union is the non-zero inside.
     pixmap.paint(&raster.sweep(FillRule::NonZero, budget)?, paint, budget)

@@ -18,8 +18,8 @@ In priority order, it aims for:
 ## Status
 
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
-JPEG 2000, fax and JBIG2 included.** Transparency groups and blend modes (M6) are not drawn yet; a page that uses them
-says so in the window title. M0–M4 are done. The design is in
+JPEG 2000, fax and JBIG2 included, with transparency.** Annotations and encrypted files (M7) are not
+drawn yet; a page that uses something not drawn says so in the window title. M0–M5 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
 What M4 established:
@@ -122,14 +122,14 @@ What M0 established:
 | M2 | Raster core: paths, anti-aliasing, strokes, clipping, device colour | done |
 | M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
-| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | in progress: images, every kind of mask, and JPEG drawn; CMYK as Acrobat shows it; colour: CMYK as Acrobat shows it, spot colours (Separation, DeviceN), PDF functions, Lab, CalRGB and ICC profiles; shadings of all seven types; shading and tiling patterns; CCITT fax images; JBIG2 images; JPEG 2000 images. Left: small gaps |
-| M6 | Transparency and blend modes | |
+| M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
+| M6 | Transparency: groups, soft masks, blend modes, knockout | drawn; left: transfer functions and overprint |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test-corpus pages that match both oracles: 90 of 320 at M4
-(28%), 0 failing; it grows as each milestone lets more pages be judged.
+The accuracy score is the share of test pages that match both oracles: 165 of 370 now (45%), 0
+failing; on 35 more the oracles disagree and Mainsheet sides with one or with the specification; it grows as each milestone lets more pages be judged.
 
 ## Major choices
 

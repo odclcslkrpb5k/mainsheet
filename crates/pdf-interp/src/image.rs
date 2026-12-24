@@ -769,6 +769,11 @@ impl Image {
         self.samples.data.len().saturating_add(mask)
     }
 
+    /// Whether it has a soft mask of its own.
+    pub(crate) fn is_softly_masked(&self) -> bool {
+        matches!(self.alpha, Alpha::Soft { .. })
+    }
+
     pub(crate) fn is_stencil(&self) -> bool {
         matches!(self.kind, Kind::Stencil)
     }

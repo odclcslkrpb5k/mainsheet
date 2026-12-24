@@ -149,6 +149,46 @@ impl Pen<'_> {
     }
 }
 
+/// How large the pen of a style is under a transform.
+struct Size {
+    /// Half its width, in user space.
+    half: f64,
+    /// The most the transform stretches a length.
+    stretch: f64,
+    miter_limit: f64,
+}
+
+impl Size {
+    /// `None` when nothing can be drawn with it.
+    fn of(style: &StrokeStyle, ctm: &Transform) -> Option<Self> {
+        let (stretch, shrink) = ctm.singular_values();
+        if !ctm.is_finite()
+            || stretch.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+            || !style.width.is_finite()
+        {
+            return None;
+        }
+        // The thinnest line a device can show is one pixel wide (§8.4.3.2 says so for width 0);
+        // thinner lines are drawn that wide.
+        let mean = (stretch * shrink).sqrt();
+        let expansion = if mean > 0.0 { mean } else { stretch };
+        let half = style.width.abs().max(1.0 / expansion) / 2.0;
+        let limit = style.miter_limit;
+        let miter_limit = if limit.is_finite() { limit.max(1.0) } else { 10.0 };
+        Some(Self { half, stretch, miter_limit })
+    }
+
+    /// How far from the path the stroke can reach, in device pixels.
+    fn margin(&self) -> f64 {
+        self.half * self.stretch * self.miter_limit.max(CULL_RADII_MIN) + CULL_PIXELS
+    }
+}
+
+/// How far from its path a stroke in `style` can reach, in device pixels.
+pub(crate) fn margin(style: &StrokeStyle, ctm: &Transform) -> f64 {
+    Size::of(style, ctm).map_or(0.0, |size| size.margin())
+}
+
 /// The outline pieces of `path` stroked with `style`, into `raster`.
 pub(crate) fn stroke_edges(
     path: &Path,
@@ -157,27 +197,16 @@ pub(crate) fn stroke_edges(
     raster: &mut Rasterizer,
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
-    let (stretch, shrink) = ctm.singular_values();
-    if !ctm.is_finite()
-        || stretch.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
-        || !style.width.is_finite()
-    {
-        return Ok(());
-    }
-    // The thinnest line a device can show is one pixel wide (§8.4.3.2 says so for width 0);
-    // thinner lines are drawn that wide.
-    let mean = (stretch * shrink).sqrt();
-    let expansion = if mean > 0.0 { mean } else { stretch };
-    let width = style.width.abs().max(1.0 / expansion);
-    let half = width / 2.0;
+    let Some(size) = Size::of(style, ctm) else { return Ok(()) };
+    let margin = size.margin();
+    let Size { half, stretch, miter_limit } = size;
     let device_radius = half * stretch;
-    let miter_limit = if style.miter_limit.is_finite() { style.miter_limit.max(1.0) } else { 10.0 };
     let space = Space {
         to_out: Transform::IDENTITY,
         out_to_device: *ctm,
         tolerance: TOLERANCE / stretch,
         visible: raster.visible(),
-        margin: device_radius * miter_limit.max(CULL_RADII_MIN) + CULL_PIXELS,
+        margin,
     };
     let mut lines = polylines(path, &space, budget)?;
     // A pattern repeating in less than a tenth of a pixel cannot be seen: it is drawn solid

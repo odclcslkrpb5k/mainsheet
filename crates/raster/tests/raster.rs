@@ -2,8 +2,8 @@
 //! and numbers no document should hold.
 
 use mainsheet_raster::{
-    Budget, Cap, Clip, Dash, Exhausted, FillRule, Join, Paint, Path, Pixmap, Point, Rgb, Segment,
-    StrokeStyle, Transform, fill, stroke,
+    Budget, Cap, Clip, Dash, Exhausted, FillRule, Ink, Join, Paint, Path, Pixmap, Point, Rgb,
+    Segment, StrokeStyle, Transform, fill, stroke,
 };
 
 // A budget no test here can spend: these tests are about pixels, not the budget.
@@ -15,7 +15,7 @@ fn blank(w: u32, h: u32) -> Pixmap {
 }
 
 fn black(clip: &Clip) -> Paint<'_> {
-    Paint { colour: Rgb::BLACK, alpha: 1.0, clip }
+    Paint { colour: Rgb::BLACK, ink: Ink::PLAIN, clip }
 }
 
 /// 255 minus the red channel: how much black a pixel got.
@@ -389,6 +389,38 @@ fn a_rectangle_clip_shows_every_pixel_it_touches() {
 }
 
 #[test]
+fn a_shape_that_starts_where_the_clip_does_keeps_its_first_pixels() {
+    // Wherever along the page: some places come out a rounding error left of the clip.
+    for x in 0..300u32 {
+        let at = f64::from(x);
+        let clip = Clip::none()
+            .intersect_path(
+                310,
+                60,
+                &rect(at, 0.0, 10.0, 60.0),
+                &Transform::IDENTITY,
+                FillRule::NonZero,
+                &mut Budget::new(BIG),
+            )
+            .unwrap();
+        let mut p = blank(310, 60);
+        let shape = rect(at, 1.0, 5.0, 58.0);
+        fill(
+            &mut p,
+            &shape,
+            &Transform::IDENTITY,
+            FillRule::NonZero,
+            &black(&clip),
+            &mut Budget::new(BIG),
+        )
+        .unwrap();
+        for y in 1..59 {
+            assert_eq!(ink(&p, x, y), 255, "column {x}, row {y}");
+        }
+    }
+}
+
+#[test]
 fn a_rounding_error_does_not_make_a_clip_touch_another_pixel() {
     let p = through(&rect(2.000_000_01, 2.0, 4.0, 3.999_999_99));
     assert_eq!((ink(&p, 2, 3), ink(&p, 5, 3), ink(&p, 6, 3)), (255, 255, 0));
@@ -448,7 +480,7 @@ fn a_mask_clip_inside_a_rectangle_clip_is_their_intersection() {
 #[test]
 fn constant_opacity_blends() {
     let clip = Clip::none();
-    let paint = Paint { colour: Rgb::BLACK, alpha: 0.5, clip: &clip };
+    let paint = Paint { colour: Rgb::BLACK, ink: Ink { alpha: 0.5, ..Ink::PLAIN }, clip: &clip };
     let mut p = blank(4, 4);
     fill(
         &mut p,

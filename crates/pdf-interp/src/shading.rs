@@ -13,8 +13,8 @@
 use mainsheet_color::function::Function;
 use mainsheet_pdf_syntax::{Dict, Object};
 use mainsheet_raster::{
-    Budget, Clip, Exhausted, FillRule, Inside, Mesh, Path, Pixmap, Point, Rgb, Transform, Vertex,
-    paint_shaded,
+    Budget, Clip, Exhausted, FillRule, Ink, Inside, Mesh, Path, Pixmap, Point, Rgb, Transform,
+    Vertex, paint_shaded,
 };
 
 use crate::colour::{Functions, Lookup, Space, single};
@@ -276,7 +276,7 @@ impl Shading {
         pixmap: &mut Pixmap,
         inside: &Inside<'_>,
         to_device: &Transform,
-        alpha: f64,
+        ink: Ink,
         clip: &Clip,
         pattern: bool,
         budget: &mut Budget,
@@ -286,7 +286,7 @@ impl Shading {
         let clip = if let Some([x0, y0, x1, y1]) = self.bbox {
             let mut bbox = Path::new();
             bbox.rect(x0, y0, x1 - x0, y1 - y0);
-            let (w, h) = (pixmap.width(), pixmap.height());
+            let (w, h) = pixmap.reach();
             boxed = clip.intersect_path(w, h, &bbox, to_device, FillRule::NonZero, budget)?;
             &boxed
         } else {
@@ -300,7 +300,7 @@ impl Shading {
                 let (dx, dy) = (x1 - x0, y1 - y0);
                 let length = dx * dx + dy * dy;
                 // An axis of no length paints nothing (§8.7.4.5.3): `t` is then not a number.
-                paint_shaded(pixmap, inside, alpha, clip, AXIAL_COST, budget, |x, y| {
+                paint_shaded(pixmap, inside, ink, clip, AXIAL_COST, budget, |x, y| {
                     let p = at(x, y);
                     let t = ((p.x - x0) * dx + (p.y - y0) * dy) / length;
                     step(t, *extend, steps).or(ground)
@@ -308,12 +308,12 @@ impl Shading {
             }
             Kind::Radial { coords, extend, steps } => {
                 let circles = Circles::new(coords, *extend);
-                paint_shaded(pixmap, inside, alpha, clip, RADIAL_COST, budget, |x, y| {
+                paint_shaded(pixmap, inside, ink, clip, RADIAL_COST, budget, |x, y| {
                     circles.at(at(x, y)).and_then(|s| step(s, *extend, steps)).or(ground)
                 })
             }
             Kind::Position { domain: [x0, x1, y0, y1], to_domain, colours } => {
-                paint_shaded(pixmap, inside, alpha, clip, colours.cost(), budget, |x, y| {
+                paint_shaded(pixmap, inside, ink, clip, colours.cost(), budget, |x, y| {
                     let p = to_domain.apply(at(x, y));
                     let within = p.x >= *x0 && p.x <= *x1 && p.y >= *y0 && p.y <= *y1;
                     within.then(|| colours.at(&[single(p.x), single(p.y)])).or(ground)
@@ -324,7 +324,7 @@ impl Shading {
                     return Ok(());
                 };
                 data.draw(&mut tile, to_device, budget)?;
-                paint_shaded(pixmap, inside, alpha, clip, TILE_COST, budget, |x, y| {
+                paint_shaded(pixmap, inside, ink, clip, TILE_COST, budget, |x, y| {
                     tile.at(x, y).or(ground)
                 })
             }

@@ -304,6 +304,10 @@ pub(crate) fn all() -> Vec<Fixture> {
     shadings(&mut v);
     tilings(&mut v);
     stencils(&mut v);
+    blends(&mut v);
+    groups(&mut v);
+    knockouts(&mut v);
+    soft_masks(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1090,6 +1094,209 @@ fn tilings(v: &mut Vec<Fixture>) {
         ),
         content: c,
         objects,
+    });
+}
+
+/// The blend modes, in the order of the fixtures' cells.
+const MODES: [&str; 16] = [
+    "Normal",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Darken",
+    "Lighten",
+    "ColorDodge",
+    "ColorBurn",
+    "HardLight",
+    "SoftLight",
+    "Difference",
+    "Exclusion",
+    "Hue",
+    "Saturation",
+    "Color",
+    "Luminosity",
+];
+
+/// Every blend mode (M6): four colours over four, opaque and at 60 %.
+fn blends(v: &mut Vec<Fixture>) {
+    let (mut c, mut states) = (String::new(), String::new());
+    for (i, mode) in MODES.iter().enumerate() {
+        let (x, y) = (6 + 62 * (i % 4), 192 - 62 * (i / 4));
+        put(
+            &mut states,
+            format_args!("/B{i} << /BM /{mode} /ca 1 >> /C{i} << /BM /{mode} /ca 0.6 >> "),
+        );
+        put(&mut c, format_args!("q 1 0 0 1 {x} {y} cm /B0 gs "));
+        for (n, colour) in
+            ["0.9 0.3 0.1", "0.1 0.5 0.8", "0.15 0.1 0.2", "0.8 0.85 0.6"].iter().enumerate()
+        {
+            put(&mut c, format_args!("{colour} rg {} 0 12 48 re f ", 12 * n));
+        }
+        for (n, colour) in
+            ["0.2 0.7 0.3", "0.7 0.6 0.9", "0.5 0.5 0.5", "0.95 0.2 0.6"].iter().enumerate()
+        {
+            let state = if n % 2 == 0 { 'B' } else { 'C' };
+            put(&mut c, format_args!("/{state}{i} gs {colour} rg 0 {} 54 12 re f ", 12 * n));
+        }
+        put(&mut c, format_args!("Q "));
+    }
+    v.push(Fixture {
+        name: "blend-modes.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << /ExtGState << {states}>> >>"),
+        content: c,
+        objects: vec![],
+    });
+}
+
+/// Transparency groups (M6): isolated and not, opaque and not, Normal and Multiply, holding things
+/// that overlap and one that multiplies; nested; turned; clipped by a curve; with a pattern.
+fn groups(v: &mut Vec<Fixture>) {
+    let resources = "/Resources << /ExtGState << /M << /BM /Multiply >> /H << /ca 0.5 >> >> /XObject << /F 7 0 R >> >>";
+    let form = |attributes: &str, content: &str| {
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 60 60] /Group << /S /Transparency {attributes} >> {resources}"
+            ),
+            content,
+        )
+    };
+    let inner = "0.9 0.4 0.2 rg 0 0 40 40 re f /M gs 0.3 0.8 0.9 rg 20 20 40 40 re f";
+    let mut c = "0.7 0.9 0.5 rg 0 0 252 100 re f 0.6 0.6 0.9 rg 30 0 60 252 re f ".to_owned();
+    for (i, state) in ["N", "H", "M", "HM"].iter().enumerate() {
+        let x = 1 + 63 * i;
+        put(
+            &mut c,
+            format_args!("/{state} gs q 1 0 0 1 {x} 190 cm /I Do Q q 1 0 0 1 {x} 128 cm /J Do Q "),
+        );
+    }
+    put(
+        &mut c,
+        format_args!(
+            "/HM gs q 1 0 0 1 1 66 cm /K Do Q /H gs q 0.8 0.6 -0.6 0.8 100 66 cm /J Do Q "
+        ),
+    );
+    put(
+        &mut c,
+        format_args!("q 130 66 m 190 66 l 160 150 130 126 130 66 c W n 1 0 0 1 130 66 cm /I Do Q "),
+    );
+    put(&mut c, format_args!("/N gs q 1 0 0 1 1 3 cm /K Do Q /M gs q 1 0 0 1 64 3 cm /L Do Q"));
+    v.push(Fixture {
+        name: "groups.pdf",
+        page: "/MediaBox [0 0 252 252] /Resources << /ExtGState << /N << /BM /Normal /ca 1 >> /H << /BM /Normal /ca 0.5 >> /M << /BM /Multiply /ca 1 >> /HM << /BM /Multiply /ca 0.5 >> >> /XObject << /I 5 0 R /J 6 0 R /K 7 0 R /L 8 0 R >> >>".to_owned(),
+        content: c,
+        objects: vec![
+            form("/I true", inner),
+            form("", inner),
+            form("", "0.2 0.5 0.2 rg 5 5 25 50 re f /M gs 0.9 0.9 0.3 rg 15 15 40 20 re f"),
+            form("/I false", "0.9 0.6 0.6 rg 0 0 30 60 re f /H gs /F Do"),
+        ],
+    });
+}
+
+/// Knockout groups (M6): isolated and not, with opacities, a mode and curves inside; within another
+/// group, and holding one that does not knock out. And paths filled and stroked at once by a stroke
+/// that lets something through, which are such a group without saying so.
+fn knockouts(v: &mut Vec<Fixture>) {
+    let states =
+        "/M << /BM /Multiply /ca 1 >> /H << /BM /Normal /ca 0.5 >> /HM << /BM /Multiply /ca 0.5 >>";
+    let resources =
+        format!("/Resources << /ExtGState << {states} >> /XObject << /F 7 0 R /G 5 0 R >> >>");
+    let form = |attributes: &str, content: &str| {
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 60 60] /Group << /S /Transparency {attributes} >> {resources}"
+            ),
+            content,
+        )
+    };
+    let disc =
+        "55 40 m 55 48 48 55 40 55 c 32 55 25 48 25 40 c 25 32 32 25 40 25 c 48 25 55 32 55 40 c f";
+    let inner = format!(
+        "0.9 0.4 0.2 rg 0 0 40 40 re f /H gs 0.2 0.3 0.9 rg {disc} /M gs 0.3 0.8 0.9 rg 5 20 25 35 re f"
+    );
+    let mut c = "0.7 0.9 0.5 rg 0 0 252 100 re f 0.6 0.6 0.9 rg 30 0 60 252 re f ".to_owned();
+    for (i, state) in ["N", "H", "M"].iter().enumerate() {
+        let x = 1 + 63 * i;
+        for (y, name) in [(190, "G"), (128, "J"), (66, "K"), (4, "L")] {
+            put(&mut c, format_args!("/{state} gs q 1 0 0 1 {x} {y} cm /{name} Do Q "));
+        }
+    }
+    v.push(Fixture {
+        name: "knockout.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << /ExtGState << /N << /BM /Normal /ca 1 >> {states} >> /XObject << /G 5 0 R /J 6 0 R /K 8 0 R /L 9 0 R >> >>"),
+        content: c,
+        objects: vec![
+            form("/I true /K true", &inner),
+            form("/K true", &inner),
+            form("", "/H gs 0.2 0.7 0.3 rg 10 10 30 30 re f 25 25 30 30 re f"),
+            form("/K true", "0.9 0.4 0.2 rg 0 0 40 40 re f /F Do"),
+            form("", "0.9 0.6 0.6 rg 0 0 30 60 re f /H gs /G Do"),
+        ],
+    });
+
+    let mut c = "0.7 0.9 0.5 rg 0 0 252 126 re f 0.9 0.4 0.2 rg 0.2 0.3 0.9 RG 12 w ".to_owned();
+    for (i, state) in ["S", "B", "M", "O"].iter().enumerate() {
+        let x = 63 * i;
+        put(
+            &mut c,
+            format_args!(
+                "/{state} gs q 1 0 0 1 {x} 126 cm 10 10 42 42 re B Q q 1 0 0 1 {x} 189 cm 10 10 m 52 10 l 31 50 l b* Q "
+            ),
+        );
+        put(
+            &mut c,
+            format_args!(
+                "q 1 0 0 1 {x} 63 cm 10 10 m 52 10 l 52 52 l B Q q 1 0 0 1 {x} 0 cm 10 10 42 42 re f 10 10 42 42 re S Q "
+            ),
+        );
+    }
+    v.push(Fixture {
+        name: "fill-and-stroke.pdf",
+        page: "/MediaBox [0 0 252 252] /Resources << /ExtGState << /S << /CA 0.5 >> /B << /CA 0.6 /ca 0.4 >> /M << /CA 1 /ca 1 /BM /Multiply >> /O << /BM /Normal >> >> >>".to_owned(),
+        content: c,
+        objects: Vec::new(),
+    });
+}
+
+/// Soft masks (M6): by opacity and by brightness; over a backdrop; through a transfer function; on
+/// a group, on overlapping shapes, on an image; with the transform moved after; and taken off.
+fn soft_masks(v: &mut Vec<Fixture>) {
+    let form = |attributes: &str, content: &str| {
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [6 6 54 54] /Group << /S /Transparency {attributes} >> /Resources << /Shading << /S << /ShadingType 2 /ColorSpace /DeviceGray /Coords [6 0 54 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> /ExtGState << /H << /ca 0.4 >> >> >>"
+            ),
+            content,
+        )
+    };
+    let mut c = "0.85 0.9 1 rg 0 0 252 126 re f ".to_owned();
+    let paint = "1 0 0 rg 0 0 60 40 re f 0 0.5 0 rg 20 20 40 40 re f";
+    for (i, state) in ["A", "B", "C", "D"].iter().enumerate() {
+        let x = 1 + 63 * i;
+        put(
+            &mut c,
+            format_args!(
+                "q 1 0 0 1 {x} 190 cm /{state} gs {paint} Q q 1 0 0 1 {x} 128 cm /{state} gs /G Do Q "
+            ),
+        );
+    }
+    put(&mut c, format_args!("q 1 0 0 1 1 66 cm /B gs 0.7 0.7 -0.7 0.7 30 0 cm {paint} Q "));
+    put(&mut c, format_args!("q 1 0 0 1 64 66 cm /B gs 60 0 0 60 0 0 cm /I Do Q "));
+    put(&mut c, format_args!("q 1 0 0 1 127 66 cm /A gs /O gs {paint} Q "));
+    put(&mut c, format_args!("q 1 0 0 1 190 66 cm /B gs /M gs {paint} Q "));
+    put(&mut c, format_args!("q 1 0 0 1 1 3 cm 0 0 m 60 0 l 30 90 l h W n /B gs {paint} Q "));
+    put(&mut c, format_args!("q 1 0 0 1 64 3 cm /C gs /H gs /G Do Q"));
+    let invert = "/TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
+    v.push(Fixture {
+        name: "soft-masks.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << /ExtGState << /A << /SMask << /S /Alpha /G 5 0 R >> >> /B << /SMask << /S /Luminosity /G 6 0 R >> >> /C << /SMask << /S /Luminosity /G 6 0 R /BC [0.5] >> >> /D << /SMask << /S /Luminosity /G 6 0 R {invert} >> >> /O << /SMask /None >> /M << /BM /Multiply >> /H << /ca 0.5 >> >> /XObject << /G 7 0 R /I 8 0 R >> >>"),
+        content: c,
+        objects: vec![
+            form("/CS /DeviceGray", "0 g 6 6 24 48 re f /H gs 30 6 24 48 re f"),
+            form("/CS /DeviceGray /I true", "q 6 6 48 32 re W n /S sh Q 0.6 g 6 44 24 10 re f"),
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 60 60] /Group << /S /Transparency >> /Resources << >>", paint),
+            stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /ASCIIHexDecode", "00 80 C0 40>"),
+        ],
     });
 }
 

@@ -5,9 +5,10 @@
 //! device pixels, as `MuPDF` does (`fz_gridfit_matrix`): its edges are then sharp, and images
 //! laid side by side leave no seams. Any other image has anti-aliased edges, by exact area.
 
-use crate::coverage::{PixelBox, Rasterizer, Spans};
-use crate::num::{floor_i32, u32_to_i32};
-use crate::{Budget, Clip, Exhausted, FillRule, Path, Pixmap, Point, Transform, flatten};
+use crate::canvas::Texel;
+use crate::coverage::{Rasterizer, Spans};
+use crate::num::floor_i32;
+use crate::{Budget, Clip, Exhausted, FillRule, Ink, Path, Pixmap, Point, Transform, flatten};
 
 /// How far a placed edge may lie past a pixel boundary and still be taken as on it, in device
 /// pixels: `MuPDF`'s `MY_EPSILON` in `fz_gridfit_matrix`.
@@ -55,8 +56,7 @@ fn fit(len: f64, origin: f64) -> (f64, f64) {
 /// It may be a little larger than what shows, never smaller.
 #[must_use]
 pub fn visible_unit(pixmap: &Pixmap, clip: &Clip, place: &Transform) -> Option<[f64; 4]> {
-    let device =
-        PixelBox { x0: 0, y0: 0, x1: u32_to_i32(pixmap.width()), y1: u32_to_i32(pixmap.height()) };
+    let device = pixmap.area();
     let visible = clip.bounds().map_or(device, |c| c.intersect(&device));
     if visible.is_empty() {
         return None;
@@ -121,26 +121,30 @@ pub struct PlacedImage<'a> {
     pub full: (f64, f64),
     /// The image's `/Interpolate`.
     pub interpolate: bool,
+    /// Whether its opacity is its shape, as a stencil's or an explicit mask's is; a soft mask's is
+    /// not (§11.6.5.2).
+    pub shaped: bool,
     /// The page's top left in device pixels (a viewport's are offset from it).
     pub origin: (i32, i32),
 }
 
-/// Paints `image` at its opacity times `alpha`, through `clip`.
+/// Paints `image` in `ink`, through `clip`.
 ///
 /// # Errors
 /// [`Exhausted`] when the budget runs out; what was painted until then stays.
 pub fn draw_image(
     pixmap: &mut Pixmap,
     image: &PlacedImage<'_>,
-    alpha: f64,
+    ink: Ink,
     clip: &Clip,
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
-    let Some(spans) = image.spans(pixmap.width(), pixmap.height(), clip, budget)? else {
+    let (width, height) = pixmap.reach();
+    let Some(spans) = image.spans(width, height, clip, budget)? else {
         return Ok(());
     };
     let Some(sample) = image.sampler(clip) else { return Ok(()) };
-    pixmap.paint_image(&spans, alpha, clip, 0, budget, sample)
+    pixmap.paint_image(&spans, ink, clip, 0, budget, sample)
 }
 
 /// `clip` narrowed to where `image` is opaque, on a pixmap the size of `pixmap`: what a stencil
@@ -154,7 +158,23 @@ pub fn clip_to_image(
     clip: &Clip,
     budget: &mut Budget,
 ) -> Result<Clip, Exhausted> {
-    let (width, height) = (pixmap.width(), pixmap.height());
+    if let Some(outline) = clip.outline() {
+        // What the stencil covers, and what of that shows through the soft mask.
+        let outline = clip_to_image(pixmap, image, outline, budget)?;
+        let seen = narrowed(pixmap, image, clip, budget)?;
+        return Ok(seen.outlined_by(&outline));
+    }
+    narrowed(pixmap, image, clip, budget)
+}
+
+/// [`clip_to_image`] for one clip, whatever it was before a soft mask.
+fn narrowed(
+    pixmap: &Pixmap,
+    image: &PlacedImage<'_>,
+    clip: &Clip,
+    budget: &mut Budget,
+) -> Result<Clip, Exhausted> {
+    let (width, height) = pixmap.reach();
     let nothing = Spans { spans: Vec::new() };
     let spans = image.spans(width, height, clip, budget)?;
     match (spans, image.sampler(clip)) {
@@ -194,8 +214,13 @@ impl<'a> PlacedImage<'a> {
     }
 
     /// The colour and opacity of the image at a device pixel; `None` if it cannot be placed.
-    fn sampler(&self, clip: &Clip) -> Option<impl FnMut(i32, i32) -> ([u8; 3], u8) + use<'a>> {
-        let Self { image, place, tile, full, interpolate, origin } = *self;
+    fn sampler(&self, clip: &Clip) -> Option<impl FnMut(i32, i32) -> Texel + use<'a>> {
+        let Self { image, place, tile, full, interpolate, shaped, origin } = *self;
+        let texel = move |colour: [u8; 3], opacity: u8| Texel {
+            colour,
+            opacity,
+            shape: if shaped { opacity } else { u8::MAX },
+        };
         let to_image = tile.then(&place).invert()?;
         let (width, height) = self.sides()?;
         let pixel = move |x: usize, y: usize| {
@@ -240,11 +265,11 @@ impl<'a> PlacedImage<'a> {
             if !smooth {
                 let (ui, vi) = (along >> PREC, down >> PREC);
                 if ui < 0 || ui >= w || vi < 0 || vi >= h {
-                    return ([0; 3], 0);
+                    return Texel::default();
                 }
                 let index = |i: i64| usize::try_from(i).unwrap_or(0);
                 let [red, green, blue, opacity] = pixel(index(ui), index(vi));
-                return ([red, green, blue], opacity);
+                return texel([red, green, blue], opacity);
             }
             // Bilinear: half a sample back, painted only where the blend lies on the image, the
             // four neighbours clamped to it, colours blended premultiplied by their opacity.
@@ -255,7 +280,7 @@ impl<'a> PlacedImage<'a> {
                 || down.saturating_add(HALF) < 0
                 || down.saturating_add(ONE) >= sh
             {
-                return ([0; 3], 0);
+                return Texel::default();
             }
             let (uf, vf) = (along & (ONE - 1), down & (ONE - 1));
             let (ui, vi) = (along >> PREC, down >> PREC);
@@ -275,7 +300,7 @@ impl<'a> PlacedImage<'a> {
             let [red, green, blue, opacity] = out;
             let opacity = u8::try_from(opacity.clamp(0, 255)).unwrap_or(0);
             let colour = |c: i64| unpremultiply(c, opacity);
-            ([colour(red), colour(green), colour(blue)], opacity)
+            texel([colour(red), colour(green), colour(blue)], opacity)
         })
     }
 }

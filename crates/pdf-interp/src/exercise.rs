@@ -1,6 +1,6 @@
-//! The shading and tiling fuzz targets' documents (`fuzz/fuzz_targets`), made here so that the
-//! committed seeds replay through the same code as ordinary tests (`tests/shading.rs`,
-//! `tests/tiling.rs`).
+//! The shading, tiling and transparency fuzz targets' documents (`fuzz/fuzz_targets`), made here so
+//! that the committed seeds replay through the same code as ordinary tests (`tests/shading.rs`,
+//! `tests/tiling.rs`, `tests/transparency.rs`).
 
 /// The values a mesh's bit counts may have, and one (3) they may not.
 const BITS: [u8; 8] = [1, 2, 4, 8, 12, 16, 32, 3];
@@ -124,5 +124,64 @@ pub fn exercise_tiling(data: &[u8]) -> Vec<u8> {
     .into_bytes();
     file.extend_from_slice(cell);
     file.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n");
+    file
+}
+
+/// Bytes that describe the groups and the graphics states; the content follows them.
+const TRANSPARENCY_HEADER: usize = 6;
+/// The blend modes the input picks from: one of each kind of formula, and one that is none.
+const MODES: [&str; 8] =
+    ["Normal", "Multiply", "ColorDodge", "ColorBurn", "SoftLight", "Hue", "Luminosity", "Odd"];
+
+/// A document drawing groups on a page of 64 points a side: byte 0 whether the groups `/G0` and
+/// `/G1` are isolated (1, 2) and knock out (4, 8), and whether the states' alpha is shape (16) and
+/// their mask one of opacity (32) and turned over (64); bytes 1 and 2 the two states' blend modes
+/// and 3 and 4 their opacities; byte 5 how many bytes of the rest are the page's content, the
+/// others being that of both groups. All of it can use the states `/S0`, `/S1` and `/S2`, whose
+/// mask is the second group, and both groups: a group can draw itself, and mask itself.
+#[must_use]
+pub fn exercise_transparency(data: &[u8]) -> Vec<u8> {
+    let byte = |i: usize| data.get(i).copied().unwrap_or(0);
+    let head = byte(0);
+    let on = |bit: u8| head & bit != 0;
+    let mode = |i: usize| MODES.get(usize::from(byte(i) % 8)).copied().unwrap_or("Normal");
+    let opacity = |i: usize| f64::from(byte(i)) / 255.0;
+    let kind = if on(32) { "/Alpha" } else { "/Luminosity /BC [0.5]" };
+    let levels = "/TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
+    let levels = if on(64) { levels } else { "" };
+    let resources = format!(
+        "/Resources << /XObject << /G0 5 0 R /G1 6 0 R >> /ExtGState << \
+         /S0 << /BM /{} /ca {} /CA 0.5 >> /S1 << /BM /{} /ca {} /AIS {} >> \
+         /S2 << /SMask << /S {kind} {levels} /G 6 0 R >> >> >> >>",
+        mode(1),
+        opacity(3),
+        mode(2),
+        opacity(4),
+        on(16)
+    );
+    let rest = data.get(TRANSPARENCY_HEADER..).unwrap_or_default();
+    let (page, group) = rest.split_at_checked(usize::from(byte(5))).unwrap_or((rest, &[]));
+    let mut file = format!(
+        "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+         2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+         3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 64 64] /Contents 4 0 R {resources} \
+         >> endobj\n"
+    )
+    .into_bytes();
+    let form = |isolated: bool, knockout: bool| {
+        format!(
+            "/Subtype /Form /BBox [4 4 60 60] {resources} \
+             /Group << /S /Transparency /CS /DeviceGray /I {isolated} /K {knockout} >>"
+        )
+    };
+    let streams =
+        [(4, String::new(), page), (5, form(on(1), on(4)), group), (6, form(on(2), on(8)), group)];
+    for (number, dict, content) in streams {
+        let head = format!("{number} 0 obj << {dict} /Length {} >> stream\n", content.len());
+        file.extend_from_slice(head.as_bytes());
+        file.extend_from_slice(content);
+        file.extend_from_slice(b"\nendstream endobj\n");
+    }
+    file.extend_from_slice(b"trailer << /Root 1 0 R >>\n");
     file
 }

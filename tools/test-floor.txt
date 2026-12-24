@@ -22,14 +22,15 @@ mainsheet-jpx::meter 1
 mainsheet-jpx::suite 11
 mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 6
-mainsheet-pdf-interp::features 29
+mainsheet-pdf-interp::features 28
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 44
 mainsheet-pdf-interp::jpeg 15
-mainsheet-pdf-interp::scaling 1
+mainsheet-pdf-interp::scaling 2
 mainsheet-pdf-interp::shading 11
 mainsheet-pdf-interp::text 22
 mainsheet-pdf-interp::tiling 10
+mainsheet-pdf-interp::transparency 16
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 5
 mainsheet-pdf-render::session 5
@@ -38,7 +39,7 @@ mainsheet-pdf-syntax::document 43
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 19
 mainsheet-pdf::cli 10
-mainsheet-raster::raster 50
+mainsheet-raster::raster 51
 mainsheet-red-helper::supervision 12
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4

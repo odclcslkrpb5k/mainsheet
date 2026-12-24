@@ -217,6 +217,38 @@ const CLASSES: &[Class] = &[
             )
         },
     },
+    Class { name: "page-size groups", make: |n| transparent(&repeat("/G Do ", n), "0 0 1 1 re f") },
+    Class {
+        name: "blended fills",
+        make: |n| nested_groups(0, &repeat("/L gs 0 0 40 40 re f ", n)),
+    },
+    Class {
+        // Every backdrop is read through all ten.
+        name: "blends under nested groups",
+        make: |n| nested_groups(10, &repeat("/M gs 0 0 40 40 re f ", n)),
+    },
+    Class {
+        name: "a soft mask drawn for every shape",
+        make: |n| {
+            transparent(
+                &repeat("q 0 0 400 400 re W n /S gs 0 0 9 9 re f Q ", n),
+                "1 g 0 0 9 9 re f",
+            )
+        },
+    },
+    Class { name: "fills that knock out", make: |n| knocked_out(&repeat("0 0 300 300 re f ", n)) },
+    Class {
+        name: "soft masks among fills that knock out",
+        make: |n| knocked_out(&repeat("q 0 0 400 400 re W n /S gs 0 0 9 9 re f Q ", n)),
+    },
+    Class {
+        name: "strokes that show no fill",
+        make: |n| transparent(&repeat("/T gs 9 w 50 50 200 200 re B ", n), ""),
+    },
+    Class {
+        name: "small strokes that show no fill",
+        make: |n| transparent(&repeat("/T gs 5 5 3 3 re B ", n), ""),
+    },
     Class {
         name: "form fan-out",
         make: |n| document(&repeat("/X Do ", n), "<< /XObject << /X 5 0 R >> >>", &fan_out(14)),
@@ -463,8 +495,58 @@ const CLASSES: &[Class] = &[
     },
 ];
 
-/// A page drawing a 64 × 64 image of `bytes_per_sample` bytes a sample (`dict`) at its own
-/// size, `n` times; object 6 serves as its tint function or soft mask.
+/// Graphics states to multiply, to make a soft light, to be faint, and to paint through object 5's brightness.
+const STATES: &str = "/ExtGState << /M << /BM /Multiply >> /L << /BM /SoftLight >> /T << /ca 0.1 /CA 0.1 >> /S << /SMask << /S /Luminosity /G 5 0 R /BC [0.5] >> >> >>";
+
+/// A page of `content` with [`STATES`] and an isolated page-size group `/G` that paints `inner`.
+fn transparent(content: &[u8], inner: &str) -> Vec<u8> {
+    let group =
+        "/Subtype /Form /BBox [0 0 612 792] /Group << /S /Transparency /I true /CS /DeviceGray >>";
+    let resources = format!("<< {STATES} /XObject << /G 5 0 R >> >>");
+    document(content, &resources, &[stream(group, inner.as_bytes())])
+}
+
+/// A page that draws `content` in a knockout group, which never hides what is beneath it, inside
+/// `depth` faintly painted groups that are not isolated, all in one that is: nothing blends with
+/// the page, which would be drawn twice. They are small, so that `content` spends the budget.
+fn nested_groups(depth: usize, content: &[u8]) -> Vec<u8> {
+    let form = |i: usize, attributes: &str| {
+        format!(
+            "/Subtype /Form /BBox [0 0 40 40] /Group << /S /Transparency {attributes} >> /Resources << {STATES} /XObject << /X {} 0 R >> >>",
+            6 + i
+        )
+    };
+    let mut objects = vec![stream(&form(0, "/I true"), b"/X Do")];
+    for i in 1..=depth {
+        objects.push(stream(&form(i, ""), b"/T gs 0 0 40 40 re f /X Do"));
+    }
+    objects.push(stream(&form(depth + 1, "/K true"), content));
+    document(b"/X Do", "<< /XObject << /X 5 0 R >> >>", &objects)
+}
+
+#[test]
+fn a_backdrop_is_charged_by_the_layers_it_is_read_through() {
+    let options = Options::default();
+    // What a hundred fills more cost, whatever the groups around them do.
+    let fills = |depth: usize| {
+        let work =
+            |n| render(&nested_groups(depth, &repeat("/M gs 0 0 40 40 re f ", n)), &options).work;
+        work(101) - work(1)
+    };
+    let (one, eleven) = (fills(0), fills(10));
+    assert!(eleven > 3 * one, "{one} units through one layer, {eleven} through eleven");
+}
+
+/// A page that draws `content` in a knockout group, with [`STATES`].
+fn knocked_out(content: &[u8]) -> Vec<u8> {
+    let mask = "/Subtype /Form /BBox [0 0 612 792] /Group << /S /Transparency /CS /DeviceGray >>";
+    let group = format!(
+        "/Subtype /Form /BBox [0 0 612 792] /Group << /S /Transparency /K true >> /Resources << {STATES} >>"
+    );
+    let objects = [stream(mask, b"1 g 0 0 9 9 re f"), stream(&group, content)];
+    document(b"/X Do", "<< /XObject << /X 6 0 R >> >>", &objects)
+}
+
 /// A type 4 tint transform of 600 operators: two inputs (or one) to one grey output.
 fn long_tint() -> Vec<u8> {
     let program = format!("{{ dup pop {} }}", "0.999 mul ".repeat(300));
