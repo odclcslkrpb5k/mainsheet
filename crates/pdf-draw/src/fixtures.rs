@@ -309,6 +309,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     knockouts(&mut v);
     soft_masks(&mut v);
     transfer_functions(&mut v);
+    annotations(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1329,6 +1330,40 @@ fn transfer_functions(v: &mut Vec<Fixture>) {
         objects: vec![
             stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /ASCIIHexDecode", "FF8000 2040C0 00FF80 808080>"),
             stream("/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Filter /ASCIIHexDecode", "0F F0>"),
+        ],
+    });
+}
+
+/// Annotations (M7), on a page turned a quarter: a stamp scaled to its rectangle, one whose matrix
+/// turns it, one that does not turn with the page, a group in Multiply, a field in one of its
+/// states, over the others; and a hidden one, a popup and a link, which show nothing.
+fn annotations(v: &mut Vec<Fixture>) {
+    let mark =
+        "1 0.8 0.2 rg 0 0 40 20 re f 0.1 0.2 0.6 rg 4 4 12 12 re f 0 0.5 0 RG 3 w 20 4 m 36 16 l S";
+    let form = |attributes: &str, content: &str| {
+        stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 40 20] {attributes}"), content)
+    };
+    v.push(Fixture {
+        name: "annotations.pdf",
+        page: "/MediaBox [0 0 252 252] /Rotate 90 /Resources << >> /Annots [\
+            << /Type /Annot /Subtype /Widget /FT /Btn /T (field) /Rect [100 40 140 80] /AS /On /AP << /N << /On 8 0 R /Off 5 0 R >> >> >> \
+            << /Type /Annot /Subtype /Stamp /Rect [16 180 136 230] /AP << /N 5 0 R >> >> \
+            << /Type /Annot /Subtype /Stamp /Rect [160 150 190 240] /AP << /N 6 0 R >> >> \
+            << /Type /Annot /Subtype /Stamp /F 16 /Rect [20 100 60 120] /AP << /N 5 0 R >> >> \
+            << /Type /Annot /Subtype /Stamp /Rect [120 20 230 100] /AP << /N 7 0 R >> >> \
+            << /Type /Annot /Subtype /Stamp /F 2 /Rect [0 0 252 252] /AP << /N 5 0 R >> >> \
+            << /Type /Annot /Subtype /Popup /Rect [0 0 252 252] /AP << /N 5 0 R >> >> \
+            << /Type /Annot /Subtype /Link /Rect [0 0 252 252] /Border [0 0 4] >>]"
+            .to_owned(),
+        content: "0.8 0.9 0.85 rg 0 0 252 126 re f q 0.5 0 0 0.5 0 0 cm 0 0 9 9 re W n".to_owned(),
+        objects: vec![
+            form("", mark),
+            form("/Matrix [0 1 -1 0 300 -70]", mark),
+            form(
+                "/Group << /S /Transparency >> /Resources << /ExtGState << /M << /BM /Multiply >> >> >>",
+                "/M gs 1 0.5 0.7 rg 0 0 40 20 re f 0.4 1 1 rg 10 5 20 10 re f",
+            ),
+            form("", "1 g 0 0 40 20 re f 0 g 10 5 20 10 re f"),
         ],
     });
 }

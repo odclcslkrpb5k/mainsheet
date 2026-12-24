@@ -23,6 +23,7 @@ use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
+mod annots;
 mod mask;
 mod text;
 mod tiling;
@@ -283,11 +284,6 @@ fn draw_page(
     };
     if doc.is_encrypted() {
         interp.features.add(Feature::Encrypted);
-    }
-    if let Some(Object::Array(annots)) = page.dict.get(b"Annots").and_then(|a| doc.resolve(a).ok())
-        && !annots.is_empty()
-    {
-        interp.features.add(Feature::Annotations);
     }
     if interp.page(page).is_err() {
         interp.features.add(Feature::Exhausted);
@@ -594,7 +590,12 @@ impl Interp<'_, '_, '_> {
                 data.push(b'\n');
             }
         }
-        self.run(&data, &resources)
+        let start = self.gs.clone();
+        self.run(&data, &resources)?;
+        // What the content left open (saves, a clip, a text object) does not reach the annotations.
+        self.gs = start;
+        self.stack.clear();
+        self.annotations(page, self.gs.ctm, &resources)
     }
 
     /// Runs one content stream with `resources`.
@@ -1289,31 +1290,41 @@ impl Interp<'_, '_, '_> {
             XObject::Image(Err(Unread::Invalid)) => self.features.add(Feature::Damaged),
             XObject::Other => {}
             XObject::Form(form) => {
-                if form.optional {
-                    self.features.add(Feature::OptionalContent);
-                }
-                if self.forms.len() >= MAX_FORM_DEPTH || self.forms.contains(&key) {
-                    self.features.add(Feature::Damaged);
-                    return Ok(());
-                }
-                // A group looks different from its content drawn directly when it is isolated, or is
-                // composited at an opacity below one, in a mode of its own or through a mask
-                // (§11.6.6), and when objects knock out others, in it or where it is drawn.
-                match form.group {
-                    Some(group)
-                        if group != Group::default()
-                            || self.pixmap.knocks_out()
-                            || self.gs.mask.is_some()
-                            || self.gs.fill_alpha < 1.0
-                            || self.gs.blend != Blend::Normal =>
-                    {
-                        self.draw_group(key, &form, group, resources)?;
-                    }
-                    _ => self.draw_form(key, &form, resources)?,
-                }
+                self.show_form(key, &form, resources)?;
             }
         }
         Ok(())
+    }
+
+    /// Draws the form `key`, as a group if it is one and that shows.
+    fn show_form(
+        &mut self,
+        key: Ref,
+        form: &Form,
+        resources: &Rc<Resources>,
+    ) -> Result<(), Exhausted> {
+        if form.optional {
+            self.features.add(Feature::OptionalContent);
+        }
+        if self.forms.len() >= MAX_FORM_DEPTH || self.forms.contains(&key) {
+            self.features.add(Feature::Damaged);
+            return Ok(());
+        }
+        // A group looks different from its content drawn directly when it is isolated, or is
+        // composited at an opacity below one, in a mode of its own or through a mask
+        // (§11.6.6), and when objects knock out others, in it or where it is drawn.
+        match form.group {
+            Some(group)
+                if group != Group::default()
+                    || self.pixmap.knocks_out()
+                    || self.gs.mask.is_some()
+                    || self.gs.fill_alpha < 1.0
+                    || self.gs.blend != Blend::Normal =>
+            {
+                self.draw_group(key, form, group, resources)
+            }
+            _ => self.draw_form(key, form, resources),
+        }
     }
 
     /// An `XObject` read once: a form decoded, with its attributes; an image decoded, with its

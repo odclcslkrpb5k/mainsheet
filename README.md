@@ -18,7 +18,7 @@ In priority order, it aims for:
 ## Status
 
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
-JPEG 2000, fax and JBIG2 included, with transparency.** Annotations and encrypted files (M7) are not
+JPEG 2000, fax and JBIG2 included, with transparency, and annotations.** Encrypted files (M7) are not
 drawn yet; a page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
@@ -136,14 +136,14 @@ What M0 established:
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
-| M7 | Encryption, annotations, links, outline, text selection and search | |
+| M7 | Encryption, annotations, links, outline, text selection and search | annotations drawn as the file shows them; the rest to come |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 175 of 372 now (47%), 0
-failing. On 127 more the oracles disagree and Mainsheet sides with one or with the specification;
+The accuracy score is the share of test pages that match both oracles: 209 of 373 now (56%), 0
+failing. On 132 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
-other 70 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+other 32 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.
 
 ## Major choices

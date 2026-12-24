@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-24, annotations (7 sites, all mainsheet-pdf-interp): std's own checks as it frees or fills
+# the maps of a graphics state, a dictionary and the forms kept by reference; no unwrap here is ours.
+#
 # Reviewed 2026-12-24, transfer functions (1 site): Interp::levels -> unwrap_failed, the drop glue of the
 # empty Resources a function is read against, std's own check as it frees its maps.
 #
@@ -332,8 +335,14 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::GState as core::clone::Clone>::clone -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::annotation -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::annotation::{closure#4}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::draw_cell::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::masked::{closure#2}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -366,6 +375,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::op
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <core::option::Option>::map)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through <alloc::vec::Vec>::clear)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::paint_parts -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::pattern_colour -> core::option::unwrap_failed (through <core::option::Option>::map)

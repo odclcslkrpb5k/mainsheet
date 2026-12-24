@@ -14,7 +14,7 @@ mod support;
 use std::time::Duration;
 
 use mainsheet_pdf_interp::{Feature, Options, Rendered};
-use support::{circle, document, render, stream};
+use support::{circle, document, document_from, render, stream};
 
 /// The time this thread has spent running, not waiting its turn: what work costs, whatever else
 /// the machine is doing. (By the wall clock a busy machine failed these tests three times in two
@@ -80,6 +80,15 @@ fn many_fonts(n: usize) -> Vec<u8> {
         })
         .collect();
     document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &fonts)
+}
+
+/// `n` annotations of one small appearance or none, by their `entries`.
+fn many_annotations(n: usize, entries: &str) -> Vec<u8> {
+    let annotation = format!("<< /Subtype /Link /Rect [9 9 19 19] {entries} >> ");
+    let page =
+        format!("/MediaBox [0 0 612 792] /Contents 4 0 R /Annots [{}]", annotation.repeat(n));
+    let appearance = stream("/Subtype /Form /BBox [0 0 1 1]", b"");
+    document_from(&page, &[stream("", b""), appearance])
 }
 
 /// A Type 3 font whose glyph shows itself twice: each shown glyph fans out to the depth limit.
@@ -163,6 +172,8 @@ const CLASSES: &[Class] = &[
         },
     },
     Class { name: "many fonts", make: many_fonts },
+    Class { name: "many annotations", make: |n| many_annotations(n, "/AP << /N 5 0 R >>") },
+    Class { name: "annotations that show nothing", make: |n| many_annotations(n, "") },
     Class { name: "type3 fanout", make: type3_fanout },
     Class {
         name: "comments",

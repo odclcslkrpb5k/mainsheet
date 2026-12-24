@@ -45,6 +45,8 @@ soft-masks.pdf 72 70fa12d2735b10a9
 soft-masks.pdf 150 488ffa3aba03244b
 transfer-functions.pdf 72 93f81880b7172f11
 transfer-functions.pdf 150 076e63d689f3957c
+annotations.pdf 72 9a4be94ac59db647
+annotations.pdf 150 920b052e3b57514e
 images-fax.pdf 72 903359d561c1f793
 images-fax.pdf 150 785696eca7b6afa5
 images-jbig2.pdf 72 432830c0395e0a51

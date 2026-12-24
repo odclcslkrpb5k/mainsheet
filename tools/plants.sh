@@ -258,6 +258,20 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_hidden_annotation_shown() {
+  sed -i 's/if flags & (HIDDEN | NO_VIEW) != 0 ||/if flags \& (HIDDEN >> 1 | NO_VIEW) != 0 ||/' crates/pdf-interp/src/interp/annots.rs
+}
+plant_appearance_matrix_ignored() {
+  sed -i 's/fitted(bounds_of(bbox, &form\.matrix), rect)/fitted(bounds_of(bbox, \&Transform::IDENTITY), rect)/' crates/pdf-interp/src/interp/annots.rs
+}
+plant_annotation_inherits_the_pages_leftovers() {
+  # The state the content ended in, its clip and transform, is what annotations start from.
+  sed -i 's/^        self\.gs = start;$/        self.gs.text = start.text;/' crates/pdf-interp/src/interp.rs
+}
+plant_annotations_uncharged() {
+  # In a debug build a unit costs more, but alike for every class.
+  sed -i 's/^const ANNOTATION_COST: u64 = 1024;$/const ANNOTATION_COST: u64 = 1024 \/ 512;/' crates/pdf-interp/src/interp/annots.rs
+}
 plant_transfer_skips_images() {
   sed -i 's/clone()\.filter(|_| !image\.is_stencil());$/clone().filter(|_| image.is_stencil());/' crates/pdf-interp/src/interp.rs
 }

@@ -18,7 +18,7 @@ pub enum Feature {
     SpecialColour,
     /// Optional content (M7).
     OptionalContent,
-    /// Annotations, which the oracles draw (M7).
+    /// An annotation that carries no appearance of its own, and is not drawn.
     Annotations,
     /// An encrypted document, whose content cannot be decoded yet (M7).
     Encrypted,

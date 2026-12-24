@@ -226,6 +226,10 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   mask of its own is not seen through the state's.
 - Layers are reserved fallibly and paid for by the pixel, and blending by the layers read. Nesting is
   bounded by the form depth limit, and a group or mask that draws itself is caught by its reference.
+- Annotations (M7, `interp/annots.rs`): the normal appearance each carries (`/AP /N`), fitted to its
+  rectangle and painted over the page, form fields last. Hidden ones and popups are left out; links show
+  nothing, as in both oracles. No script runs and no form is filled in: one that carries no appearance,
+  or a form that wants its fields made anew (`/NeedAppearances`), is named in the title.
 - Transfer functions (`/TR`, `/TR2`, §10.5) change red, green and blue last, before painting, as in
   PDFium (MuPDF ignores them): one for all, or an array's first three. Overprint is not simulated, as in
   PDFium: it has no effect to give on an RGB device.
@@ -449,7 +453,7 @@ listed for review, and the gate diffs that list against what is actually linked.
   pixels a side, and at most 1% of those with any ink may differ in mean colour by more than 40
   of 255 (an edge moved by a pixel makes 32). A page that uses something
   not drawn yet (text and images of some kinds, optional content,
-  annotations, encryption) is `skip`, named with
+  annotations without an appearance, encryption) is `skip`, named with
   what it used. The other verdicts are as for the structure check; `--record` commits them to
   `docs/accuracy/raster.txt`, and a strip image is left beside each page that matches neither.
   The fixtures are `corpus/raster/`, generated from `crates/pdf-draw/src/fixtures.rs` (a test
