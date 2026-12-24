@@ -254,7 +254,7 @@ impl<'a> Parser<'a> {
         if data.get(self.lexer.pos()..).is_some_and(|r| r.starts_with(b"endstream")) {
             self.lexer.set_pos(self.lexer.pos().saturating_add(9));
         }
-        Ok(Stream { dict, start, len })
+        Ok(Stream { dict, start, len, id: None })
     }
 }
 

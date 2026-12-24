@@ -82,6 +82,50 @@ fn many_fonts(n: usize) -> Vec<u8> {
     document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &fonts)
 }
 
+/// The entries of an encryption dictionary (revision 2, RC4 of 40 bits) that opens without a password:
+/// `/U` is the standard's padding under the key made of that padding, `/O`, `/P` and no `/ID`.
+fn opens_without_a_password() -> String {
+    use mainsheet_crypt::{Rc4, md5};
+    use std::fmt::Write as _;
+    let padding = *b"\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xFA\x01\x08\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
+    let mut user = padding;
+    Rc4::new(&md5(&[&padding, &[0; 32], &[0; 4]])[..5]).apply(&mut user);
+    let mut hex = String::new();
+    for b in user {
+        // Writing to a String cannot fail.
+        let _ignored = write!(hex, "{b:02x}");
+    }
+    format!("/Filter /Standard /V 1 /R 2 /P 0 /O <{}> /U <{hex}>", "00".repeat(32))
+}
+
+/// Encrypts `data`, of object `number`, for a document with [`opens_without_a_password`].
+fn encrypt(number: u8, data: &mut [u8]) {
+    use mainsheet_crypt::{Rc4, md5};
+    let padding = *b"\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xFA\x01\x08\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
+    let key = md5(&[&padding, &[0; 32], &[0; 4]]);
+    Rc4::new(&md5(&[&key[..5], &[number, 0, 0, 0, 0]])[..10]).apply(data);
+}
+
+/// `n` empty forms drawn once each, in a document that is encrypted: a key made for each.
+fn encrypted_forms(n: usize) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let (mut names, mut content) = (String::new(), String::new());
+    for i in 0..n {
+        // Writing to a String cannot fail.
+        let _ignored = write!(names, "/X{i} {} 0 R ", 6 + i);
+        let _ignored = write!(content, "/X{i} Do ");
+    }
+    let mut objects = vec![format!("<< {} >>", opens_without_a_password()).into_bytes()];
+    // The content is a stream of the document's as well: its key is of object 4.
+    objects.extend((0..n).map(|_| stream("/Subtype /Form /BBox [0 0 1 1]", b"")));
+    let mut content = content.into_bytes();
+    encrypt(4, &mut content);
+    let bytes = document(&content, &format!("<< /XObject << {names}>> >>"), &objects);
+    let at = bytes.windows(9).rposition(|w| w == b"trailer\n<").map_or(0, |at| at + 10);
+    let (before, after) = bytes.split_at(at);
+    [before, b" /Encrypt 5 0 R ", after].concat()
+}
+
 /// `n` annotations of one small appearance or none, by their `entries`.
 fn many_annotations(n: usize, entries: &str) -> Vec<u8> {
     let annotation = format!("<< /Subtype /Link /Rect [9 9 19 19] {entries} >> ");
@@ -174,6 +218,7 @@ const CLASSES: &[Class] = &[
     Class { name: "many fonts", make: many_fonts },
     Class { name: "many annotations", make: |n| many_annotations(n, "/AP << /N 5 0 R >>") },
     Class { name: "annotations that show nothing", make: |n| many_annotations(n, "") },
+    Class { name: "encrypted forms", make: encrypted_forms },
     Class { name: "type3 fanout", make: type3_fanout },
     Class {
         name: "comments",

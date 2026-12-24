@@ -27,7 +27,7 @@ qpdf-5b48a40512afbae2.bin	crash-repro	open: refused: not this format
 qpdf-5ec8b4fa2b546c02.bin	crash-repro	open: refused: not this format
 qpdf-620db8480b263717.bin	crash-repro	open: refused: not this format
 qpdf-62b24565f15b25b6.bin	crash-repro	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
-qpdf-6f935392692da041.bin	crash-repro	open: refused: the document has no pages
+qpdf-6f935392692da041.bin	crash-repro	open: refused: the document is encrypted in a way this viewer does not know
 qpdf-76c9de9052dd21ab.bin	crash-repro	open: refused: not this format
 qpdf-78f5d4548882268e.bin	crash-repro	open: refused: not this format
 qpdf-7ab188c0a8aa148a.bin	crash-repro	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
@@ -321,7 +321,7 @@ mb-250179b1e83c518c.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not che
 mb-26151e6df5ac089a.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-2b708addd75ec3ca.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-2cb9671d54e85c9b.zip	malware:-	summary: 200 ok, 0 failed, 0 poisoned, 13 not checked, 0 respawns
-mb-30c22eaa93689bf8.zip	malware:-	summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+mb-30c22eaa93689bf8.zip	malware:-	open: refused: the document needs a password
 mb-30f70aff08c856d4.zip	malware:-	summary: 6 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-351e85e1d8c673cf.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-36caf3ba9df00968.zip	malware:-	summary: 136 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
@@ -340,7 +340,7 @@ mb-4cda3fbeaa4fc798.zip	malware:-	summary: 4 ok, 0 failed, 0 poisoned, 0 not che
 mb-4ecef53e84278276.zip	malware:-	summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-4f9ac8583ee9a702.zip	malware:-	summary: 3 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-5095c6478dbb7f16.zip	malware:Gamaredon	open: refused: not this format
-mb-5348a4476f38e590.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+mb-5348a4476f38e590.zip	malware:-	open: refused: the document needs a password
 mb-54077a5b15638e35.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-5a2c5ecfaa6a5820.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-5b293f05ddfbcf4e.zip	malware:-	summary: 28 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
@@ -357,14 +357,14 @@ mb-6a17153d5412d8c6.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not che
 mb-6ee17554545ebe2c.zip	malware:-	summary: 6 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-6f267fbd4ac2ec09.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-6fb770924c7dea4b.zip	malware:-	summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
-mb-72f4fb436f163773.zip	malware:-	open: refused: the document has no pages
+mb-72f4fb436f163773.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-73736cacc7f64025.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-7f7a4c18cdac9ae3.zip	malware:-	summary: 5 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-81ec61a49b5fcc4e.zip	malware:-	summary: 200 ok, 0 failed, 0 poisoned, 198 not checked, 0 respawns
 mb-82bb90e27bfa33e7.zip	malware:-	summary: 3 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-88c86e57c23bb7f7.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-8aae82dfe337761e.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
-mb-8f3f27c520ed3c03.zip	malware:-	open: refused: the document has no pages
+mb-8f3f27c520ed3c03.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-91183972e908c013.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-93bbdfa059fad55c.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-94d3834175adc770.zip	malware:-	summary: 3 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
@@ -394,12 +394,12 @@ mb-d366b6723d9dff26.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not che
 mb-d403943529699c8b.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-d67e62bb3ebf9f27.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-d75d839aee53a5af.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
-mb-d7ce9d431d535611.zip	malware:-	open: refused: the document has no pages
+mb-d7ce9d431d535611.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-e0811ee751c5f982.zip	malware:-	summary: 4 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-e2b75baeb7ed21fb.zip	malware:ValleyRAT	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-e75908c595d6615e.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
-mb-e87e5016e53d8e54.zip	malware:-	open: refused: the document has no pages
-mb-ece249202609ac40.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+mb-e87e5016e53d8e54.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+mb-ece249202609ac40.zip	malware:-	open: refused: the document needs a password
 mb-ed5bb65de7d60c27.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-ef6dff9b48f9cc08.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-ef85bfb534a2d679.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns

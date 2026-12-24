@@ -315,6 +315,61 @@ fn many_object_streams() {
     });
 }
 
+// --- encryption -------------------------------------------------------------------------------
+
+/// A document whose `body` is encrypted, for nobody in particular: it opens without a password.
+fn encrypted(body: impl FnOnce(&mut Pdf)) -> Vec<u8> {
+    let bytes = document(|p| {
+        p.object(3, &format!("<<{}>>", support::opens_without_a_password()));
+        body(p);
+    });
+    // The trailer comes after everything whose place matters.
+    let at = bytes.windows(8).rposition(|w| w == b"/Root 1 ").unwrap_or(0);
+    let (before, after) = bytes.split_at(at);
+    [before, b"/Encrypt 3 0 R ", after].concat()
+}
+
+#[test]
+fn encrypted_strings_of_one_byte() {
+    linear("encrypted strings", |n| {
+        encrypted(|p| {
+            p.object(4, &format!("[{}]", "(a)".repeat(n)));
+        })
+    });
+}
+
+#[test]
+fn small_encrypted_streams() {
+    linear("encrypted streams", |n| {
+        encrypted(|p| {
+            for i in 0..n {
+                p.object(num(i + 4), "<</Length 1>>stream\na\nendstream");
+            }
+        })
+    });
+}
+
+#[test]
+fn encrypted_strings_and_streams_are_charged_to_whoever_reads_them() {
+    let work = |object: &str| {
+        let bytes = encrypted(|p| {
+            p.object(4, object);
+        });
+        let doc = Document::open(&bytes, Limits::default()).unwrap();
+        let before = doc.filter_work();
+        let object = doc.get(mainsheet_pdf_syntax::Ref { num: 4, generation: 0 }).unwrap();
+        if let Object::Stream(stream) = &object {
+            assert_eq!(doc.stream_data(stream).data.len(), 1000);
+        }
+        doc.filter_work() - before
+    };
+    // A key each, and then something for each byte.
+    assert!(work(&format!("[{}]", "(a)".repeat(100))) >= 100 * 1024);
+    assert!(work(&format!("({})", "a".repeat(1000))) >= 4 * 1000);
+    let stream = format!("<</Length 1000>>stream\n{}\nendstream", "a".repeat(1000));
+    assert!(work(&stream) >= 1024 + 4 * 1000);
+}
+
 // --- the page tree ----------------------------------------------------------------------------
 
 #[test]

@@ -10,6 +10,7 @@ mainsheet-filters
 mainsheet-pdf-syntax
 mainsheet-font
 mainsheet-color
+mainsheet-crypt
 mainsheet-jbig2
 mainsheet-jpx
 mainsheet-mq

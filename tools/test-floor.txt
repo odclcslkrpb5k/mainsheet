@@ -8,6 +8,8 @@ mainsheet-color::cmyk 3
 mainsheet-color::function 6
 mainsheet-color::icc 3
 mainsheet-cp3::bin/mainsheet-cp3 1
+mainsheet-crypt::tables 3
+mainsheet-crypt::vectors 8
 mainsheet-filters::filters 23
 mainsheet-filters::memory 1
 mainsheet-font::cff 30
@@ -23,6 +25,7 @@ mainsheet-jpx::suite 11
 mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 7
 mainsheet-pdf-interp::annotations 10
+mainsheet-pdf-interp::encrypted 8
 mainsheet-pdf-interp::features 31
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 44
@@ -34,12 +37,12 @@ mainsheet-pdf-interp::text 26
 mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-interp::transparency 16
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
-mainsheet-pdf-render::end_to_end 5
+mainsheet-pdf-render::end_to_end 6
 mainsheet-pdf-render::session 5
 mainsheet-pdf-syntax::content 12
 mainsheet-pdf-syntax::document 43
 mainsheet-pdf-syntax::hostile 22
-mainsheet-pdf-syntax::scaling 19
+mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
 mainsheet-raster::raster 51
 mainsheet-red-helper::supervision 12

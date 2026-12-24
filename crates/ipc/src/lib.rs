@@ -97,6 +97,10 @@ pub enum Refusal {
     Unreadable,
     /// The document has no pages.
     NoPages,
+    /// It is encrypted, and needs a password.
+    Locked,
+    /// It is encrypted in a way the helper does not know.
+    UnknownEncryption,
 }
 
 /// What the helper answers.
@@ -120,14 +124,13 @@ pub enum Reply {
 /// What a page may use that is not drawn yet, by bit number in [`Reply::Rendered`]'s
 /// `features`. The helper maps the interpreter's names onto these; a test there checks that
 /// every name the interpreter has appears here.
-pub const FEATURES: [&str; 11] = [
+pub const FEATURES: [&str; 10] = [
     "text",
     "image",
     "inline-image",
     "special-colour",
     "optional-content",
     "annotations",
-    "encrypted",
     "damaged",
     "exhausted",
     "font-substituted",
@@ -280,6 +283,8 @@ impl Refusal {
             Self::NotThisFormat => 1,
             Self::Unreadable => 2,
             Self::NoPages => 3,
+            Self::Locked => 4,
+            Self::UnknownEncryption => 5,
         }
     }
 
@@ -288,6 +293,8 @@ impl Refusal {
             1 => Ok(Self::NotThisFormat),
             2 => Ok(Self::Unreadable),
             3 => Ok(Self::NoPages),
+            4 => Ok(Self::Locked),
+            5 => Ok(Self::UnknownEncryption),
             _ => Err(Error::BadField),
         }
     }

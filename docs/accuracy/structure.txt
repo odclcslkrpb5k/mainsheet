@@ -11,7 +11,7 @@ ok          annotation-text-widget.pdf               1 pages, table; not decoded
 ok          annotation_unbalanced_restore.pdf        1 pages, table; not decoded: 0
 ok          arabic_rtl_logical_order.pdf             1 pages, table; not decoded: 0
 ok          asciihexdecode.pdf                       1 pages, table; not decoded: 0
-ok          auth-event-ef-open.pdf                   1 pages, table; not decoded: 1 Crypt: a filter this decoder does not handle
+ok          auth-event-ef-open.pdf                   1 pages, table; not decoded: 0
 ok          axial_shading_pattern_matrix.pdf         1 pages, table; not decoded: 0
 ok          bad-PageLabels.pdf                       1 pages, table; not decoded: 0
 ok          bitmap-composite-and-xnor.pdf            1 pages, table; not decoded: 1 JBIG2Decode: a filter this decoder does not handle
@@ -61,7 +61,7 @@ ok          bug866395.pdf                            1 pages, table; not decoded
 ok          bug894572.pdf                            1 pages, table; not decoded: 0
 ok          bug921409.pdf                            1 pages, table; not decoded: 0
 ok          canvas.pdf                               2 pages, table; not decoded: 3 DCTDecode: a filter this decoder does not handle
-ok          ccitt_EndOfBlock_false.pdf               1 pages, table; not decoded: 6 CCITTFaxDecode: a filter this decoder does not handle
+ok          ccitt_EndOfBlock_false.pdf               1 pages, table; not decoded: 0
 ok          cid_cff.pdf                              1 pages, table; not decoded: 0
 ok          close-path-bug.pdf                       1 pages, repaired; not decoded: 0
 ok          cmykjpeg.pdf                             1 pages, table; not decoded: 1 DCTDecode: a filter this decoder does not handle
@@ -170,7 +170,7 @@ ok          issue8798r.pdf                           1 pages, table; not decoded
 ok          issue9084.pdf                            1 pages, table; not decoded: 0
 ok          issue9252.pdf                            1 pages, repaired; not decoded: 0
 ok          issue9458.pdf                            1 pages, table; not decoded: 0
-ok          issue9972-1.pdf                          1 pages, table; not decoded: 18 FlateDecode: flate: the zlib header is invalid
+ok          issue9972-1.pdf                          1 pages, table; not decoded: 0
 ok          javauninstall-7r.pdf                     1 pages, table; not decoded: 0
 ok          jpx_smaskindata.pdf                      1 pages, table; not decoded: 4 JPXDecode: a filter this decoder does not handle
 ok          knockout_blend_multiply.pdf              1 pages, table; not decoded: 0
@@ -193,7 +193,7 @@ ok          perf_transparency_group_stacks.pdf       1 pages, table; not decoded
 ok-refused  poppler-742-0-fuzzed.pdf                 no document catalog
 ok          postscript_type4_many_outputs.pdf        1 pages, table; not decoded: 0
 ok          pr20043.pdf                              1 pages, table; not decoded: 0
-no-verdict  print_protection.pdf                     we opened it (0 pages); no oracle could
+ok-refused  print_protection.pdf                     encrypted: it needs a password
 ok-refused  REDHAT-1531897-0.pdf                     no document catalog
 ok          rotated_ink.pdf                          1 pages, table; not decoded: 0
 ok          sci-notation.pdf                         1 pages, table; not decoded: 0
@@ -211,4 +211,4 @@ ok          type3_space_gap.pdf                      10 pages, table; not decode
 ok          vertical-text-selection.pdf              1 pages, table; not decoded: 0
 ok          xfa_without_dr_fonts.pdf                 1 pages, table; not decoded: 0
 ok          zero_descent.pdf                         1 pages, table; not decoded: 0
-corpus-check: 211 documents: ok 206, ok-refused 2, triage 2, no-verdict 1, FAIL 0
+corpus-check: 211 documents: ok 206, ok-refused 3, triage 2, no-verdict 0, FAIL 0

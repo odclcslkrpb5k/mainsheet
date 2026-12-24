@@ -265,7 +265,7 @@ fn a_huge_resource_dictionary_is_indexed_once() {
 }
 
 #[test]
-fn an_encrypted_document_and_annotations_are_named() {
+fn an_annotation_without_an_appearance_is_named() {
     let bytes = document(b"", "<< >>", &[]);
     let text = String::from_utf8_lossy(&bytes).replace(
         "/Contents 4 0 R",

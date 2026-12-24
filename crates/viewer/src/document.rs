@@ -40,6 +40,10 @@ impl std::fmt::Display for OpenError {
             Self::Refused(Refusal::NotThisFormat) => f.write_str("this is not a PDF file"),
             Self::Refused(Refusal::Unreadable) => f.write_str("the file is damaged beyond repair"),
             Self::Refused(Refusal::NoPages) => f.write_str("the document has no pages"),
+            Self::Refused(Refusal::Locked) => f.write_str("the document needs a password"),
+            Self::Refused(Refusal::UnknownEncryption) => {
+                f.write_str("the document is encrypted in a way this viewer does not know")
+            }
             Self::Fault(fault) => write!(f, "{fault}"),
             Self::Setup(e) => write!(f, "cannot set up: {e}"),
         }

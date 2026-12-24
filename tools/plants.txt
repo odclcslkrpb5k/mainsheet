@@ -24,6 +24,7 @@ places: lockdown_reordered > 2
 places: mesh_vertices_uncharged > 3
 places: path_default_not_finite > 2
 places: unsafe_crate_unreviewed > 2
+places: wrong_password_accepted > 2
 
 # The one in place rewrites what the other matches.
 strand: misspelled_lint > lint_without_canary
@@ -166,6 +167,11 @@ image_converted_whole|tests|only_the_part_that_shows_is_converted
 stencil_paints_ones|tests|a_stencil_mask_paints_the_fill_colour_where_samples_are_zero
 stencil_pattern_fills_the_box|tests|a_stencil_mask_in_a_pattern_lets_the_pattern_through
 expert_charsets_swapped|tests|the_expert_charsets_name_their_glyphs
+aes_rows_shifted_one_way|tests|aes_matches_fips_197
+cipher_table_entry_wrong|tests|md5s_sines
+wrong_password_accepted|tests|a_locked_page_opens_with_either_password_alone
+encrypted_table_streams_lost|tests|a_damaged_table_is_rebuilt_behind_the_encryption
+keys_uncharged|tests|encrypted_strings_and_streams_are_charged_to_whoever_reads_them
 hidden_annotation_shown|tests|hidden_ones_and_popups_are_left_out_and_not_missed
 appearance_matrix_ignored|tests|the_appearances_matrix_is_undone_by_the_fit
 annotation_inherits_the_pages_leftovers|tests|an_appearance_fills_its_rectangle_over_the_page

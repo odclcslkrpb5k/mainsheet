@@ -7,6 +7,7 @@ default-members = [
     "crates/bytes",
     "crates/color",
     "crates/cp3",
+    "crates/crypt",
     "crates/display",
     "crates/filters",
     "crates/font",
@@ -41,6 +42,7 @@ publish = false
 mainsheet-sandbox = { path = "crates/sandbox" }
 mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-color = { path = "crates/color" }
+mainsheet-crypt = { path = "crates/crypt" }
 mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }

@@ -78,6 +78,10 @@ name = "mainsheet-color"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-crypt"
+version = "0.1.0"
+
+[[package]]
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
@@ -149,6 +153,7 @@ dependencies = [
 name = "mainsheet-pdf-syntax"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-crypt",
  "mainsheet-filters",
 ]
 

@@ -231,3 +231,17 @@ pub(crate) fn lzw_late(data: &[u8]) -> Vec<u8> {
     emit(0, 7, &mut out);
     out
 }
+
+/// The entries of an encryption dictionary (revision 2, RC4 of 40 bits) that opens without a password:
+/// `/U` is the standard's padding under the key made of that padding, `/O`, `/P` and no `/ID`.
+pub(crate) fn opens_without_a_password() -> String {
+    use mainsheet_crypt::{Rc4, md5};
+    let padding = *b"\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xFA\x01\x08\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
+    let mut user = padding;
+    Rc4::new(&md5(&[&padding, &[0; 32], &[0; 4]])[..5]).apply(&mut user);
+    let mut hex = String::new();
+    for b in user {
+        write!(hex, "{b:02x}").unwrap();
+    }
+    format!("/Filter /Standard /V 1 /R 2 /P 0 /O <{}> /U <{hex}>", "00".repeat(32))
+}

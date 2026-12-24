@@ -1,0 +1,5 @@
+Two pages of ours, corpus/raster/colour-special.pdf and annotations.pdf, encrypted by MuPDF 1.27.0
+(`mutool clean -E METHOD`, in the oracle image, 2026-12-24) in every way it knows. The first page as it is,
+with an owner's password alone ("keeper"), so that it opens without one; the second (-locked) with a
+user's too ("reader"). The -object-streams files were also written with -Z -z: their objects lie in
+encrypted, compressed streams. crates/pdf-interp/tests/encrypted.rs draws them beside the originals.

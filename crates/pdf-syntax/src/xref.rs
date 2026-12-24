@@ -194,7 +194,7 @@ fn stream_section(
     if stream.dict.name(b"Type") != Some(b"XRef") {
         return Err(Error::BadXref);
     }
-    let decoded = crate::document::decode_stream(data, &stream, limits, meter);
+    let decoded = crate::document::decode_stream(data, &stream, |_| true, limits, meter);
     let entries = stream_entries(&stream, &decoded.data, limits)?;
     Ok(Section { entries, trailer: stream.dict })
 }
@@ -270,15 +270,16 @@ fn be(bytes: &[u8]) -> u64 {
 
 /// Rebuilds the table by scanning the whole file for `n g obj`, as every reader does for damaged
 /// files. A later definition of an object wins, as in an incremental update. The trailer is the
-/// last `trailer` dictionary with a `/Root`, else a synthesized one pointing at the last catalog
-/// found. Objects inside object streams are added from each stream found.
+/// last `trailer` dictionary with a `/Root`, else that of the last cross-reference stream with one,
+/// else a synthesized one pointing at the last catalog found. The object streams found are returned by number, with the last definition of each in the
+/// table: what is inside them is for the document to add, which can decrypt them first.
 ///
 /// Linear in the file, whatever it holds: each candidate header is parsed only up to the next
 /// candidate or `endobj`, whichever comes first, so an object that never ends (an open string, a
 /// stream with no `endstream`) cannot make every later candidate rescan the rest of the file. A
 /// parse that fails in its window is retried up to the next `endobj`, from a retry allowance of a
 /// few times the file's size.
-pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> Xref {
+pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> (Xref, BTreeSet<u32>) {
     // The scans for candidates and `endobj`s each read the file once.
     meter.work(data.len().saturating_mul(3));
     let candidates = header_candidates(data);
@@ -287,8 +288,8 @@ pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> Xref {
     let mut xref = Xref::default();
     let mut found: BTreeMap<u32, Entry> = BTreeMap::new();
     let mut catalog: Option<Ref> = None;
-    // The last definition of each object stream, already parsed: deduplicated by number.
-    let mut object_streams: BTreeMap<u32, Object> = BTreeMap::new();
+    let mut object_streams = BTreeSet::new();
+    let mut stream_trailer = None;
     let mut covered = 0usize;
     for (i, &start) in candidates.iter().enumerate() {
         if start < covered {
@@ -332,33 +333,24 @@ pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> Xref {
             match dict.name(b"Type") {
                 Some(b"Catalog") => catalog = Some(reference),
                 Some(b"ObjStm") => {
-                    object_streams.insert(reference.num, object.clone());
+                    object_streams.insert(reference.num);
+                }
+                Some(b"XRef") if dict.get(b"Root").is_some() => {
+                    stream_trailer = Some(dict.clone());
                 }
                 _ => {}
             }
         }
         covered = end;
     }
-    xref.entries.clone_from(&found);
-    for (stream, object) in &object_streams {
-        let Ok(nums) = crate::document::object_stream_numbers(data, object, limits, meter) else {
-            continue;
-        };
-        for (index, num) in nums.into_iter().enumerate() {
-            if xref.entries.len() >= limits.max_objects {
-                break;
-            }
-            let index = u32::try_from(index).unwrap_or(u32::MAX);
-            xref.entries.entry(num).or_insert(Entry::InStream { stream: *stream, index });
-        }
-    }
-    xref.trailer = last_trailer(data, limits, meter).unwrap_or_default();
+    xref.entries = found;
+    xref.trailer = last_trailer(data, limits, meter).or(stream_trailer).unwrap_or_default();
     if xref.trailer.get(b"Root").is_none()
         && let Some(root) = catalog
     {
         xref.trailer.0.push((crate::object::Name(b"Root".to_vec()), Object::Ref(root)));
     }
-    xref
+    (xref, object_streams)
 }
 
 /// Parses the indirect object at `start` using only `data[..end]`; its reference, the object,

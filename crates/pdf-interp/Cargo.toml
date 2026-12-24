@@ -20,5 +20,8 @@ mainsheet-pdf-syntax.workspace = true
 mainsheet-raster.workspace = true
 paranoid-jpeg.workspace = true
 
+[dev-dependencies]
+mainsheet-crypt.workspace = true
+
 [lints]
 workspace = true

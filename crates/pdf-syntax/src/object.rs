@@ -72,6 +72,9 @@ pub struct Stream {
     pub start: usize,
     /// Length of the encoded data.
     pub len: usize,
+    /// The object it is, in a file whose streams may be encrypted, each by its number; `None` for
+    /// data that stands by itself.
+    pub id: Option<Ref>,
 }
 
 /// A PDF object.

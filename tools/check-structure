@@ -129,7 +129,7 @@ done
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|bytes|color|font|jbig2|jpx|mq)|paranoid-[^ ]+) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|bytes|color|crypt|font|jbig2|jpx|mq)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do

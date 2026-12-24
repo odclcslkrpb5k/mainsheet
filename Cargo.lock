@@ -115,6 +115,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-crypt"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-display"
 version = "0.1.0"
 dependencies = [
@@ -195,6 +202,7 @@ name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
  "mainsheet-color",
+ "mainsheet-crypt",
  "mainsheet-font",
  "mainsheet-jbig2",
  "mainsheet-jpx",
@@ -226,6 +234,7 @@ dependencies = [
 name = "mainsheet-pdf-syntax"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-crypt",
  "mainsheet-filters",
  "miniz_oxide",
  "paranoid-inflate",

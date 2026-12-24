@@ -653,9 +653,9 @@ fn accessors_and_messages() {
     let mut pdf = Pdf::new();
     pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
         .object(2, "<</Type /Pages /Kids [] /Count 0>>");
-    pdf.classic_xref("<</Size 3 /Root 1 0 R /Encrypt <<>>>>", 0);
+    pdf.classic_xref("<</Size 3 /Root 1 0 R /Encrypt 9 0 R>>", 0);
     let doc = open(&pdf.bytes);
-    assert!(doc.is_encrypted());
+    assert!(!doc.is_encrypted(), "its encryption dictionary is not there");
     assert_eq!(doc.object_count(), 2);
     assert_eq!(doc.object_numbers(), [1, 2]);
     let catalog = doc.catalog().unwrap();
@@ -671,8 +671,12 @@ fn accessors_and_messages() {
     );
     assert_eq!(mainsheet_pdf_syntax::whole_real(18_014_398_509_481_984.0), None);
     assert_eq!(mainsheet_pdf_syntax::whole_real(f64::NAN), None);
-    let stream =
-        Object::Stream(mainsheet_pdf_syntax::Stream { dict: catalog.clone(), start: 0, len: 0 });
+    let stream = Object::Stream(mainsheet_pdf_syntax::Stream {
+        dict: catalog.clone(),
+        start: 0,
+        len: 0,
+        id: None,
+    });
     assert_eq!(stream.as_dict(), Some(&catalog));
     assert_eq!(Ref { num: 12, generation: 3 }.to_string(), "12 3 R");
     let errors = [
@@ -687,6 +691,8 @@ fn accessors_and_messages() {
         Error::Cycle,
         Error::NoCatalog,
         Error::NoPages,
+        Error::Locked,
+        Error::UnknownEncryption,
     ];
     let messages: std::collections::BTreeSet<String> =
         errors.iter().map(ToString::to_string).collect();

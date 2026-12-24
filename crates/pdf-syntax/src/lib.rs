@@ -27,6 +27,7 @@ mod lexer;
 mod object;
 mod pages;
 mod parser;
+mod security;
 mod xref;
 
 pub use content::{Content, ContentMeter, Operation};
@@ -103,6 +104,10 @@ pub enum Error {
     NoCatalog,
     /// The catalog has no page tree.
     NoPages,
+    /// Encrypted, and the password given (none, unless one was) does not open it.
+    Locked,
+    /// Encrypted in a way this reader does not know: with a certificate, or by a handler of its own.
+    UnknownEncryption,
 }
 
 impl fmt::Display for Error {
@@ -119,6 +124,8 @@ impl fmt::Display for Error {
             Self::Cycle => "an object that needs itself to be read",
             Self::NoCatalog => "no document catalog",
             Self::NoPages => "no page tree",
+            Self::Locked => "encrypted: it needs a password",
+            Self::UnknownEncryption => "encrypted in a way this reader does not know",
         })
     }
 }

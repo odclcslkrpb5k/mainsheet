@@ -33,7 +33,9 @@ fn reply() -> impl Strategy<Value = Reply> {
     let refusal = prop_oneof![
         Just(Refusal::NotThisFormat),
         Just(Refusal::Unreadable),
-        Just(Refusal::NoPages)
+        Just(Refusal::NoPages),
+        Just(Refusal::Locked),
+        Just(Refusal::UnknownEncryption),
     ];
     prop_oneof![
         any::<u32>().prop_map(|fds| Reply::Ready { fds }),
@@ -135,7 +137,7 @@ fn the_layout_is_as_documented() {
 #[test]
 fn features_have_one_bit_each() {
     assert_eq!(feature_bit("text"), Some(1));
-    assert_eq!(feature_bit("exhausted"), Some(1 << 8));
+    assert_eq!(feature_bit("exhausted"), Some(1 << 7));
     assert_eq!(feature_bit("sound"), None);
     let names: Vec<&str> = feature_names(0b101 | (1 << 30)).collect();
     assert_eq!(names, ["text", "inline-image"]);

@@ -21,6 +21,7 @@ use crate::budget::Meter;
 use crate::lexer::Token;
 use crate::object::{Dict, Name, Object, Ref, Stream};
 use crate::parser::{LengthResolver, NoResolver, Parser, mainsheet_find};
+use crate::security::{BYTE_WORK, KEY_WORK, Security};
 use crate::xref::{self, Entry, Xref};
 use crate::{Error, Limits};
 
@@ -60,6 +61,9 @@ pub struct Document<'a> {
     meter: Meter,
     /// Every `endstream` in the file, built the first time a stream's length is wrong.
     endstreams: OnceCell<Vec<usize>>,
+    /// What an encrypted document is read with.
+    security: RefCell<Option<Rc<Security>>>,
+    password: Vec<u8>,
 }
 
 impl<'a> Document<'a> {
@@ -68,8 +72,18 @@ impl<'a> Document<'a> {
     /// the file instead ([`Document::was_repaired`]).
     ///
     /// # Errors
-    /// [`Error::NoCatalog`] if even the scan finds no document catalog.
+    /// [`Error::NoCatalog`] if even the scan finds no document catalog; [`Error::Locked`] or
+    /// [`Error::UnknownEncryption`] for one that is encrypted and cannot be read without a password,
+    /// or at all.
     pub fn open(data: &'a [u8], limits: Limits) -> Result<Self, Error> {
+        Self::open_with(data, limits, b"")
+    }
+
+    /// Opens a document as [`Document::open`] does, with a password: its user's or its owner's.
+    ///
+    /// # Errors
+    /// As [`Document::open`].
+    pub fn open_with(data: &'a [u8], limits: Limits, password: &[u8]) -> Result<Self, Error> {
         let document = Self {
             data,
             xref: RefCell::new(Xref::default()),
@@ -80,29 +94,81 @@ impl<'a> Document<'a> {
             in_progress: RefCell::new(BTreeSet::new()),
             meter: Meter::new(work_allowance(data, limits), limits.max_total_decoded),
             endstreams: OnceCell::new(),
+            security: RefCell::new(None),
+            password: password.to_vec(),
         };
         let loaded = xref::find_startxref(data, &document.meter)
             .ok_or(Error::BadXref)
             .and_then(|start| xref::load(data, start, limits, &document.meter));
         if let Ok(table) = loaded {
             *document.xref.borrow_mut() = table;
+            document.unlock()?;
             if document.catalog().is_ok() {
                 return Ok(document);
             }
         }
         if !document.repaired.get() {
-            document.rebuild();
+            document.rebuild()?;
         }
         document.catalog().map(|_| document)
     }
 
-    /// Replaces the table with one rebuilt by scanning the file. Done at most once.
-    fn rebuild(&self) {
-        let table = xref::repair(self.data, self.limits, &self.meter);
+    /// Reads the encryption dictionary, if the trailer has one, and tries the password.
+    fn unlock(&self) -> Result<(), Error> {
+        self.security.replace(None);
+        let security = Security::read(self, &self.password)?;
+        // Object streams read before now were read as they lie.
+        self.object_streams.borrow_mut().clear();
+        self.security.replace(security.map(Rc::new));
+        Ok(())
+    }
+
+    fn security(&self) -> Option<Rc<Security>> {
+        self.security.borrow().clone()
+    }
+
+    /// The bytes of `stream`, of `data`, decrypted if it is a stream of an encrypted document, and
+    /// decoded through its filters.
+    fn decode(&self, data: &[u8], stream: &Stream) -> Decoded {
+        let security = stream.id.and_then(|id| Some((self.security()?, id)));
+        let open = |bytes: &mut Vec<u8>| {
+            let Some((security, id)) = &security else { return true };
+            let work = bytes.len().saturating_mul(BYTE_WORK).saturating_add(KEY_WORK);
+            if security.open_stream(&stream.dict, *id, bytes) {
+                self.meter.count_filtered(u64::try_from(work).unwrap_or(u64::MAX));
+                return self.meter.work(work);
+            }
+            true
+        };
+        decode_stream(data, stream, open, self.limits, &self.meter)
+    }
+
+    /// Replaces the table with one rebuilt by scanning the file, what lies in object streams
+    /// included. Done at most once.
+    fn rebuild(&self) -> Result<(), Error> {
+        let (table, streams) = xref::repair(self.data, self.limits, &self.meter);
         *self.xref.borrow_mut() = table;
         self.repaired.set(true);
         self.epoch.set(self.epoch.get().wrapping_add(1));
         self.object_streams.borrow_mut().clear();
+        // The object streams of an encrypted file open only with its key.
+        self.unlock()?;
+        for stream in streams {
+            let cache = self.object_stream(stream);
+            let Some(os) = cache.0.as_ref() else { continue };
+            let mut by_place: Vec<(usize, u32)> =
+                os.slots.iter().map(|(&num, &(start, _))| (start, num)).collect();
+            by_place.sort_unstable();
+            let mut xref = self.xref.borrow_mut();
+            for (index, (_, num)) in by_place.into_iter().enumerate() {
+                if xref.entries.len() >= self.limits.max_objects {
+                    break;
+                }
+                let index = u32::try_from(index).unwrap_or(u32::MAX);
+                xref.entries.entry(num).or_insert(Entry::InStream { stream, index });
+            }
+        }
+        Ok(())
     }
 
     /// Starts a new render: the meter's allowances are set back to what opening the document
@@ -118,8 +184,8 @@ impl<'a> Document<'a> {
         self.meter.renew(work_allowance(self.data, self.limits), self.limits.max_total_decoded);
     }
 
-    /// The work filters have metered in decoding this document's streams so far, in units of about
-    /// a nanosecond (deflate's blocks, fax data's rows and bits). It is drawn from the document's
+    /// The work filters and ciphers have metered in reading this document so far, in units of about
+    /// a nanosecond (deflate's blocks, fax data's rows and bits, keys and encrypted bytes). It is drawn from the document's
     /// allowance; a caller with a budget of its own charges the difference across what it did.
     #[must_use]
     pub fn filter_work(&self) -> u64 {
@@ -152,11 +218,10 @@ impl<'a> Document<'a> {
         self.xref.borrow().trailer.clone()
     }
 
-    /// Whether the document is encrypted. Strings and streams of an encrypted document cannot
-    /// be read yet (M7); its structure can.
+    /// Whether the document is encrypted. (One that opened is read all the same.)
     #[must_use]
     pub fn is_encrypted(&self) -> bool {
-        self.xref.borrow().trailer.get(b"Encrypt").is_some()
+        self.security().is_some()
     }
 
     /// The number of objects the cross-reference table knows (freed ones excluded).
@@ -230,7 +295,7 @@ impl<'a> Document<'a> {
         // A table that points at the wrong place is rebuilt once by scanning, then asked again.
         match result {
             Err(Error::WrongObject | Error::NotAnObject) if !self.repaired.get() => {
-                self.rebuild();
+                self.rebuild()?;
                 self.lookup(reference)
             }
             other => other,
@@ -249,7 +314,7 @@ impl<'a> Document<'a> {
                 } else if found.generation != reference.generation {
                     Ok(Object::Null)
                 } else {
-                    Ok(object)
+                    self.opened(object, found)
                 }
             }
             Some(Entry::InStream { stream, .. }) => {
@@ -264,6 +329,23 @@ impl<'a> Document<'a> {
                 parser.object()
             }
         }
+    }
+
+    /// `object`, read from the file as object `id`: its strings decrypted if the document is
+    /// encrypted, and, for a stream, which one it is, so that its data can be.
+    fn opened(&self, mut object: Object, id: Ref) -> Result<Object, Error> {
+        let Some(security) = self.security() else { return Ok(object) };
+        if security.covers(id.num) {
+            let spend = |work: usize| {
+                self.meter.count_filtered(u64::try_from(work).unwrap_or(u64::MAX));
+                self.meter.work(work)
+            };
+            security.open_strings(&mut object, id, &spend)?;
+        }
+        if let Object::Stream(stream) = &mut object {
+            stream.id = Some(id);
+        }
+        Ok(object)
     }
 
     fn object_stream(&self, stream: u32) -> Rc<ObjectStreamCache> {
@@ -288,11 +370,13 @@ impl<'a> Document<'a> {
         let mut parser = Parser::new(self.data, offset, self.limits, &self.meter);
         // Its own /Length may come only from the file, never from another object stream:
         // otherwise object streams could chain through each other's lengths.
-        let (found, object) = parser.indirect(&FileLengths(self))?;
+        let (found, mut object) = parser.indirect(&FileLengths(self))?;
         if found.num != stream {
             return Err(Error::BadObjectStream);
         }
-        parse_object_stream(self.data, &object, self.limits, &self.meter)
+        let Object::Stream(whole) = &mut object else { return Err(Error::BadObjectStream) };
+        whole.id = Some(found);
+        parse_object_stream(whole, self.decode(self.data, whole).data, self.limits, &self.meter)
     }
 
     /// A stream's decoded data, through its filters (an indirect `/Filter` or `/DecodeParms` is
@@ -307,7 +391,7 @@ impl<'a> Document<'a> {
                 resolved.dict.0.push((Name(key.to_vec()), value));
             }
         }
-        decode_stream(self.data, &resolved, self.limits, &self.meter)
+        self.decode(self.data, &resolved)
     }
 
     /// An inline image's data (§8.9.7), decoded through the filters its dictionary names: by
@@ -315,8 +399,9 @@ impl<'a> Document<'a> {
     /// the document's meter, as stream data is.
     #[must_use]
     pub fn inline_image_data(&self, dict: &Dict, data: &[u8]) -> Decoded {
-        let stream = Stream { dict: self.inline_filters(dict), start: 0, len: data.len() };
-        decode_stream(data, &stream, self.limits, &self.meter)
+        let stream =
+            Stream { dict: self.inline_filters(dict), start: 0, len: data.len(), id: None };
+        self.decode(data, &stream)
     }
 
     /// An image stream's data for its image codec: decoded through every filter but a last
@@ -337,7 +422,8 @@ impl<'a> Document<'a> {
     /// [`Document::image_data`] for an inline image's dictionary and data.
     #[must_use]
     pub fn inline_image_codec_data(&self, dict: &Dict, data: &[u8]) -> ImageData {
-        let stream = Stream { dict: self.inline_filters(dict), start: 0, len: data.len() };
+        let stream =
+            Stream { dict: self.inline_filters(dict), start: 0, len: data.len(), id: None };
         self.split_codec(data, stream)
     }
 
@@ -375,10 +461,7 @@ impl<'a> Document<'a> {
             Some(b"JPXDecode") => ImageCodec::Jpx,
             Some(b"JBIG2Decode") => ImageCodec::Jbig2,
             _ => {
-                return ImageData {
-                    data: decode_stream(data, &stream, self.limits, &self.meter),
-                    codec: None,
-                };
+                return ImageData { data: self.decode(data, &stream), codec: None };
             }
         };
         // The codec's parameters are those at its own place in the list; the rest go with the
@@ -393,10 +476,7 @@ impl<'a> Document<'a> {
             stream.dict.0.push((Name(b"DecodeParms".to_vec()), Object::Array(params)));
         }
         let codec_params = if let Object::Dict(d) = codec_params { d } else { Dict(Vec::new()) };
-        ImageData {
-            data: decode_stream(data, &stream, self.limits, &self.meter),
-            codec: Some((codec, codec_params)),
-        }
+        ImageData { data: self.decode(data, &stream), codec: Some((codec, codec_params)) }
     }
 
     fn endstream_index(&self) -> &[usize] {
@@ -507,9 +587,12 @@ pub struct ImageData {
 /// next stage, and the first problem is reported; a stage that cannot run at all (an unsupported
 /// filter, bad parameters, an empty meter) ends the chain with no data, never with the previous
 /// stage's output passed off as decoded.
+///
+/// `open` decrypts the data before the first stage, and says no if that was more work than allowed.
 pub(crate) fn decode_stream(
     data: &[u8],
     stream: &Stream,
+    open: impl FnOnce(&mut Vec<u8>) -> bool,
     limits: Limits,
     meter: &Meter,
 ) -> Decoded {
@@ -525,10 +608,15 @@ pub(crate) fn decode_stream(
         return fail(mainsheet_filters::Error::AllocationFailed);
     }
     current.extend_from_slice(raw);
-    let filters: Vec<Filter> = match stream.dict.get(b"Filter") {
-        Some(Object::Name(n)) => vec![Filter::from_name(n.as_bytes())],
+    if !open(&mut current) {
+        return fail(mainsheet_filters::Error::OutputLimit { limit: meter.decoded_remaining() });
+    }
+    // `None` for `Crypt`, which only says how the data was encrypted (§7.4.10).
+    let named = |name: &[u8]| (name != b"Crypt").then(|| Filter::from_name(name));
+    let filters: Vec<Option<Filter>> = match stream.dict.get(b"Filter") {
+        Some(Object::Name(n)) => vec![named(n.as_bytes())],
         Some(Object::Array(a)) => {
-            a.iter().map(|f| f.as_name().map_or(Filter::Other, Filter::from_name)).collect()
+            a.iter().map(|f| f.as_name().map_or(Some(Filter::Other), named)).collect()
         }
         _ => Vec::new(),
     };
@@ -542,6 +630,7 @@ pub(crate) fn decode_stream(
     }
     let mut problem = None;
     for (i, &filter) in filters.iter().enumerate() {
+        let Some(filter) = filter else { continue };
         let dict = params.get(i).copied().flatten();
         let filter_params = match filter_params(dict, stream.dict.int(b"Height")) {
             Ok(p) => p,
@@ -603,12 +692,11 @@ fn filter_params(
 /// shared by several numbers; each object is later parsed only within its own slot. The slot
 /// table is charged to the decode allowance with the data.
 fn parse_object_stream(
-    data: &[u8],
-    object: &Object,
+    stream: &Stream,
+    body: Vec<u8>,
     limits: Limits,
     meter: &Meter,
 ) -> Result<ObjectStream, Error> {
-    let Object::Stream(stream) = object else { return Err(Error::BadObjectStream) };
     let n = stream
         .dict
         .int(b"N")
@@ -622,8 +710,6 @@ fn parse_object_stream(
     if n > limits.max_objects {
         return Err(Error::TooLarge);
     }
-    let decoded = decode_stream(data, stream, limits, meter);
-    let body = decoded.data;
     let mut header = Parser::new(&body, 0, limits, meter);
     let mut starts: Vec<(u32, usize)> = Vec::new();
     for _ in 0..n {
@@ -650,18 +736,4 @@ fn parse_object_stream(
         slots.entry(num).or_insert((start, end.min(body.len())));
     }
     Ok(ObjectStream { slots, data: body })
-}
-
-/// The object numbers an already-parsed object stream holds, in slot order (for repair).
-pub(crate) fn object_stream_numbers(
-    data: &[u8],
-    object: &Object,
-    limits: Limits,
-    meter: &Meter,
-) -> Result<Vec<u32>, Error> {
-    let os = parse_object_stream(data, object, limits, meter)?;
-    let mut by_start: Vec<(usize, u32)> =
-        os.slots.iter().map(|(&num, &(start, _))| (start, num)).collect();
-    by_start.sort_unstable();
-    Ok(by_start.into_iter().map(|(_, num)| num).collect())
 }

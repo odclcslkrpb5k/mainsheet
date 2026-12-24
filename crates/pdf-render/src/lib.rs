@@ -16,7 +16,7 @@
 
 use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_bit};
 use mainsheet_pdf_interp::{Features, Options, RenderError, Viewport, page_extent, render_page};
-use mainsheet_pdf_syntax::{Document, Limits, Page};
+use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
 
 /// How far into the file `%PDF-` may start: the first KiB, as Acrobat, `PDFium` and `MuPDF`
 /// accept (docs/plan.md §5).
@@ -54,7 +54,21 @@ pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
     if !looks_like_pdf(bytes) {
         return Err(Refusal::NotThisFormat);
     }
-    let doc = Document::open(bytes, Limits::default()).map_err(|_e| Refusal::Unreadable)?;
+    let doc = Document::open(bytes, Limits::default()).map_err(|why| match why {
+        Error::Locked => Refusal::Locked,
+        Error::UnknownEncryption => Refusal::UnknownEncryption,
+        Error::UnexpectedEnd
+        | Error::Unexpected
+        | Error::TooDeep
+        | Error::TooLarge
+        | Error::NotAnObject
+        | Error::WrongObject
+        | Error::BadXref
+        | Error::BadObjectStream
+        | Error::Cycle
+        | Error::NoCatalog
+        | Error::NoPages => Refusal::Unreadable,
+    })?;
     let pages = doc.pages().map_err(|_e| Refusal::NoPages)?;
     if pages.is_empty() {
         return Err(Refusal::NoPages);

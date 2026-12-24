@@ -127,6 +127,22 @@ fn damaged_and_foreign_files_are_refused_cleanly() {
     assert_eq!(lines, ["open: refused: this is not a PDF file"]);
 }
 
+#[test]
+fn encrypted_files_open_or_say_what_they_need() {
+    let shown = |bytes: &[u8]| check(spec(), bytes, 72).unwrap();
+    // Both of the newest kind, whose key takes the most work to try.
+    let open = shown(include_bytes!("../../../corpus/encrypted/aes-256.pdf"));
+    assert_eq!(open[0], "open: 1 pages, encrypted");
+    assert!(open.last().unwrap().starts_with("summary: 1 ok, 0 failed"), "{open:?}");
+    let locked = shown(include_bytes!("../../../corpus/encrypted/aes-256-locked.pdf"));
+    assert_eq!(locked, ["open: refused: the document needs a password"]);
+    let unknown = b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n\
+        trailer << /Root 1 0 R /Encrypt << /Filter /Ours >> >>";
+    let lines = shown(unknown);
+    let why = "open: refused: the document is encrypted in a way this viewer does not know";
+    assert_eq!(lines, [why]);
+}
+
 /// A PNG's size and its RGB pixels, decoded independently of our encoder.
 #[expect(
     clippy::unwrap_used,

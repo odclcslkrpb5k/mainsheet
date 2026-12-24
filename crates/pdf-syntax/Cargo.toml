@@ -12,6 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
+mainsheet-crypt.workspace = true
 mainsheet-filters.workspace = true
 
 [dev-dependencies]

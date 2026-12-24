@@ -20,8 +20,6 @@ pub enum Feature {
     OptionalContent,
     /// An annotation that carries no appearance of its own, and is not drawn.
     Annotations,
-    /// An encrypted document, whose content cannot be decoded yet (M7).
-    Encrypted,
     /// Content that could not be read to its end.
     Damaged,
     /// The page's work allowance ran out.
@@ -35,14 +33,13 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
         Self::SpecialColour,
         Self::OptionalContent,
         Self::Annotations,
-        Self::Encrypted,
         Self::Damaged,
         Self::Exhausted,
         Self::FontSubstituted,
@@ -58,7 +55,6 @@ impl Feature {
             Self::SpecialColour => "special-colour",
             Self::OptionalContent => "optional-content",
             Self::Annotations => "annotations",
-            Self::Encrypted => "encrypted",
             Self::Damaged => "damaged",
             Self::Exhausted => "exhausted",
             Self::FontSubstituted => "font-substituted",

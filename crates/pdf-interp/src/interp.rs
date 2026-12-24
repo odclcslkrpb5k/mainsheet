@@ -282,9 +282,6 @@ fn draw_page(
         origin,
         paper_matters: false,
     };
-    if doc.is_encrypted() {
-        interp.features.add(Feature::Encrypted);
-    }
     if interp.page(page).is_err() {
         interp.features.add(Feature::Exhausted);
     }

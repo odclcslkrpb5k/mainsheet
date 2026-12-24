@@ -27,7 +27,7 @@ qpdf-5b48a40512afbae2.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-5ec8b4fa2b546c02.bin	crash-repro	refused (error: no document catalog)
 qpdf-620db8480b263717.bin	crash-repro	ok repaired, 2 page(s), failed streams: 0
 qpdf-62b24565f15b25b6.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-qpdf-6f935392692da041.bin	crash-repro	refused (error: no page tree)
+qpdf-6f935392692da041.bin	crash-repro	refused (error: encrypted in a way this reader does not know)
 qpdf-76c9de9052dd21ab.bin	crash-repro	refused (error: no document catalog)
 qpdf-78f5d4548882268e.bin	crash-repro	refused (error: no document catalog)
 qpdf-7ab188c0a8aa148a.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
@@ -60,7 +60,7 @@ qpdf-c80c77c352458e73.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-cae04d881238c8a1.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
 qpdf-d0d5d465a41af6e1.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-d11c45fc1576ba42.bin	crash-repro	refused (error: no document catalog)
-qpdf-d2796cfac6aa1d96.bin	crash-repro	refused (error: no document catalog)
+qpdf-d2796cfac6aa1d96.bin	crash-repro	refused (error: no page tree)
 qpdf-d2c0d2fc6056bfb4.bin	crash-repro	refused (error: no document catalog)
 qpdf-d35136962510c1e6.bin	crash-repro	ok repaired, 8 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 1717 with only 227 bytes before it; 1 FlateDecode: flate: the Huffman code lengths are invalid; 1 FlateDecode: flate: the zlib header is invalid
 qpdf-d41692ae8dcc1841.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
@@ -321,7 +321,7 @@ mb-250179b1e83c518c.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDeco
 mb-26151e6df5ac089a.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-2b708addd75ec3ca.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-2cb9671d54e85c9b.zip	malware:-	ok repaired, 213 page(s), failed streams: 0
-mb-30c22eaa93689bf8.zip	malware:-	ok repaired, 2 page(s), failed streams: 10 FlateDecode: flate: the zlib header is invalid
+mb-30c22eaa93689bf8.zip	malware:-	refused (error: encrypted: it needs a password)
 mb-30f70aff08c856d4.zip	malware:-	ok table, 6 page(s), failed streams: 0
 mb-351e85e1d8c673cf.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-36caf3ba9df00968.zip	malware:-	ok table, 136 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle
@@ -340,10 +340,10 @@ mb-4cda3fbeaa4fc798.zip	malware:-	ok table, 4 page(s), failed streams: 1 DCTDeco
 mb-4ecef53e84278276.zip	malware:-	ok table, 2 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-4f9ac8583ee9a702.zip	malware:-	ok table, 3 page(s), failed streams: 0
 mb-5095c6478dbb7f16.zip	malware:Gamaredon	refused (error: no document catalog)
-mb-5348a4476f38e590.zip	malware:-	ok table, 1 page(s), failed streams: 2 FlateDecode+DCTDecode: a filter this decoder does not handle; 5 FlateDecode: flate: the zlib header is invalid
+mb-5348a4476f38e590.zip	malware:-	refused (error: encrypted: it needs a password)
 mb-54077a5b15638e35.zip	malware:-	ok table, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-5a2c5ecfaa6a5820.zip	malware:-	ok table, 1 page(s), failed streams: 1 FlateDecode+DCTDecode: a filter this decoder does not handle
-mb-5b293f05ddfbcf4e.zip	malware:-	ok table, 28 page(s), failed streams: 35 FlateDecode: flate: the zlib header is invalid; 1 FlateDecode: flate: the zlib stream needs a preset dictionary
+mb-5b293f05ddfbcf4e.zip	malware:-	ok table, 28 page(s), failed streams: 0
 mb-5d3a6340691840d1.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-5e04528161c66e8c.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-5f5aa2aaf7c38331.zip	malware:-	ok repaired, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
@@ -357,14 +357,14 @@ mb-6a17153d5412d8c6.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDeco
 mb-6ee17554545ebe2c.zip	malware:-	ok table, 6 page(s), failed streams: 0
 mb-6f267fbd4ac2ec09.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-6fb770924c7dea4b.zip	malware:-	ok table, 2 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-mb-72f4fb436f163773.zip	malware:-	ok table, 0 page(s), failed streams: 
+mb-72f4fb436f163773.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-73736cacc7f64025.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-7f7a4c18cdac9ae3.zip	malware:-	ok table, 5 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-81ec61a49b5fcc4e.zip	malware:-	ok table, 398 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: the zlib header is invalid
 mb-82bb90e27bfa33e7.zip	malware:-	ok table, 3 page(s), failed streams: 0
 mb-88c86e57c23bb7f7.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-8aae82dfe337761e.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-mb-8f3f27c520ed3c03.zip	malware:-	ok table, 0 page(s), failed streams: 
+mb-8f3f27c520ed3c03.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-91183972e908c013.zip	malware:-	ok table, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-93bbdfa059fad55c.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-94d3834175adc770.zip	malware:-	ok table, 3 page(s), failed streams: 0
@@ -379,7 +379,7 @@ mb-a23bd8eab005a0c7.zip	malware:-	ok table, 3 page(s), failed streams: 0
 mb-a54d2448c10f63a4.zip	malware:-	ok repaired, 0 page(s), failed streams: 
 mb-a99903938bf242ea.zip	malware:-	ok table, 2 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-aaccc15f1d3d5098.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-mb-ad32afe426639f17.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle; 2 FlateDecode: flate: the zlib header is invalid
+mb-ad32afe426639f17.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-b046d04b61f3ebfd.zip	malware:-	ok table, 1 page(s), failed streams: 5 DCTDecode: a filter this decoder does not handle
 mb-b54371228b9a9657.zip	malware:-	ok table, 2 page(s), failed streams: 3 DCTDecode: a filter this decoder does not handle
 mb-b56e4522e6cfea25.zip	malware:-	ok table, 3 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
@@ -394,12 +394,12 @@ mb-d366b6723d9dff26.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDeco
 mb-d403943529699c8b.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-d67e62bb3ebf9f27.zip	malware:-	ok table, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-d75d839aee53a5af.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-mb-d7ce9d431d535611.zip	malware:-	ok table, 0 page(s), failed streams: 
+mb-d7ce9d431d535611.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle; 1 FlateDecode+DCTDecode: a filter this decoder does not handle
 mb-e0811ee751c5f982.zip	malware:-	ok table, 4 page(s), failed streams: 0
 mb-e2b75baeb7ed21fb.zip	malware:ValleyRAT	ok repaired, 1 page(s), failed streams: 2 DCTDecode: a filter this decoder does not handle
 mb-e75908c595d6615e.zip	malware:-	ok table, 1 page(s), failed streams: 0
-mb-e87e5016e53d8e54.zip	malware:-	ok table, 0 page(s), failed streams: 
-mb-ece249202609ac40.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle; 2 FlateDecode: flate: the zlib header is invalid
+mb-e87e5016e53d8e54.zip	malware:-	ok table, 1 page(s), failed streams: 0
+mb-ece249202609ac40.zip	malware:-	refused (error: encrypted: it needs a password)
 mb-ed5bb65de7d60c27.zip	malware:-	ok table, 1 page(s), failed streams: 0
 mb-ef6dff9b48f9cc08.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
 mb-ef85bfb534a2d679.zip	malware:-	ok table, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle; 1 FlateDecode: flate: the compressed data ended early

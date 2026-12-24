@@ -258,6 +258,24 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_aes_rows_shifted_one_way() {
+  # Decryption takes its rows from where encryption does.
+  sed -i 's/^    \[shifted(a, d, c, b), shifted(b, a, d, c), shifted(c, b, a, d), shifted(d, c, b, a)\]$/    [shifted(a, b, c, d), shifted(b, c, d, a), shifted(c, d, a, b), shifted(d, a, b, c)]/' crates/crypt/src/aes.rs
+}
+plant_cipher_table_entry_wrong() {
+  sed -i '0,/0xd76a_a478/s//0xd76a_a479/' crates/crypt/src/tables.rs
+}
+plant_wrong_password_accepted() {
+  # Revision 2's check looks at nothing of /U but its first byte.
+  sed -i 's/^            return head(&self\.user, made\.len()) == Some(&made);$/            return head(\&self.user, 1) == head(\&made, 1);/; s/^        head(&self\.user, made\.len()) == Some(&made)$/        head(\&self.user, 0) == head(\&made, 0)/' crates/pdf-syntax/src/security.rs
+}
+plant_encrypted_table_streams_lost() {
+  # The trailer in a cross-reference stream is no trailer to the repair.
+  sed -i 's/Some(b"XRef") if dict\.get(b"Root")\.is_some()/Some(b"XRef") if dict.get(b"Boot").is_some()/' crates/pdf-syntax/src/xref.rs
+}
+plant_keys_uncharged() {
+  sed -i 's/^pub(crate) const KEY_WORK: usize = 1024;$/pub(crate) const KEY_WORK: usize = 1024 \/ 512;/' crates/pdf-syntax/src/security.rs
+}
 plant_hidden_annotation_shown() {
   sed -i 's/if flags & (HIDDEN | NO_VIEW) != 0 ||/if flags \& (HIDDEN >> 1 | NO_VIEW) != 0 ||/' crates/pdf-interp/src/interp/annots.rs
 }
