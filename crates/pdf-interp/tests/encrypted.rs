@@ -217,26 +217,72 @@ fn encryption_nobody_told_us_of_is_refused_by_name() {
     }
 }
 
+/// What fills up a short password (algorithm 2, step a).
+const PADDING: [u8; 32] = *b"\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xFA\x01\x08\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
+
+/// A key of `length` bytes for the empty password, and its encryption dictionary, worked out as
+/// algorithms 2 and 5 say, with `also` digested last and `entries` (`/V`, `/R` and what goes with them).
+fn older(length: usize, also: &[u8], entries: &str) -> (Vec<u8>, String) {
+    let owner = [7u8; 32];
+    let first = md5(&[&PADDING, &owner, &(-4i32).to_le_bytes(), also]);
+    let cut = |digest: &[u8; 16]| digest.iter().copied().take(length).collect::<Vec<u8>>();
+    let key = cut(&(0..50).fold(first, |digest, _| md5(&[&cut(&digest)])));
+    let mut user = md5(&[&PADDING]);
+    for round in 0..=19u8 {
+        let key: Vec<u8> = key.iter().map(|b| b ^ round).collect();
+        Rc4::new(&key).apply(&mut user);
+    }
+    let zeros = "00".repeat(16);
+    let encrypt = format!(
+        "/Filter /Standard /P -4 /O <{}> /U <{}{zeros}> {entries}",
+        hex(&owner),
+        hex(&user)
+    );
+    (key, encrypt)
+}
+
+/// `data` in RC4, as object 4's under `key`.
+fn object_4(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut data = data.to_vec();
+    let size = (key.len() + 5).min(16);
+    let own: Vec<u8> = md5(&[key, &[4, 0, 0, 0, 0]]).into_iter().take(size).collect();
+    Rc4::new(&own).apply(&mut data);
+    data
+}
+
+#[test]
+fn a_key_is_as_long_as_the_document_says() {
+    let red = drawn(&written("", "", FILL).replace_encrypt(), b"").unwrap();
+    for length in [5, 8, 11, 16] {
+        let (key, encrypt) = older(length, b"", &format!("/V 2 /R 3 /Length {}", length * 8));
+        let bytes = written(&encrypt, "", &object_4(&key, FILL));
+        assert_eq!(drawn(&bytes, b""), Ok(red.clone()), "{length} bytes");
+    }
+    // Said nothing: the least there is.
+    let (key, encrypt) = older(5, b"", "/V 2 /R 3");
+    assert_eq!(drawn(&written(&encrypt, "", &object_4(&key, FILL)), b""), Ok(red));
+}
+
+#[test]
+fn metadata_left_plain_is_part_of_revision_4s_key() {
+    let red = drawn(&written("", "", FILL).replace_encrypt(), b"").unwrap();
+    let entries = "/V 4 /R 4 /CF << /Std << /CFM /V2 >> >> /StmF /Std /StrF /Std";
+    let (key, encrypt) = older(16, b"", entries);
+    assert_eq!(drawn(&written(&encrypt, "", &object_4(&key, FILL)), b""), Ok(red.clone()));
+    let (key, encrypt) = older(16, &[0xFF; 4], &format!("{entries} /EncryptMetadata false"));
+    assert_eq!(drawn(&written(&encrypt, "", &object_4(&key, FILL)), b""), Ok(red.clone()));
+    assert_eq!(drawn(&written(&encrypt, "/Type /Metadata", FILL), b""), Ok(red.clone()));
+    // Revision 3 has no such rule: its key is the same whatever the entry says.
+    let (key, encrypt) = older(16, b"", "/V 2 /R 3 /Length 128 /EncryptMetadata false");
+    assert_eq!(drawn(&written(&encrypt, "", &object_4(&key, FILL)), b""), Ok(red.clone()));
+    // And the table of objects is never encrypted, where a stream is one.
+    assert_eq!(drawn(&written(&encrypt, "/Type /XRef", FILL), b""), Ok(red));
+}
+
 #[test]
 fn strings_are_decrypted_and_the_encryption_dictionarys_are_not() {
-    // Revision 3, key and all worked out here as algorithms 2, 3 and 5 say.
-    let padding = *b"\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xFA\x01\x08\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
-    let owner = [7u8; 32];
-    let digest = |first: [u8; 16]| (0..50).fold(first, |d, _| md5(&[&d]));
-    let key = digest(md5(&[&padding, &owner, &(-4i32).to_le_bytes()]));
-    let mut user = md5(&[&padding]);
-    for round in 0..=19u8 {
-        Rc4::new(&key.map(|b| b ^ round)).apply(&mut user);
-    }
-    // Object 4, generation 0.
-    let mut title = *b"a title";
-    Rc4::new(&md5(&[&key, &[4, 0, 0, 0, 0]])).apply(&mut title);
-    let encrypt = format!(
-        "/Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <{}> /U <{}{}>",
-        hex(&owner),
-        hex(&user),
-        "00".repeat(16)
-    );
+    let (key, encrypt) = older(16, b"", "/V 2 /R 3 /Length 128");
+    let title = object_4(&key, b"a title");
     let bytes = written(&encrypt, &format!("/Title [<{}> ()]", hex(&title)), b"");
     let doc = Document::open(&bytes, Limits::default()).unwrap();
     let object = |num| doc.get(mainsheet_pdf_syntax::Ref { num, generation: 0 }).unwrap();
@@ -246,6 +292,6 @@ fn strings_are_decrypted_and_the_encryption_dictionarys_are_not() {
     assert_eq!(titles[1].as_string(), Some(&b""[..]));
     assert_eq!(
         object(5).as_dict().unwrap().get(b"O").and_then(Object::as_string),
-        Some(&owner[..])
+        Some(&[7; 32][..])
     );
 }

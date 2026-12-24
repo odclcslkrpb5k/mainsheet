@@ -25,7 +25,7 @@ mainsheet-jpx::suite 11
 mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 7
 mainsheet-pdf-interp::annotations 10
-mainsheet-pdf-interp::encrypted 8
+mainsheet-pdf-interp::encrypted 10
 mainsheet-pdf-interp::features 31
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 44
