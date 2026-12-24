@@ -22,12 +22,24 @@ JPEG 2000, fax and JBIG2 included, with transparency.** Annotations and encrypte
 drawn yet; a page that uses something not drawn says so in the window title. M0–M5 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
+Stand-in fonts (2026-12-24):
+- **A font a document names but does not embed is drawn as PDFium draws it, with PDFium's own
+  fonts.** The 14 standard fonts, Symbol and ZapfDingbats included, have one each, and every test
+  page set in them has its ink where PDFium's has. For any other name there are two adjustable
+  fonts, sans and serif, that take the weight the document states and the width it gives each
+  character, so the text fills the space it was laid out for. Characters those lack (Greek,
+  Cyrillic, Polish) come from the Liberation fonts.
+- **The accuracy check now sees small text.** It masks edges, where renderers rightly differ, and
+  small text is nothing but edges: a page with the wrong letters could pass. Each page's ink is now
+  also compared box by box with nothing masked. That found two old faults, a lost text colour and an
+  undrawn glyph, both fixed; the scores since are against the stricter check.
+
 What M4 established:
 - **Text is drawn.** TrueType, CFF (bare and in OpenType), Type 1 (including PFB and `eexec`)
   and Type 3 fonts, simple and composite (CID fonts with embedded CMaps), every text operator and
-  render mode, text as a clipping path. Fonts a document does not embed are drawn with the
-  bundled Liberation fonts, which share the standard fonts' metrics so lines break where they
-  should; the window title says when a substitute stood in. Not yet: the predefined Chinese,
+  render mode, text as a clipping path. Fonts a document does not embed are drawn with
+  bundled stand-ins (since M6, PDFium's own; see below); the window title says when one stood
+  in. Not yet: the predefined Chinese,
   Japanese and Korean CMaps, and vertical writing (drawn horizontally, and reported).
 - **Every font reader is written here and held to the same bar.** Fonts are programs: CFF and
   Type 1 glyphs run in small interpreters. Each has depth limits and a fuel allowance, a page's
@@ -128,8 +140,11 @@ What M0 established:
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 165 of 370 now (45%), 0
-failing; on 35 more the oracles disagree and Mainsheet sides with one or with the specification; it grows as each milestone lets more pages be judged.
+The accuracy score is the share of test pages that match both oracles: 175 of 371 now (47%), 0
+failing. On 126 more the oracles disagree and Mainsheet sides with one or with the specification;
+most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
+other 70 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+lets more pages be judged.
 
 ## Major choices
 

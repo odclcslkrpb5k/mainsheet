@@ -258,6 +258,29 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_tests_that_never_run() {
+  printf '\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn planted() {}\n}\n' >> crates/bytes/src/lib.rs
+}
+plant_small_text_never_compared() {
+  # The boxes are counted and then never asked.
+  sed -i 's/ && self\.ink <= INK_FRACTION$/ \&\& self.ink <= INK_FRACTION * 200.0/' crates/pdf-draw/src/compare.rs
+}
+plant_masters_not_blended() {
+  # A multiple-master font drawn nearly as its first design.
+  sed -i 's/map(|(d, w)| d \* w)\.sum/map(|(d, w)| d * w \/ 64.0).sum/' crates/font/src/type1.rs
+}
+plant_stand_in_not_fitted() {
+  sed -i 's/(width > 0\.0 && broad > narrow)/(width > 9000.0 \&\& broad > narrow)/' crates/pdf-interp/src/standin.rs
+}
+plant_glyph_order_skips_a_letter() {
+  sed -i 's/gid\.checked_add(0xF1 - 209)?/gid.checked_add(0xF2 - 209)?/' crates/pdf-interp/src/standin.rs
+}
+plant_missing_character_unreported() {
+  sed -i 's/^            && self\.glyph(code)\.is_none()$/            \&\& self.glyph(code).is_some()/' crates/pdf-interp/src/fonts.rs
+}
+plant_advances_uncharged() {
+  sed -i 's/^        programs\.worked\.set(programs\.worked\.get()\.saturating_add(spent));$/        programs.worked.set(programs.worked.get().saturating_add(spent \/ 64));/' crates/pdf-interp/src/fonts.rs
+}
 plant_clip_side_points_kept() {
   # A rectangle with a point along a side is no rectangle again.
   sed -i 's/^            self\.len = self\.len\.checked_sub(1)?;$/            self.len = self.len.checked_sub(0)?;/' crates/raster/src/lib.rs

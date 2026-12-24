@@ -39,7 +39,7 @@ text_files() {
 # only while they are binary. PDFs are left out by name, since some hold bytes that are not UTF-8
 # and no NUL; so are the fuzz seeds, which are arbitrary bytes.
 hidden_characters() {
-  rust-checks hidden-chars --binary '*.ttf' --binary '*.jpg' --binary '*.jbig2' --binary '*.bmp' --binary '*.jp2' --binary '*.jpf' --binary '*.rgba' --binary '*.rgb' \
+  rust-checks hidden-chars --binary '*.ttf' --binary '*.cff' --binary '*.pfb' --binary '*.jpg' --binary '*.jbig2' --binary '*.bmp' --binary '*.jp2' --binary '*.jpf' --binary '*.rgba' --binary '*.rgb' \
     --binary '*.la' --binary '*.cmyk' ':!*.pdf' ':!fuzz/seeds'
 }
 

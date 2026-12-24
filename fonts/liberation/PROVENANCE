@@ -1,6 +1,6 @@
-Liberation fonts 2.1.5 (SIL Open Font License 1.1; see LICENSE here), the substitutes for the
-non-embedded base-14 fonts: Sans for Helvetica, Serif for Times, Mono for Courier (metric
-compatible). Bundled into the render helper; their licence is reproduced in
+Liberation fonts 2.1.5 (SIL Open Font License 1.1; see LICENSE here), drawn for the
+characters that the stand-in fonts (fonts/foxit) lack: Sans for Helvetica, Serif for Times, Mono for
+Courier (metric compatible). Bundled into the render helper; their licence is reproduced in
 THIRD-PARTY-NOTICES.md with every release.
 
 Source: https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz

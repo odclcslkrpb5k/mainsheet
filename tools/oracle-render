@@ -2,6 +2,7 @@
 # Renders PDFs with both oracles (MuPDF, PDFium) in the isolated oracle container (docs/plan.md §8).
 #
 #   tools/oracle-render IN_DIR OUT_DIR    render every file in IN_DIR into OUT_DIR
+#   tools/oracle-render --image           only make sure the container's image is there
 #   tools/oracle-render --self-test       render corpus/fixtures and check both oracles agree on
 #                                         the page count and size of each page
 #
@@ -19,6 +20,8 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   # The images this one replaces, and their build cache, go.
   tools/docker-clean >&2 || true
 fi
+
+[[ "${1:-}" != --image ]] || exit 0
 
 # Resolutions to render at, passed into the container (which otherwise uses 72 and 150).
 dpis=${ORACLE_DPIS:-72,150}

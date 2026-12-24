@@ -15,5 +15,6 @@ fuzz_target!(|data: &[u8]| {
     let _ = font.glyph_by_cid(1);
     for gid in 0..font.glyph_count().min(64) {
         let _ = font.outline(gid, &mut Fuel::new(1 << 14));
+        let _ = font.advance(gid, &mut Fuel::new(1 << 14));
     }
 });

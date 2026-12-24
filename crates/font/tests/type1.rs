@@ -1183,3 +1183,70 @@ proptest! {
         prop_assert_eq!(outline_of(&data, b"g"), Ok(w.expected));
     }
 }
+
+/// A two-master font (light, bold), three quarters light. Its A takes its side bearing, 0 and its
+/// advance from `blend`, whose last value `pop` has left to take, and is a box 100 wide and 700
+/// high, 100 higher in bold.
+fn two_masters(blend: &[u8]) -> Vec<u8> {
+    let a = cs(&[
+        blend,
+        POP,
+        POP,
+        &n(0),
+        SBW,
+        &n(0),
+        &n(0),
+        RMOVETO,
+        &n(100),
+        HLINETO,
+        &n(700),
+        &n(100),
+        &n(2),
+        &n(14),
+        CALLOTHERSUBR,
+        POP,
+        VLINETO,
+        &n(-100),
+        HLINETO,
+        CLOSEPATH,
+        ENDCHAR,
+    ]);
+    font(
+        "StandardEncoding def /WeightVector [0.75 0.25 ] def",
+        &[],
+        &[(".notdef", cs(&[ENDCHAR])), ("A", a)],
+        false,
+    )
+}
+
+#[test]
+fn a_multiple_master_font_blends_its_designs() {
+    // Three values at once: a side bearing of 10 (20 more in bold), its height 0, and an advance
+    // of 500 (200 more in bold).
+    let three =
+        [&n(10)[..], &n(0), &n(500), &n(20), &n(0), &n(200), &n(6), &n(16), CALLOTHERSUBR, POP]
+            .concat();
+    let font = Font::parse(&two_masters(&three), None).unwrap();
+    assert_eq!(font.weights(), [0.75, 0.25]);
+    let a = font.glyph_by_name(b"A").unwrap();
+    assert_eq!(font.advance(a, &mut fuel()), Ok(550.0));
+    assert_eq!(font.advance_at(a, &[0.0, 1.0], &mut fuel()), Ok(700.0));
+    let height = |weights: &[f64]| {
+        let outline = font.outline_at(a, weights, &mut fuel()).unwrap();
+        let p = points(&outline);
+        (p[0].x, p.iter().map(|p| p.y).fold(0.0, f64::max))
+    };
+    assert_eq!(height(&[0.75, 0.25]), (15.0, 725.0));
+    assert_eq!(height(&[1.0, 0.0]), (10.0, 700.0));
+    // Deltas that are not one a value and master are refused, not read past.
+    let short = [&n(10)[..], &n(0), &n(500), &n(20), &n(4), &n(16), CALLOTHERSUBR, POP].concat();
+    let font = Font::parse(&two_masters(&short), None).unwrap();
+    assert_eq!(font.outline(a, &mut fuel()), Err(Error::Malformed));
+}
+
+#[test]
+fn an_advance_is_read_without_drawing_the_glyph() {
+    let font = Font::parse(&sample(false), None).unwrap();
+    let a = font.glyph_by_name(b"A").unwrap();
+    assert!(font.advance(a, &mut Fuel::new(4)).unwrap() > 0.0, "hsbw is a glyph's first operator");
+}

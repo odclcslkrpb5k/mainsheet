@@ -426,8 +426,8 @@ listed for review, and the gate diffs that list against what is actually linked.
   CapEff 0, NoNewPrivs 1). MuPDF 1.27.0 and PDFium 159.0.8149.0 (pypdfium2 5.15.2). The container never sees the repo or any credentials.
 - **Truth.** Where the two oracles agree, that is the truth. Where they disagree, a triage list
   settles each case against ISO 32000-2, with Acrobat screenshots kept as dated evidence.
-- **Where the oracles differ systematically,** each feature has its own named truth source: base-14
-  substitute fonts, ICC colour and anti-aliasing. Page pixel size differs too: PDFium rounds
+- **Where the oracles differ systematically,** each feature has its own named truth source: stand-in
+  fonts (PDFium, whose fonts we bundle), ICC colour and anti-aliasing. Page pixel size differs too: PDFium rounds
   float error up (792 pt at 150 dpi: 1651 px against 1650), so comparisons allow ±1 px per axis.
 - **Metric.** Pages are compared at 72, 150 and 300 DPI, with edges dilated and masked. The scores
   are the fraction of differing pixels and the maximum CIEDE2000 ΔE. Per-page verdicts are
@@ -442,7 +442,10 @@ listed for review, and the gate diffs that list against what is actually linked.
   `mainsheet-pdf-draw` at 72, 150 and 300 dpi, and compares pixels over the common area. Edges
   (a step of more than 16 in any channel between neighbours, in any of the three renders) are
   grown by a pixel and masked. Elsewhere a pixel differs when CIEDE2000 exceeds 3, and two
-  renders match when at most 0.1% of the unmasked pixels differ. A page that uses something
+  renders match when at most 0.1% of the unmasked pixels differ. The mask hides small text whole,
+  so nothing is masked in a second comparison (since 2026-12-24): the page is cut into boxes 8
+  pixels a side, and at most 1% of those with any ink may differ in mean colour by more than 40
+  of 255 (an edge moved by a pixel makes 32). A page that uses something
   not drawn yet (text and images of some kinds, transfer functions, optional content,
   annotations, encryption) is `skip`, named with
   what it used. The other verdicts are as for the structure check; `--record` commits them to

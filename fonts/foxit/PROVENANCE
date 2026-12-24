@@ -1,0 +1,30 @@
+PDFium's stand-in fonts (BSD 3-Clause; see LICENSE here): one for each of the 14 standard fonts, as
+bare CFF, and two multiple-master Type 1 fonts (weight and width axes) for any other font a
+document names without embedding it. Bundled into the render helper; their licence is reproduced in
+THIRD-PARTY-NOTICES.md with every release.
+
+Source: PDFium at commit 6688c576fd851f4159c6fae39396da50939de110, fetched 2026-12-24:
+https://pdfium.googlesource.com/pdfium/+/6688c576fd851f4159c6fae39396da50939de110/core/fxge/fontdata/chromefontdata/
+Each file here is the byte array of the .cpp file of the same name there (FoxitSans.cpp holds
+kFoxitSansFontData), written out unchanged; each array's stated length was checked. The files carry
+"Original code copyright 2014 Foxit Software Inc." and fall under PDFium's licence.
+The fonts are parsed by Mainsheet's own font code in the confined helper, as any embedded font is,
+so a tampered file is no worse than a hostile document. tools/check-structure checks the files
+against these hashes:
+  845c752392b6c914fb989c75a08b7792b88f542d2499042ef2889f8c814a16ed  FoxitDingbats.cff
+  f1b7159702973f54fc86254ea38bcf3712b2a736eb3a0995751e9f4bb45ad603  FoxitFixedBold.cff
+  8a000945843bd31add06aee63bf9fd41b7578b4f3242a4b7cd46349ad9d24d4d  FoxitFixedBoldItalic.cff
+  b6c8fe53f134b8b6d4578cd2d544df4cee9624c4efa8d51a560fb40ea296101b  FoxitFixed.cff
+  5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876  FoxitFixedItalic.cff
+  7bdfa36de1d5757dcfaf8b8a4be95c6e41c40fa70dbed9d78bf979a7b9959054  FoxitSansBold.cff
+  555ce45924338e2e4b32821910221ce85da691fd59a9723c4c971a7c5627fc8b  FoxitSansBoldItalic.cff
+  a02339e95d20db14cbdfc1c6baf359cd36a091d5434925c3a4040f60e1a1af9e  FoxitSans.cff
+  7751cbefeda351708dae8c4a88db043411bc39ab2ae2097685da845d4d16f307  FoxitSansItalic.cff
+  ced6f6742bf591dacae1cc540792b163b6bedba4b0beafdcb4f3d7b9ad226b72  FoxitSansMM.pfb
+  0bdf4b04e964139818d51eda03d566ba999fc3ba2421b1c6c51f9dc969022e80  FoxitSerifBold.cff
+  a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10  FoxitSerifBoldItalic.cff
+  4f57d2b9d884af8f907bf22df6019b52d86cbf6214fdbd02b1ae05472a543f35  FoxitSerif.cff
+  610ae0687198045c4db5d1a6650fd5e92536631706382eb8b72e38df578d0ae9  FoxitSerifItalic.cff
+  24b32eaeaf795e341e3818665062d3fdc2e06787686618a877944b6515746a46  FoxitSerifMM.pfb
+  47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539  FoxitSymbol.cff
+  1fe9dea718fbd75cf149adaf4d8a22a4335604d964ddb76d1b45383dec8668c9  LICENSE

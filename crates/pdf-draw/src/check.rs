@@ -51,7 +51,7 @@ fn load(path: &Path) -> Option<Image> {
 }
 
 fn short(d: &Difference) -> String {
-    format!("{:.4}/{:.1}", d.fraction, d.max_delta_e)
+    format!("{:.4}/{:.1}/{:.4}", d.fraction, d.max_delta_e, d.ink)
 }
 
 /// Judges one page at one resolution; writes a strip when it is not a match with both.
@@ -83,14 +83,14 @@ pub(crate) fn judge(root: &Path, name: &str, page: usize, dpi: &str) -> (Verdict
     let mut matched = Vec::new();
     let mut details = Vec::new();
     for (oracle, image) in &oracles {
-        let d = difference(&ours, image, &mask, width, height);
+        let d = difference(&ours, image, &mask, (width, height));
         details.push(format!("{oracle} {}", short(&d)));
         if d.matches() {
             matched.push(*oracle);
         }
     }
     if let (Some(m), Some(p)) = (mupdf.as_ref(), pdfium.as_ref()) {
-        details.push(format!("oracles {}", short(&difference(m, p, &mask, width, height))));
+        details.push(format!("oracles {}", short(&difference(m, p, &mask, (width, height)))));
     }
     let verdict = match (matched.len(), oracles.len()) {
         (n, total) if n == total => Verdict::Ok,

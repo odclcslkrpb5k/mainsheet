@@ -29,6 +29,10 @@ const C2: u16 = 22719;
 /// Charstrings and subroutines one font may define: bounded against a hostile count.
 const MAX_ENTRIES: usize = 65_536;
 
+/// The master designs of a multiple-master font (Type 1 Font Format, supplement TN 5015): at
+/// most 16, four axes with a master at each corner.
+const MAX_MASTERS: usize = 16;
+
 /// Decrypts `data` with `key`, dropping the first `skip` plaintext bytes.
 fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
     let mut r = key;
@@ -53,6 +57,8 @@ pub struct Font {
     names: BTreeMap<Vec<u8>, usize>,
     encoding: Vec<Option<Vec<u8>>>,
     matrix: [f64; 6],
+    /// A multiple-master font's share of each master design; empty for any other font.
+    weights: Vec<f64>,
 }
 
 /// The bytes after the last whitespace-separated occurrence of `keyword` in `data`.
@@ -84,18 +90,29 @@ fn int(word: &[u8]) -> Option<usize> {
     std::str::from_utf8(word).ok()?.parse().ok()
 }
 
-/// The clear-text part's font matrix: `/FontMatrix [a b c d e f]`.
-fn read_matrix(clear: &[u8]) -> [f64; 6] {
-    let default = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
-    let Some(at) = after(clear, b"/FontMatrix") else { return default };
-    let values: Vec<f64> = words(clear, at)
+/// The numbers of the clear-text part's array `key`, `[a b c ...]`: at most `most`.
+fn read_numbers(clear: &[u8], key: &[u8], most: usize) -> Vec<f64> {
+    let Some(at) = after(clear, key) else { return Vec::new() };
+    words(clear, at)
         .map(|(_, w)| w)
         .skip_while(|w| *w == b"[" || *w == b"{")
         .take_while(|w| *w != b"]" && *w != b"}")
-        .take(6)
+        .take(most)
         .filter_map(|w| std::str::from_utf8(w).ok()?.parse().ok())
-        .collect();
-    match <[f64; 6]>::try_from(values) {
+        .collect()
+}
+
+/// A multiple-master font's `/WeightVector`: empty when there is none, or it is not one finite
+/// share per master.
+fn read_weights(clear: &[u8]) -> Vec<f64> {
+    let weights = read_numbers(clear, b"/WeightVector", MAX_MASTERS);
+    if weights.iter().all(|w| w.is_finite()) { weights } else { Vec::new() }
+}
+
+/// The clear-text part's font matrix: `/FontMatrix [a b c d e f]`.
+fn read_matrix(clear: &[u8]) -> [f64; 6] {
+    let default = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
+    match <[f64; 6]>::try_from(read_numbers(clear, b"/FontMatrix", 6)) {
         Ok(m) if m.iter().all(|v| v.is_finite()) => m,
         _ => default,
     }
@@ -196,7 +213,19 @@ impl Font {
             names,
             encoding: read_encoding(clear),
             matrix: read_matrix(clear),
+            weights: read_weights(clear),
         })
+    }
+
+    /// A multiple-master font's share of each master design, as the font gives it.
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
+    /// Every glyph's name, and its index.
+    pub fn names(&self) -> impl Iterator<Item = (&[u8], u16)> + '_ {
+        self.names.iter().filter_map(|(n, &g)| Some((n.as_slice(), u16::try_from(g).ok()?)))
     }
 
     #[must_use]
@@ -226,10 +255,43 @@ impl Font {
     /// # Errors
     /// [`Error::TooDeep`], [`Error::Exhausted`] or [`Error::Malformed`].
     pub fn outline(&self, index: u16, fuel: &mut Fuel) -> Result<Outline, Error> {
-        let mut m = Machine::default();
+        self.outline_at(index, &self.weights, fuel)
+    }
+
+    /// The outline of charstring `index` with `weights` as each master's share, for a
+    /// multiple-master font set to a design of the caller's.
+    ///
+    /// # Errors
+    /// As [`Font::outline`].
+    pub fn outline_at(
+        &self,
+        index: u16,
+        weights: &[f64],
+        fuel: &mut Fuel,
+    ) -> Result<Outline, Error> {
+        let mut m = Machine { weights: weights.to_vec(), ..Machine::default() };
         self.glyph(index, fuel, &mut m, true)?;
         m.close();
         Ok(Outline { ops: m.ops })
+    }
+
+    /// The advance of charstring `index`, in glyph units: read no further than the operator
+    /// that states it.
+    ///
+    /// # Errors
+    /// As [`Font::outline`].
+    pub fn advance(&self, index: u16, fuel: &mut Fuel) -> Result<f64, Error> {
+        self.advance_at(index, &self.weights, fuel)
+    }
+
+    /// [`Font::advance`] with `weights` as each master's share.
+    ///
+    /// # Errors
+    /// As [`Font::outline`].
+    pub fn advance_at(&self, index: u16, weights: &[f64], fuel: &mut Fuel) -> Result<f64, Error> {
+        let mut m = Machine { weights: weights.to_vec(), only_width: true, ..Machine::default() };
+        self.glyph(index, fuel, &mut m, false)?;
+        Ok(m.width)
     }
 
     fn glyph(
@@ -248,12 +310,15 @@ impl Font {
                     Base::Standard.glyph(code).and_then(|n| self.glyph_by_name(n.as_bytes()))
                 };
                 let (Some(b), Some(a)) = (find(base), find(accent)) else { return Ok(()) };
-                let mut base_m = Machine::default();
+                let mut base_m = Machine { weights: m.weights.clone(), ..Machine::default() };
                 self.glyph(b, fuel, &mut base_m, false)?;
                 base_m.close();
                 // The accent's origin goes to (adx - asb, ady) from the base's (as FreeType).
-                let mut accent_m =
-                    Machine { offset: Point::new(dx - asb, dy), ..Machine::default() };
+                let mut accent_m = Machine {
+                    offset: Point::new(dx - asb, dy),
+                    weights: m.weights.clone(),
+                    ..Machine::default()
+                };
                 self.glyph(a, fuel, &mut accent_m, false)?;
                 accent_m.close();
                 m.ops.extend(base_m.ops);
@@ -406,6 +471,11 @@ struct Machine {
     ops: Vec<Op>,
     offset: Point,
     ended: bool,
+    /// Each master design's share, for a multiple-master font.
+    weights: Vec<f64>,
+    width: f64,
+    /// Stop once the width is known.
+    only_width: bool,
 }
 
 impl Machine {
@@ -551,10 +621,12 @@ impl Machine {
                 }
                 11 => return Ok(End::Done),
                 13 => {
-                    // hsbw: the side bearing is where drawing starts; the width is not needed.
-                    let [sbx, _wx] = self.args()?;
+                    // hsbw: the side bearing is where drawing starts.
+                    let [sbx, wx] = self.args()?;
                     self.x = sbx;
                     self.y = 0.0;
+                    self.width = wx;
+                    self.ended |= self.only_width;
                 }
                 14 => {
                     self.close();
@@ -606,9 +678,11 @@ impl Machine {
                 });
             }
             7 => {
-                let [sbx, sby, _wx, _wy] = self.args()?;
+                let [sbx, sby, wx, _wy] = self.args()?;
                 self.x = sbx;
                 self.y = sby;
+                self.width = wx;
+                self.ended |= self.only_width;
             }
             12 => {
                 let b = self.pop()?;
@@ -639,6 +713,18 @@ impl Machine {
         let args = self.stack.split_off(start);
         match number {
             1 => self.flex = Some(Vec::new()),
+            // Blending a multiple-master font's designs into 1, 2, 3, 4 or 6 values (TN 5015).
+            14..=18 if self.weights.len() > 1 => {
+                let results = match number {
+                    14 => 1,
+                    15 => 2,
+                    16 => 3,
+                    17 => 4,
+                    _ => 6,
+                };
+                self.ps = self.blend(&args, results)?;
+                return Ok(());
+            }
             0 => {
                 // The flex's seven points: a reference, then the two curves' six.
                 let points = self.flex.take().unwrap_or_default();
@@ -660,6 +746,24 @@ impl Machine {
         // Hint replacement and the rest: the arguments come back in reverse for `pop`.
         self.ps = args;
         Ok(())
+    }
+}
+
+impl Machine {
+    /// `results` values blended from `args`: the first master's values, then for each value the
+    /// other masters' differences from it, each taken by its master's share. In the order `pop`
+    /// takes them, last first.
+    fn blend(&self, args: &[f64], results: usize) -> Result<Vec<f64>, Error> {
+        let others = self.weights.get(1..).unwrap_or_default();
+        let (firsts, deltas) = args.split_at_checked(results).ok_or(Error::Malformed)?;
+        if deltas.len() != results.saturating_mul(others.len()) {
+            return Err(Error::Malformed);
+        }
+        let blended = firsts.iter().zip(deltas.chunks_exact(others.len().max(1)));
+        Ok(blended
+            .map(|(v, d)| v + d.iter().zip(others).map(|(d, w)| d * w).sum::<f64>())
+            .rev()
+            .collect())
     }
 }
 

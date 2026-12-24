@@ -16,6 +16,15 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-24, stand-in fonts (28 sites, mainsheet-font and mainsheet-pdf-interp):
+# - type1 handle_error: the shares of a font's master designs (at most MAX_MASTERS, 16), copied for each
+#   glyph, and the values one blend leaves (at most 6). type1::after: std's count of windows of a slice.
+# - standin::Face::read and cff::Font::parse: a map built from the glyph names of a bundled font (the same
+#   code as for a document's, now also over a static slice), sorted by integers.
+# - Programs::stand_in: a map of at most 16 bundled faces, and an Rc.
+# - StandIn::wide -> panic_fmt: OnceCell filled again while it is being filled; parsing a font does not
+#   come back here.
+#
 # Reviewed 2026-12-24, transparency (18 sites, all mainsheet-pdf-interp -> unwrap_failed):
 # - the drop glue of a graphics state, which now shares the dictionary of its soft mask: std's own check as
 #   it frees that map. Listed for every function that clones, replaces or drops a state, a setting or a
@@ -151,7 +160,10 @@ mainsheet-font: <mainsheet_font::cff::Machine>::line_to -> alloc::raw_vec::handl
 mainsheet-font: <mainsheet_font::cff::Machine>::move_to -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: <mainsheet_font::cff::Machine>::push -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: <mainsheet_font::cff::Machine>::run -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
+mainsheet-font: <mainsheet_font::type1::Font>::advance_at -> alloc::raw_vec::handle_error (through <[f64]>::to_vec)
+mainsheet-font: <mainsheet_font::type1::Font>::glyph -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
 mainsheet-font: <mainsheet_font::type1::Font>::glyph -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-font: <mainsheet_font::type1::Font>::outline_at -> alloc::raw_vec::handle_error (through <[f64]>::to_vec)
 mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error
 mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: <mainsheet_font::type1::Font>::parse -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
@@ -162,6 +174,7 @@ mainsheet-font: <mainsheet_font::type1::Machine>::args::<2> -> alloc::raw_vec::h
 mainsheet-font: <mainsheet_font::type1::Machine>::args::<4> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
 mainsheet-font: <mainsheet_font::type1::Machine>::args::<5> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
 mainsheet-font: <mainsheet_font::type1::Machine>::args::<6> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
+mainsheet-font: <mainsheet_font::type1::Machine>::blend -> alloc::raw_vec::handle_error (through <core::iter::adapters::rev::Rev as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: <mainsheet_font::type1::Machine>::close -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: <mainsheet_font::type1::Machine>::curve_by -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: <mainsheet_font::type1::Machine>::line_by -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -192,6 +205,7 @@ mainsheet-font: mainsheet_font::truetype::simple -> alloc::raw_vec::handle_error
 mainsheet-font: mainsheet_font::truetype::simple -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::truetype::simple::{closure#3} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: mainsheet_font::truetype::simple::{closure#3} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-font: mainsheet_font::type1::after -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-font: mainsheet_font::type1::decrypt -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: mainsheet_font::type1::decrypt -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
 mainsheet-font: mainsheet_font::type1::pfb_body -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
@@ -207,7 +221,7 @@ mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_e
 mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
-mainsheet-font: mainsheet_font::type1::read_matrix -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::type1::read_numbers -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-jbig2: <mainsheet_jbig2::bitmap::Bitmap>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
@@ -283,15 +297,21 @@ mainsheet-jpx: mainsheet_jpx::wavelet::rows::<f32> -> core::panicking::panic_con
 mainsheet-jpx: mainsheet_jpx::wavelet::rows::<i32> -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
 mainsheet-pdf-interp: <&mainsheet_jpx::boxes::Channel as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[&mainsheet_jpx::boxes::Channel]>::sort_unstable_by_key<u16, mainsheet_pdf_interp::jpx::assemble::{closure#5}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_network)
 mainsheet-pdf-interp: <*mut [mainsheet_pdf_interp::interp::GState]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_font::cff::Font<mainsheet_pdf_interp::fonts::Bytes>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::option::unwrap_failed (through core::ptr::drop_glue)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load::{closure#4} -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_composite -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::Iter as core::iter::traits::iterator::Iterator>::next)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -303,6 +323,11 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::opti
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::GState as core::clone::Clone>::clone -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -369,6 +394,13 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::new -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::StandIn>::wide -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::Range as core::iter::traits::double_ended::DoubleEndedIterator>::next_back)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)

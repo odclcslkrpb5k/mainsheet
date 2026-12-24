@@ -51,11 +51,20 @@ fn a_substituted_font_draws_and_says_so() {
 }
 
 #[test]
-fn symbol_has_no_substitute() {
-    let symbol = b"<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>";
-    let r = page("BT /F2 24 Tf 10 100 Td (abc) Tj ET", symbol);
-    assert_eq!(ink(&r, 0, ROWS.0, 200, ROWS.1), 0);
-    assert!(r.features.contains(Feature::FontMissing));
+fn the_symbol_fonts_are_drawn_by_their_own_encodings() {
+    // Code 0x61 is alpha in Symbol and a60 (a star) in ZapfDingbats, whatever /Encoding says.
+    for name in ["Symbol", "ZapfDingbats"] {
+        let font = |encoding: &str| {
+            format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} {encoding} >>").into_bytes()
+        };
+        let own = page("BT /F2 24 Tf 10 100 Td (a) Tj ET", &font(""));
+        assert!(ink(&own, 0, ROWS.0, 200, ROWS.1) > 1000, "{name}");
+        assert!(!own.features.contains(Feature::FontMissing));
+        let said = page("BT /F2 24 Tf 10 100 Td (a) Tj ET", &font("/Encoding /WinAnsiEncoding"));
+        assert_eq!(own.pixmap.to_ppm(), said.pixmap.to_ppm(), "{name}");
+        let letter = page("BT /F1 24 Tf 10 100 Td (a) Tj ET", b"");
+        assert_ne!(own.pixmap.to_ppm(), letter.pixmap.to_ppm(), "{name}");
+    }
 }
 
 /// The column where the visible part of `show` begins, after `setup`, at x = 0, y = 100: text
@@ -238,6 +247,97 @@ fn identity_codes_are_glyphs_and_widths_come_from_w() {
 }
 
 #[test]
+fn the_missing_glyph_is_drawn_where_a_code_selects_it() {
+    // Glyph 0 of Liberation Sans is an empty box; a glyph past the font's end is nothing.
+    let shown = |codes: &str| {
+        let r = composite(&format!("BT /F2 24 Tf 10 100 Td {codes} Tj ET"), "/Identity-H", "", b"");
+        ink(&r, 0, ROWS.0, 200, ROWS.1)
+    };
+    assert!(shown("<0000>") > 1000);
+    assert_eq!(shown("<FFFE>"), 0);
+}
+
+#[test]
+fn reading_a_fonts_own_advances_is_charged() {
+    // The same glyph with and without /Widths: without, 217 advances are read from the program,
+    // at three operators or more each.
+    let dictionary = |widths: &str| {
+        format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding {widths} >>"
+        )
+    };
+    let work =
+        |widths: &str| page("BT /F2 24 Tf 10 100 Td (A) Tj ET", dictionary(widths).as_bytes()).work;
+    let widths = format!("/FirstChar 0 /Widths [{}]", "667 ".repeat(256));
+    let (listed, read) = (work(&widths), work(""));
+    assert!(read > listed + 600, "{read} against {listed}");
+}
+
+/// A page showing `codes` in a composite font that embeds nothing, named `name`, its Type0
+/// dictionary with `extra` and object 8 a stream of `to_unicode`.
+fn unembedded(name: &str, codes: &str, extra: &str, to_unicode: &[u8]) -> Rendered {
+    let objects = vec![
+        HELVETICA.to_vec(),
+        format!("<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H /DescendantFonts [7 0 R] {extra} >>").into_bytes(),
+        format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /DW 667 >>").into_bytes(),
+        stream("", to_unicode),
+    ];
+    let content = format!("BT /F2 24 Tf 10 100 Td {codes} Tj ET");
+    render(
+        &document(content.as_bytes(), "<< /Font << /F1 5 0 R /F2 6 0 R >> >>", &objects),
+        &Options::default(),
+    )
+}
+
+#[test]
+fn a_composite_font_that_is_not_embedded_is_read_by_what_its_codes_stand_for() {
+    let letter = page("BT /F1 24 Tf 10 100 Td (A) Tj ET", b"").pixmap.to_ppm();
+    let said = b"2 beginbfchar <0007> <0041> <0008> <4E2D> endbfchar
+        2 beginbfrange <0010> <0012> <003F> <0020> <0021> [<0041> <0042> <0041>] endbfrange";
+    let by_map = |codes: &str| unembedded("Arial", codes, "/ToUnicode 8 0 R", said);
+    for codes in ["<0007>", "<0012>", "<0020>"] {
+        let r = by_map(codes);
+        assert_eq!(r.pixmap.to_ppm(), letter, "{codes}");
+        assert!(r.features.contains(Feature::FontSubstituted));
+        assert!(!r.features.contains(Feature::FontMissing), "{codes}");
+    }
+    // A range's list goes no further than the range: 0x22 is not A, but glyph 34 of Arial, '?'.
+    assert_ne!(by_map("<0022>").pixmap.to_ppm(), letter);
+    // A character no bundled font has (a Chinese one) is reported, not passed over.
+    assert!(by_map("<0008>").features.contains(Feature::FontMissing));
+    // Nothing said: glyph numbers in Arial's order, where A is 36.
+    assert_eq!(unembedded("Arial", "<0024>", "", b"").pixmap.to_ppm(), letter);
+}
+
+#[test]
+fn a_cff_font_where_a_truetype_one_belongs_is_read() {
+    // An OpenType font with CFF outlines in FontFile2, here the least of one: a table directory
+    // and the CFF table, PDFium's stand-in for Times.
+    let cff = include_bytes!("../../../fonts/foxit/FoxitSerif.cff");
+    let mut otf = b"OTTO\0\x01\0\x10\0\0\0\0CFF \0\0\0\0\0\0\0\x1c".to_vec();
+    otf.extend_from_slice(&u32::try_from(cff.len()).unwrap().to_be_bytes());
+    otf.extend_from_slice(cff);
+    let objects = vec![
+        HELVETICA.to_vec(),
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 7 0 R >>".to_vec(),
+        b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 8 0 R >>".to_vec(),
+        stream("", &otf),
+    ];
+    let r = render(
+        &document(
+            b"BT /F2 24 Tf 10 100 Td (Ag) Tj ET",
+            "<< /Font << /F1 5 0 R /F2 6 0 R >> >>",
+            &objects,
+        ),
+        &Options::default(),
+    );
+    assert!(r.features.is_empty(), "{}", r.features);
+    let times = b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>";
+    let same = page("BT /F2 24 Tf 10 100 Td (Ag) Tj ET", times);
+    assert_eq!(r.pixmap.to_ppm(), same.pixmap.to_ppm());
+}
+
+#[test]
 fn widths_may_be_indirect_numbers() {
     // Object 10 is the number 500: W's width and DW given through it.
     let (a, x) = (gid('A'), gid('x'));
@@ -293,7 +393,7 @@ fn an_embedded_cmap_splits_mixed_length_codes() {
 /// program (Liberation Sans, ~400 KB).
 fn shared_program_work(n: usize) -> u64 {
     use std::fmt::Write as _;
-    let font = "<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 6 0 R >>";
+    let font = "<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 5 0 R >>";
     let (mut content, mut names) = (String::new(), String::new());
     for i in 0..n {
         // Writing to a String cannot fail.
@@ -301,14 +401,15 @@ fn shared_program_work(n: usize) -> u64 {
         let _ignored = write!(names, "/F{i} {font} ");
     }
     let objects = vec![
-        b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 7 0 R >>".to_vec(),
+        b"<< /Type /FontDescriptor /FontName /S /Flags 32 /FontFile2 6 0 R >>".to_vec(),
         stream("", SANS),
     ];
-    render(
+    let rendered = render(
         &document(content.as_bytes(), &format!("<< /Font << {names}>> >>"), &objects),
         &Options::default(),
-    )
-    .work
+    );
+    assert!(rendered.features.is_empty(), "the embedded program is used: {}", rendered.features);
+    rendered.work
 }
 
 #[test]

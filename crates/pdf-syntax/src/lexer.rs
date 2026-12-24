@@ -273,8 +273,13 @@ fn number(word: &[u8]) -> Option<Token<'static>> {
     let unsigned = word.strip_prefix(b"+").or_else(|| word.strip_prefix(b"-")).unwrap_or(word);
     let digits = unsigned.iter().filter(|b| b.is_ascii_digit()).count();
     let dots = unsigned.iter().filter(|&&b| b == b'.').take(2).count();
-    if digits == 0 || dots > 1 || digits.saturating_add(dots) != unsigned.len() {
+    if word.is_empty() || dots > 1 || digits.saturating_add(dots) != unsigned.len() {
         return None;
+    }
+    // A sign or a point with no digit is broken, but it stands where a number should: zero, as
+    // both reference readers have it (`. .59 .84 rg` sets a colour).
+    if digits == 0 {
+        return Some(Token::Real(0.0));
     }
     let text = std::str::from_utf8(word).ok()?;
     if dots == 0

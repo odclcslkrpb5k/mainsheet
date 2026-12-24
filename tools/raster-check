@@ -33,6 +33,9 @@ mkdir -p .cache/raster
 # of all at once filled the disk, stopped, and left 23 GB behind, 2026-12-21; every program on the
 # machine shares it.) Refuse to start without room for a batch and as much again.
 batch=8
+# Batches judged at once, each with its own containers and folder. A batch keeps one core busy and
+# may take up to 2 GB: four leave most of a 12-core, 62 GB workstation to its owner.
+workers=4
 min_free_gib=10
 free_gib=$(df --output=avail -BG -- .cache/raster | tail -1 | tr -dc '0-9')
 if ((free_gib < min_free_gib)); then
@@ -40,7 +43,19 @@ if ((free_gib < min_free_gib)); then
   exit 2
 fi
 drop_renders() { find .cache/raster -name '*.ppm' -delete; }
-trap 'drop_renders; rm -rf .cache/raster/in' EXIT
+trap 'drop_renders; rm -rf .cache/raster/in .cache/raster/verdicts.d' EXIT
+# One batch: both oracles, then ours judged against them. Its verdicts go to a file of its own.
+judge_batch() { # number out file...
+  local number=$1 out=$2 in file
+  shift 2
+  in=.cache/raster/in/$number
+  mkdir -p "$in"
+  cp -- "$@" "$in/"
+  ORACLE_DPIS=$dpis tools/oracle-render "$in" "$out" >/dev/null
+  ./dev .cache/target/release/mainsheet-pdf-draw check "$dpis" "$out" "$@" >".cache/raster/verdicts.d/$number"
+  for file in "$@"; do find "$out/$(basename -- "$file")" -name '*.ppm' -delete; done
+  rm -rf -- "$in"
+}
 : >"$verdicts"
 for dir in "${dirs[@]}"; do
   [[ -d "$dir" ]] || { printf 'raster-check: no %s\n' "$dir" >&2; exit 2; }
@@ -49,14 +64,27 @@ for dir in "${dirs[@]}"; do
   mapfile -t files < <(find "$dir" -maxdepth 1 -name '*.pdf' | sort)
   ((${#files[@]} > 0)) || { printf 'raster-check: no PDFs in %s\n' "$dir" >&2; exit 2; }
   ./dev bash -c 'CARGO_TARGET_DIR=/work/.cache/target cargo build --release --locked --quiet -p mainsheet-pdf-draw'
+  rm -rf .cache/raster/in .cache/raster/verdicts.d
+  mkdir -p .cache/raster/verdicts.d "$out"
+  # The oracles' image is built by the first call that needs it: before the batches race to.
+  tools/oracle-render --image
+  running=0
   for ((i = 0; i < ${#files[@]}; i += batch)); do
-    rm -rf .cache/raster/in
-    mkdir -p .cache/raster/in
-    cp -- "${files[@]:i:batch}" .cache/raster/in/
-    ORACLE_DPIS=$dpis tools/oracle-render .cache/raster/in "$out" >/dev/null
-    ./dev .cache/target/release/mainsheet-pdf-draw check "$dpis" "$out" "${files[@]:i:batch}" >>"$verdicts"
-    drop_renders
+    if ((running >= workers)); then
+      wait -n || { printf 'raster-check: a batch failed\n' >&2; exit 2; }
+      running=$((running - 1))
+    fi
+    judge_batch "$i" "$out" "${files[@]:i:batch}" &
+    running=$((running + 1))
   done
+  while ((running > 0)); do
+    wait -n || { printf 'raster-check: a batch failed\n' >&2; exit 2; }
+    running=$((running - 1))
+  done
+  # Every document must have come back with a verdict: a batch cut short would drop some unseen.
+  cat .cache/raster/verdicts.d/* >>"$verdicts"
+  judged=$(cat .cache/raster/verdicts.d/* | cut -f2 | sort -u | wc -l)
+  ((judged == ${#files[@]})) || { printf 'raster-check: %s of %s documents judged\n' "$judged" "${#files[@]}" >&2; exit 2; }
 done
 # The renders go when this ends (above). The strips beside each page that is not ok, and the
 # oracles' status files, stay.

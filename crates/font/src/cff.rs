@@ -198,6 +198,10 @@ fn offset(v: f64) -> Option<usize> {
 #[derive(Debug, Clone, Default)]
 struct Private {
     subrs: Index,
+    /// The advance of a glyph that states none, and what a stated one is counted from
+    /// (`defaultWidthX`, `nominalWidthX`; both 0 unless given).
+    default_width: f64,
+    nominal_width: f64,
 }
 
 fn private(data: &[u8], base: usize, top: &BTreeMap<u16, Vec<f64>>) -> Private {
@@ -210,7 +214,8 @@ fn private(data: &[u8], base: usize, top: &BTreeMap<u16, Vec<f64>>) -> Private {
             .and_then(offset)
             .and_then(|o| Index::read(data, start.checked_add(o)?).ok())
             .map_or_else(Index::default, |(i, _)| i);
-        Some(Private { subrs })
+        let number = |op: u16| first(&d, op).filter(|w| w.is_finite()).unwrap_or(0.0);
+        Some(Private { subrs, default_width: number(20), nominal_width: number(21) })
     };
     read().unwrap_or_default()
 }
@@ -457,14 +462,11 @@ impl<D: AsRef<[u8]>> Font<D> {
         self.encoding.get(usize::from(code)).copied().filter(|&g| g != 0)
     }
 
-    /// The glyph for `cid`: through the charset in a CID-keyed font; a font that is not
+    /// The glyph for `cid` (0 is the missing glyph's, always glyph 0): through the charset in a CID-keyed font; a font that is not
     /// CID-keyed, used as a CID font, takes CIDs as glyph indices.
     #[must_use]
     pub fn glyph_by_cid(&self, cid: u16) -> Option<u16> {
-        if cid == 0 {
-            return None;
-        }
-        if self.cid {
+        if self.cid && cid != 0 {
             self.cids.get(&cid).copied()
         } else {
             (cid < self.glyph_count()).then_some(cid)
@@ -494,6 +496,26 @@ impl<D: AsRef<[u8]>> Font<D> {
             }
         }
         Ok(Outline { ops })
+    }
+
+    /// The advance of glyph `gid`, in glyph units: read from the front of its charstring, no
+    /// further than the operator that carries it.
+    ///
+    /// # Errors
+    /// As [`Font::outline`].
+    pub fn advance(&self, gid: u16, fuel: &mut Fuel) -> Result<f64, Error> {
+        let mut m = Machine { only_width: true, ..Machine::default() };
+        self.glyph(gid, fuel, &mut m, false)?;
+        let Some(private) = self.privates.get(self.fd_of(gid)?) else { return Ok(0.0) };
+        Ok(match m.width {
+            Width::Stated(w) => private.nominal_width + w,
+            Width::Unread | Width::Absent => private.default_width,
+        })
+    }
+
+    /// Every glyph with a name, and that name (simple fonts).
+    pub fn names(&self) -> impl Iterator<Item = (&[u8], u16)> + '_ {
+        self.names.iter().map(|(n, &g)| (n.as_slice(), g))
     }
 
     /// The font DICT glyph `gid` uses (0 for simple fonts).
@@ -617,6 +639,17 @@ enum End {
     },
 }
 
+/// A charstring's width: an optional argument before those of its first operator.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Width {
+    /// The first operator has not come yet.
+    #[default]
+    Unread,
+    Absent,
+    /// Counted from the Private DICT's `nominalWidthX`.
+    Stated(f64),
+}
+
 /// The Type 2 interpreter's state.
 #[derive(Default)]
 struct Machine {
@@ -625,8 +658,9 @@ struct Machine {
     y: f64,
     open: bool,
     stems: usize,
-    /// Whether the width (an optional first argument) has been taken off.
-    width_seen: bool,
+    width: Width,
+    /// Stop once the width is known.
+    only_width: bool,
     transient: Vec<f64>,
     ops: Vec<Op>,
     /// Added to every point: an accent's offset.
@@ -682,17 +716,18 @@ impl Machine {
     /// Drops the width: the first stack-clearing operator may carry one argument more than it
     /// takes (`expected` is what it takes; `even` means any even count).
     fn take_width(&mut self, expected: Option<usize>) {
-        if self.width_seen {
+        if self.width != Width::Unread {
             return;
         }
-        self.width_seen = true;
+        self.width = Width::Absent;
         let extra = match expected {
             Some(n) => self.stack.len() > n,
             None => self.stack.len() % 2 == 1,
         };
         if extra && !self.stack.is_empty() {
-            self.stack.remove(0);
+            self.width = Width::Stated(self.stack.remove(0));
         }
+        self.ended |= self.only_width;
     }
 
     fn push(&mut self, v: f64) -> Result<(), Error> {
@@ -860,12 +895,16 @@ impl Machine {
                 11 => return Ok(End::Done),
                 14 => {
                     // endchar: an optional width, and four arguments for an accented glyph.
-                    if !self.width_seen && (self.stack.len() == 1 || self.stack.len() == 5) {
-                        self.stack.remove(0);
+                    if self.width == Width::Unread
+                        && (self.stack.len() == 1 || self.stack.len() == 5)
+                    {
+                        self.width = Width::Stated(self.stack.remove(0));
                     }
-                    self.width_seen = true;
                     self.close();
                     self.ended = true;
+                    if self.only_width {
+                        return Ok(End::Done);
+                    }
                     if let [dx, dy, base, accent] = self.stack.as_slice() {
                         let code = |v: f64| u8::try_from(int(v)).ok();
                         if let (Some(base), Some(accent)) = (code(*base), code(*accent)) {

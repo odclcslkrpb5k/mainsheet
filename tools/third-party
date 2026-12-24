@@ -108,11 +108,12 @@ EOF
     sed -e '/./,$!d' "${users%.users}" | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}'
     printf '```\n'
   done
-  # Data built into the programs: the substitute fonts and the glyph tables.
+  # Data built into the programs: the stand-in fonts and the glyph tables.
   printf '\n## Bundled data\n'
   local data label source
   for data in \
-    "Liberation fonts 2.1.5, bundled in mainsheet-pdf-render as substitutes for fonts documents do not embed|fonts/liberation/LICENSE" \
+    "Liberation fonts 2.1.5, bundled in mainsheet-pdf-render for characters its stand-in fonts lack|fonts/liberation/LICENSE" \
+    "PDFium's stand-in fonts (Foxit Software Inc.), bundled in mainsheet-pdf-render for fonts documents do not embed|fonts/foxit/LICENSE" \
     "The Adobe Glyph List (adobe-type-tools/agl-aglfn), from which crates/font/src/tables.rs maps glyph names to Unicode|crates/font/licenses/agl-aglfn-LICENSE.md" \
     "pdf.js (mozilla/pdf.js), whose transcription of the ISO 32000-2 Annex D encodings crates/font/src/tables.rs is generated from|crates/font/licenses/pdf.js-LICENSE" \
     "PDFium (pdfium.googlesource.com), from which crates/color's tables are generated (tools/gen-color-tables) and its functions and colour conversions are ported|crates/color/licenses/pdfium-LICENSE"; do

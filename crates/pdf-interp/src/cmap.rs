@@ -41,6 +41,9 @@ enum Token {
     Int(i64),
     Name(Vec<u8>),
     Keyword(Vec<u8>),
+    /// `[` and `]`.
+    Open,
+    Close,
 }
 
 fn tokens(data: &[u8]) -> Vec<Token> {
@@ -84,6 +87,8 @@ fn tokens(data: &[u8]) -> Vec<Token> {
                 }
                 out.push(Token::Name(data.get(start..i).unwrap_or_default().to_vec()));
             }
+            b'[' => out.push(Token::Open),
+            b']' => out.push(Token::Close),
             b'(' => {
                 // Strings carry nothing a renderer needs here (CMap names, registries): skipped,
                 // with their nesting.
@@ -186,6 +191,7 @@ impl CMap {
                     cmap.vertical = v == 1;
                     last_name = None;
                 }
+                Token::Open | Token::Close => {}
                 other @ (Token::Hex(_) | Token::Int(_)) => {
                     if section.is_some() {
                         args.push(other);
@@ -272,6 +278,75 @@ impl CMap {
             None if self.identity => code,
             None => 0,
         }
+    }
+}
+
+/// The first character of a `ToUnicode` entry: UTF-16, big-endian.
+fn first_character(bytes: &[u8]) -> Option<u32> {
+    let units = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b));
+    char::decode_utf16(units).next()?.ok().map(u32::from)
+}
+
+/// The characters a font's codes stand for, from its `/ToUnicode` stream (§9.10.3): the first of
+/// each code's text, by ranges as in [`CMap::ranges`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ToUnicode(Vec<(u32, u32, u32)>);
+
+impl ToUnicode {
+    pub(crate) fn parse(data: &[u8]) -> Self {
+        let mut ranges = Vec::new();
+        // Inside `bfchar` or `bfrange`: how many codes an entry starts with.
+        let mut codes_wanted = None;
+        let mut codes: Vec<u32> = Vec::new();
+        // Inside a range's array: the code its next entry is for.
+        let mut listed = None;
+        for t in tokens(data) {
+            match t {
+                Token::Keyword(k) => {
+                    codes.clear();
+                    listed = None;
+                    codes_wanted = match k.as_slice() {
+                        b"beginbfchar" => Some(1usize),
+                        b"beginbfrange" => Some(2),
+                        _ => None,
+                    };
+                }
+                Token::Open => listed = codes.first().copied(),
+                Token::Close => {
+                    codes.clear();
+                    listed = None;
+                }
+                Token::Hex(bytes) if codes_wanted.is_some() => {
+                    if let Some(code) = listed {
+                        // No further than the range goes.
+                        let within = codes.last().is_some_and(|last| code <= *last);
+                        if let Some(u) = first_character(&bytes).filter(|_| within) {
+                            ranges.push((code, code, u));
+                        }
+                        listed = Some(code.saturating_add(1));
+                    } else if codes_wanted.is_some_and(|n| codes.len() < n) {
+                        codes.push(number(&bytes));
+                    } else {
+                        if let (Some(&lo), Some(&hi), Some(u)) =
+                            (codes.first(), codes.last(), first_character(&bytes))
+                        {
+                            ranges.push((lo, hi, u));
+                        }
+                        codes.clear();
+                    }
+                }
+                Token::Hex(_) | Token::Int(_) | Token::Name(_) => {}
+            }
+        }
+        Self(flatten(&ranges))
+    }
+
+    /// The first character `code` stands for, if the font says.
+    pub(crate) fn character(&self, code: u32) -> Option<u32> {
+        let i = self.0.partition_point(|r| r.0 <= code);
+        let &(lo, hi, first) = self.0.get(i.checked_sub(1)?)?;
+        // Zero is how some writers say they do not know.
+        (code <= hi).then(|| first.saturating_add(code.saturating_sub(lo))).filter(|&u| u != 0)
     }
 }
 

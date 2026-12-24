@@ -13,5 +13,6 @@ fuzz_target!(|data: &[u8]| {
     }
     for g in 0..64u16 {
         let _ = font.outline(g, &mut Fuel::new(1 << 14));
+        let _ = font.advance(g, &mut Fuel::new(1 << 14));
     }
 });

@@ -33,6 +33,18 @@ fn operands_come_with_their_operator() {
     assert_eq!(got[2].operands, Vec::<Object>::new());
 }
 
+/// A point or a sign alone stands where a number should: zero, so the operands after it keep
+/// their places.
+#[test]
+fn a_number_without_digits_is_zero() {
+    let got = ok(b". .59 - + -. rg");
+    let zero = Object::Real(0.0);
+    assert_eq!(
+        got[0].operands,
+        vec![zero.clone(), Object::Real(0.59), zero.clone(), zero.clone(), zero]
+    );
+}
+
 #[test]
 fn reals_and_signs_are_numbers() {
     let got = ok(b"-1.5 +2 .5 4. cm");

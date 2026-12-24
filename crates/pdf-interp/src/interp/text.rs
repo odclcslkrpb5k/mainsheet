@@ -267,7 +267,7 @@ impl Interp<'_, '_, '_> {
         }
         self.budget.spend(FONT_COST)?;
         let Ok(Object::Dict(dict)) = self.doc.resolve(&object) else { return Ok(None) };
-        let before = self.programs.decoded.get();
+        let before = (self.programs.decoded.get(), self.programs.worked.get());
         let font = match dict.name(b"Subtype") {
             Some(b"Type1" | b"TrueType" | b"MMType1") => {
                 Some(Rc::new(LoadedFont::load(self.doc, &self.programs, &dict)))
@@ -279,7 +279,8 @@ impl Interp<'_, '_, '_> {
             _ => None,
         };
         // Program bytes decoded for this font, charged as content is: a unit per 64 bytes.
-        self.budget.spend_usize(self.programs.decoded.get().saturating_sub(before) / 64)?;
+        self.budget.spend_usize(self.programs.decoded.get().saturating_sub(before.0) / 64)?;
+        self.budget.spend(self.programs.worked.get().saturating_sub(before.1))?;
         if key.generation != u16::MAX {
             self.fonts.insert(key, font.clone());
         }
@@ -345,7 +346,12 @@ impl Interp<'_, '_, '_> {
         let mut fuel = Fuel::new(allowance);
         let outline = font.outline(code, &mut fuel, &mut self.cache_room);
         self.budget.spend(allowance.saturating_sub(fuel.remaining()))?;
-        let Some(outline) = outline else { return Ok(()) };
+        let Some(outline) = outline else {
+            if font.lacks(code) {
+                self.features.add(Feature::FontMissing);
+            }
+            return Ok(());
+        };
         if outline.ops.is_empty() || !at.is_finite() {
             return Ok(());
         }

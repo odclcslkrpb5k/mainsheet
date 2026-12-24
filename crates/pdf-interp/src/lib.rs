@@ -36,6 +36,7 @@ mod jpeg;
 mod jpx;
 mod resources;
 mod shading;
+mod standin;
 
 pub use exercise::{exercise_shading, exercise_tiling, exercise_transparency};
 pub use features::{Feature, Features};

@@ -1,7 +1,7 @@
 //! Fonts as the interpreter uses them (ISO 32000-2 §9.6): a font dictionary read once into the
 //! glyph each code selects, its width, and the program that draws it. Programs embedded in the
 //! document are read by `mainsheet-font`; a font that embeds none is drawn with a bundled
-//! substitute, and says so.
+//! stand-in ([`crate::standin`]), and says so.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -14,43 +14,17 @@ use mainsheet_font::type1::Font as Type1;
 use mainsheet_font::{Error, Fuel, Outline};
 use mainsheet_pdf_syntax::{Dict, Document, Object, Ref};
 
-use crate::cmap::CMap;
+use crate::cmap::{CMap, ToUnicode};
 use crate::features::{Feature, Features};
+use crate::standin::{Choice, Face, StandIn, Wanted, usual_order};
 
-/// The substitutes for fonts a document does not embed: Liberation (SIL OFL 1.1), metric
-/// compatible with Helvetica, Times and Courier. By family (Sans, Serif, Mono), then style
-/// (regular, bold, italic, bold italic).
-static SUBSTITUTES: [[&[u8]; 4]; 3] = [
-    [
-        include_bytes!("../../../fonts/liberation/LiberationSans-Regular.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSans-Bold.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSans-Italic.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSans-BoldItalic.ttf"),
-    ],
-    [
-        include_bytes!("../../../fonts/liberation/LiberationSerif-Regular.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSerif-Bold.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSerif-Italic.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationSerif-BoldItalic.ttf"),
-    ],
-    [
-        include_bytes!("../../../fonts/liberation/LiberationMono-Regular.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationMono-Bold.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationMono-Italic.ttf"),
-        include_bytes!("../../../fonts/liberation/LiberationMono-BoldItalic.ttf"),
-    ],
-];
-
-// Font descriptor flags (§9.8.2): fixed pitch, serif, symbolic, italic, non-symbolic, force bold.
-const FIXED_PITCH: i64 = 1;
-const SERIF: i64 = 1 << 1;
+// Font descriptor flags (§9.8.2): symbolic, non-symbolic.
 const SYMBOLIC: i64 = 1 << 2;
-const ITALIC: i64 = 1 << 6;
 const NONSYMBOLIC: i64 = 1 << 5;
-const FORCE_BOLD: i64 = 1 << 18;
 
-/// A font weight from which a descriptor's `/FontWeight` counts as bold (600, semibold).
-const BOLD_WEIGHT: f64 = 600.0;
+/// Most fuel reading a font's own advances may take, all 256 codes together: a charstring states
+/// its width in its first few operators, so real fonts take under 3,000.
+const WIDTHS_FUEL: u64 = 1 << 14;
 
 /// Outline operations kept across a page's fonts: ~56 MiB at ~56 bytes an op. Glyphs past it
 /// are read again when shown (and charged again).
@@ -60,22 +34,6 @@ pub(crate) const MAX_CACHED_OPS: usize = 1 << 20;
 /// cycles through thousands of glyphs.
 const MAX_CACHED_GLYPHS: usize = 4096;
 
-/// A font's program bytes: decoded from the document, or bundled.
-#[derive(Debug)]
-enum Bytes {
-    Owned(Vec<u8>),
-    Bundled(&'static [u8]),
-}
-
-impl AsRef<[u8]> for Bytes {
-    fn as_ref(&self) -> &[u8] {
-        match self {
-            Self::Owned(v) => v,
-            Self::Bundled(b) => b,
-        }
-    }
-}
-
 /// A font ready to draw: simple (Type1, `TrueType`, `MMType1`) or composite (Type0).
 #[derive(Debug)]
 pub(crate) struct LoadedFont {
@@ -83,48 +41,14 @@ pub(crate) struct LoadedFont {
     program: Option<Rc<Program>>,
     kind: Kind,
     /// Outlines read, and glyphs that failed (`None`), so neither is read twice.
-    outlines: RefCell<BTreeMap<u16, Option<Rc<Outline>>>>,
+    outlines: RefCell<BTreeMap<Drawn, Option<Rc<Outline>>>>,
     /// What drawing with this font means for the page's fidelity.
     pub(crate) features: Features,
 }
 
-/// The substitute for the font `name` (a base-14 font or a lookalike): its program; `None` for
-/// Symbol and Dingbats, which have none.
-fn substitute_for(name: &[u8], flags: i64, weight: f64, angle: f64) -> Option<&'static [u8]> {
-    // A subset's name starts with six capitals and a plus sign: ABCDEF+Helvetica.
-    let name = match name.get(6) {
-        Some(b'+') if name.iter().take(6).all(u8::is_ascii_uppercase) => {
-            name.get(7..).unwrap_or(name)
-        }
-        _ => name,
-    };
-    let has = |part: &[u8]| name.windows(part.len()).any(|w| w.eq_ignore_ascii_case(part));
-    if has(b"Symbol") || has(b"Dingbats") {
-        return None;
-    }
-    let [sans, serif, mono] = &SUBSTITUTES;
-    let family = if has(b"Courier") || has(b"Mono") || flags & FIXED_PITCH != 0 {
-        mono
-    } else if has(b"Times") || has(b"Serif") || (flags & SERIF != 0 && !has(b"Sans")) {
-        serif
-    } else {
-        sans
-    };
-    let bold = has(b"Bold")
-        || has(b"Black")
-        || has(b"Heavy")
-        || has(b"Semibold")
-        || weight >= BOLD_WEIGHT
-        || flags & FORCE_BOLD != 0;
-    let italic = has(b"Italic") || has(b"Oblique") || flags & ITALIC != 0 || angle != 0.0;
-    let [regular, bold_face, italic_face, bold_italic] = family;
-    Some(match (bold, italic) {
-        (false, false) => regular,
-        (true, false) => bold_face,
-        (false, true) => italic_face,
-        (true, true) => bold_italic,
-    })
-}
+/// A glyph as it is drawn: its index, and for a stand-in the bits of the width it is fitted to
+/// (0 for any other font, whose glyphs have one shape).
+type Drawn = (u16, u64);
 
 /// The encoding a simple font's `/Encoding` gives: a base, and differences by code.
 fn read_encoding(doc: &Document<'_>, font: &Dict) -> (Option<Base>, BTreeMap<u8, Vec<u8>>) {
@@ -179,6 +103,9 @@ enum CidToGlyph {
     Table(Vec<u8>),
     /// The CFF program's own charset (a CID-keyed CFF font).
     Program,
+    /// No program: the character each code stands for (`/ToUnicode`), else the glyph number read
+    /// in the usual order of a TrueType font, looked up in the stand-in.
+    Character(ToUnicode),
 }
 
 /// Entries one `/W` array may give: bounded against a hostile array (real ones have a few
@@ -233,18 +160,34 @@ fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> 
 /// A font program, parsed once.
 #[derive(Debug)]
 enum Program {
-    TrueType(TrueType<Bytes>),
-    Cff(Cff<Bytes>),
+    TrueType(TrueType<Vec<u8>>),
+    Cff(Cff<Vec<u8>>),
     Type1(Type1),
+    StandIn(StandIn),
 }
 
 impl Program {
-    fn outline(&self, gid: u16, fuel: &mut Fuel) -> Result<Outline, Error> {
+    /// The outline of `gid`, for a character `width` thousandths of an em wide in the document
+    /// (which only a stand-in minds).
+    fn outline(&self, gid: u16, width: f64, fuel: &mut Fuel) -> Result<Outline, Error> {
         match self {
+            Self::StandIn(s) => s.outline(gid, width, fuel),
             Self::TrueType(t) => t.outline(gid, fuel),
             Self::Cff(c) => c.outline(gid, fuel),
             Self::Type1(t) => t.outline(gid, fuel),
         }
+    }
+
+    /// The program's own advance for `gid`, in thousandths of an em.
+    fn advance(&self, gid: u16, fuel: &mut Fuel) -> Option<f64> {
+        let [scale, ..] = self.matrix();
+        let units = match self {
+            Self::TrueType(t) => f64::from(t.advance(gid)?),
+            Self::Cff(c) => c.advance(gid, fuel).ok()?,
+            Self::Type1(t) => t.advance(gid, fuel).ok()?,
+            Self::StandIn(s) => return s.advance(gid, fuel),
+        };
+        Some(units * scale * 1000.0).filter(|w| w.is_finite())
     }
 
     /// Glyph units to text space before the font size: 1/upem for TrueType, the CFF font matrix.
@@ -256,6 +199,7 @@ impl Program {
             }
             Self::Cff(c) => c.matrix(),
             Self::Type1(t) => t.matrix(),
+            Self::StandIn(_) => [0.001, 0.0, 0.0, 0.001, 0.0, 0.0],
         }
     }
 }
@@ -263,7 +207,7 @@ impl Program {
 /// The glyph `code` selects in a CFF program (simple font): by glyph name, from the font's
 /// /Differences or named encoding, else by its own built-in encoding.
 fn select_cff(
-    cff: &Cff<Bytes>,
+    cff: &Cff<Vec<u8>>,
     code: u8,
     base: Option<Base>,
     differences: &BTreeMap<u8, Vec<u8>>,
@@ -297,6 +241,20 @@ fn select_type1(
     t1.glyph_by_code(code)
 }
 
+/// The glyph `code` selects in a stand-in: by name, from the font's /Differences or its base
+/// encoding; a symbol font by its own encoding.
+fn select_stand_in(
+    font: &StandIn,
+    code: u8,
+    base: Base,
+    differences: &BTreeMap<u8, Vec<u8>>,
+) -> Option<u16> {
+    if let Some(name) = differences.get(&code) {
+        return font.by_name(name);
+    }
+    font.by_name(font.own_encoding().unwrap_or(base).glyph(code)?.as_bytes())
+}
+
 /// Font programs read on a page, by stream object and by how they were read (a stream shared
 /// by many fonts, or named by font dictionaries that are not objects, is read once), and the
 /// bytes decoded for them, for the caller to charge.
@@ -304,6 +262,10 @@ fn select_type1(
 pub(crate) struct Programs {
     read: RefCell<BTreeMap<(Ref, Reading), Read>>,
     pub(crate) decoded: Cell<usize>,
+    /// Fuel spent reading advances, for the caller to charge.
+    pub(crate) worked: Cell<u64>,
+    /// The bundled fonts standing in on this page, by [`Choice::face`].
+    faces: RefCell<BTreeMap<usize, Rc<Face>>>,
 }
 
 /// A program read, or `None` when it could not be.
@@ -320,6 +282,23 @@ enum Reading {
 }
 
 impl Programs {
+    /// The bundled fonts for what `wanted` describes. Each is read once a page, and charged as a
+    /// document's own would be.
+    fn stand_in(&self, wanted: &Wanted<'_>) -> Option<Rc<Program>> {
+        let choice = Choice::of(wanted);
+        let kept = self.faces.try_borrow().ok()?.get(&choice.face).cloned();
+        let face = if let Some(face) = kept {
+            face
+        } else {
+            let (face, size) = Face::read(choice.face)?;
+            self.decoded.set(self.decoded.get().saturating_add(size));
+            let face = Rc::new(face);
+            self.faces.try_borrow_mut().ok()?.insert(choice.face, Rc::clone(&face));
+            face
+        };
+        Some(Rc::new(Program::StandIn(StandIn::new(face, choice))))
+    }
+
     /// The program at `key` of `descriptor`, read `how`, once per stream object.
     fn get(
         &self,
@@ -336,13 +315,19 @@ impl Programs {
         let Object::Stream(s) = doc.resolve(object).ok()? else { return None };
         let data = doc.stream_data(&s).data;
         self.decoded.set(self.decoded.get().saturating_add(data.len()));
+        // Some writers put an OpenType font with CFF outlines where a TrueType one belongs.
+        let how = if how == Reading::TrueType && data.starts_with(b"OTTO") {
+            Reading::SimpleCff
+        } else {
+            how
+        };
         let program = match how {
-            Reading::TrueType => TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType),
-            Reading::SimpleCff => match Cff::parse(Bytes::Owned(data.clone())) {
+            Reading::TrueType => TrueType::parse(data).ok().map(Program::TrueType),
+            Reading::SimpleCff => match Cff::parse(data.clone()) {
                 Ok(c) if !c.is_cid() => Some(Program::Cff(c)),
-                _ => TrueType::parse(Bytes::Owned(data)).ok().map(Program::TrueType),
+                _ => TrueType::parse(data).ok().map(Program::TrueType),
             },
-            Reading::CidCff => Cff::parse(Bytes::Owned(data)).ok().map(Program::Cff),
+            Reading::CidCff => Cff::parse(data).ok().map(Program::Cff),
             Reading::Type1 => {
                 let clear = s
                     .dict
@@ -373,71 +358,70 @@ fn embedded_program(
         .or_else(|| programs.get(doc, descriptor, b"FontFile", Reading::Type1))
 }
 
+/// What `font` (a simple font, or a composite one's CID font) says of the font it means, for
+/// choosing a stand-in.
+fn wanted<'a>(doc: &Document<'_>, font: &'a Dict, descriptor: Option<&Dict>) -> Wanted<'a> {
+    let number = |key: &[u8]| doc.resolve(descriptor?.get(key)?).ok()?.as_number();
+    let flags = number(b"Flags").map_or(0, |f| {
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "flags are a 32-bit field; out-of-range values clamp"
+        )]
+        let f = f.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
+        f
+    });
+    Wanted {
+        name: font.name(b"BaseFont").unwrap_or(b""),
+        flags,
+        weight: number(b"FontWeight"),
+        stem: number(b"StemV"),
+        angle: number(b"ItalicAngle"),
+    }
+}
+
 impl LoadedFont {
     /// Reads a simple font's dictionary. Never fails: what cannot be read is drawn with a
-    /// substitute, or not at all, and the features say which.
+    /// stand-in, or not at all, and the features say which.
     pub(crate) fn load(doc: &Document<'_>, programs: &Programs, font: &Dict) -> Self {
         let mut features = Features::default();
         let descriptor = font.get(b"FontDescriptor").and_then(|d| doc.resolve(d).ok());
         let descriptor = descriptor.as_ref().and_then(Object::as_dict);
-        let number = |d: Option<&Dict>, key: &[u8]| {
-            d.and_then(|d| d.get(key)).and_then(|v| doc.resolve(v).ok()).and_then(|v| v.as_number())
-        };
-        let flags = number(descriptor, b"Flags").map_or(0, |f| {
-            #[expect(
-                clippy::as_conversions,
-                clippy::cast_possible_truncation,
-                reason = "flags are a 32-bit field; out-of-range values clamp"
-            )]
-            let f = f.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
-            f
-        });
+        let wanted = wanted(doc, font, descriptor);
         // The embedded program: TrueType (FontFile2), or CFF or OpenType (FontFile3).
-        let embedded = embedded_program(doc, programs, descriptor);
-        let base_font = font.name(b"BaseFont").unwrap_or(b"");
-        let weight = number(descriptor, b"FontWeight").unwrap_or(400.0);
-        let angle = number(descriptor, b"ItalicAngle").unwrap_or(0.0);
-        let substitute = || {
-            substitute_for(base_font, flags, weight, angle)
-                .and_then(|p| TrueType::parse(Bytes::Bundled(p)).ok())
-        };
-        let substituted = embedded.is_none();
-        let program = if let Some(p) = embedded {
-            Some(p)
-        } else {
-            let found = substitute();
-            features.add(if found.is_some() {
-                Feature::FontSubstituted
-            } else {
-                Feature::FontMissing
-            });
-            found.map(|t| Rc::new(Program::TrueType(t)))
-        };
-        let symbolic = flags & SYMBOLIC != 0 && flags & NONSYMBOLIC == 0;
+        let program = embedded_program(doc, programs, descriptor).or_else(|| {
+            features.add(Feature::FontSubstituted);
+            programs.stand_in(&wanted)
+        });
+        let symbolic = wanted.flags & SYMBOLIC != 0 && wanted.flags & NONSYMBOLIC == 0;
         let (base, differences) = read_encoding(doc, font);
+        // What a font that is not embedded means by a code where it names no encoding: Standard,
+        // or for one called symbolic that has no /Encoding at all, WinAnsi (as PDFium).
+        let unnamed = if symbolic && font.get(b"Encoding").is_none() {
+            Base::WinAnsi
+        } else {
+            Base::Standard
+        };
         let mut glyphs = vec![None; 256];
         for (code, slot) in (0u8..=255).zip(glyphs.iter_mut()) {
             *slot = match program.as_deref() {
-                Some(Program::TrueType(tt)) => {
-                    select(tt, code, base, &differences, symbolic && !substituted, substituted)
-                }
+                Some(Program::TrueType(tt)) => select(tt, code, base, &differences, symbolic),
                 Some(Program::Cff(c)) => select_cff(c, code, base, &differences),
                 Some(Program::Type1(t)) => select_type1(t, code, base, &differences),
+                Some(Program::StandIn(s)) => {
+                    select_stand_in(s, code, base.unwrap_or(unnamed), &differences)
+                }
                 None => None,
             };
         }
-        // Widths: /Widths from /FirstChar, else /MissingWidth, else the program's advance (a
-        // TrueType program's own; for one without metrics, the substitute's, which match the
-        // base-14 font it stands for).
-        let missing = number(descriptor, b"MissingWidth");
+        // Widths: /Widths from /FirstChar, else /MissingWidth, else the program's own advance.
+        let missing =
+            descriptor.and_then(|d| d.get(b"MissingWidth")).and_then(|w| doc.resolve(w).ok());
+        let missing = missing.and_then(|w| w.as_number());
         let first = font.get(b"FirstChar").and_then(Object::as_int).unwrap_or(0);
         let listed = font.get(b"Widths").and_then(|w| doc.resolve(w).ok());
         let listed = listed.as_ref().and_then(Object::as_array);
-        let metrics = match program.as_deref() {
-            Some(Program::TrueType(_)) => None,
-            _ if listed.is_none() => substitute(),
-            _ => None,
-        };
+        let mut fuel = Fuel::new(WIDTHS_FUEL);
         let mut widths = vec![0.0; 256];
         for (code, slot) in (0u8..=255).zip(widths.iter_mut()) {
             let from_list = i64::from(code)
@@ -446,23 +430,16 @@ impl LoadedFont {
                 .and_then(|i| listed.and_then(|l| l.get(i)))
                 .and_then(|w| doc.resolve(w).ok())
                 .and_then(|w| w.as_number());
-            let from_program = || {
-                let Some(Program::TrueType(tt)) = program.as_deref() else { return None };
-                let gid = glyphs.get(usize::from(code)).copied().flatten()?;
-                Some(f64::from(tt.advance(gid)?) * 1000.0 / f64::from(tt.units_per_em()))
-            };
-            let from_substitute = || {
-                let tt = metrics.as_ref()?;
-                let gid = select(tt, code, base, &differences, false, true)?;
-                Some(f64::from(tt.advance(gid)?) * 1000.0 / f64::from(tt.units_per_em()))
-            };
+            let glyph = glyphs.get(usize::from(code)).copied().flatten();
+            let mut from_program = || program.as_deref()?.advance(glyph?, &mut fuel);
             *slot = from_list
                 .or(missing.filter(|_| listed.is_some()))
-                .or_else(from_program)
-                .or_else(from_substitute)
+                .or_else(&mut from_program)
                 .or(missing)
                 .unwrap_or(0.0);
         }
+        let spent = WIDTHS_FUEL.saturating_sub(fuel.remaining());
+        programs.worked.set(programs.worked.get().saturating_add(spent));
         Self {
             program,
             kind: Kind::Simple { glyphs, widths },
@@ -496,20 +473,31 @@ impl LoadedFont {
         let cid_font = cid_font.as_dict()?;
         let descriptor = cid_font.get(b"FontDescriptor").and_then(|d| doc.resolve(d).ok());
         let descriptor = descriptor.as_ref().and_then(Object::as_dict);
-        let program = match cid_font.name(b"Subtype") {
+        let embedded = match cid_font.name(b"Subtype") {
             Some(b"CIDFontType2") => programs.get(doc, descriptor, b"FontFile2", Reading::TrueType),
             Some(b"CIDFontType0") => programs.get(doc, descriptor, b"FontFile3", Reading::CidCff),
             _ => None,
         };
-        if program.is_none() {
-            // No embedded program, and no substitute for CID fonts (CJK above all).
-            features.add(Feature::FontMissing);
-        }
+        let program = embedded.or_else(|| {
+            features.add(Feature::FontSubstituted);
+            programs.stand_in(&wanted(doc, cid_font, descriptor))
+        });
         let to_glyph = match (
             program.as_deref(),
             cid_font.get(b"CIDToGIDMap").and_then(|m| doc.resolve(m).ok()),
         ) {
             (Some(Program::Cff(_)), _) => CidToGlyph::Program,
+            (Some(Program::StandIn(_)), _) => {
+                let said = font.get(b"ToUnicode").and_then(|t| doc.resolve(t).ok());
+                CidToGlyph::Character(match said {
+                    Some(Object::Stream(s)) => {
+                        let data = doc.stream_data(&s).data;
+                        programs.decoded.set(programs.decoded.get().saturating_add(data.len()));
+                        ToUnicode::parse(&data)
+                    }
+                    _ => ToUnicode::default(),
+                })
+            }
             (_, Some(Object::Stream(s))) => CidToGlyph::Table(doc.stream_data(&s).data),
             _ => CidToGlyph::Identity,
         };
@@ -632,10 +620,24 @@ impl LoadedFont {
                         Some(Program::Cff(c)) => c.glyph_by_cid(u16::try_from(cid).ok()?),
                         _ => None,
                     },
+                    CidToGlyph::Character(said) => match self.program.as_deref() {
+                        Some(Program::StandIn(s)) => {
+                            s.by_unicode(said.character(code).or_else(|| usual_order(cid))?)
+                        }
+                        _ => None,
+                    },
                 }
-                .filter(|&g| g != 0)
             }
         }
+    }
+
+    /// Whether a stand-in has no glyph for `code`, a character the document's own font had.
+    /// (Codes up to the space's, and a composite font's first three glyphs, show nothing.)
+    pub(crate) fn lacks(&self, code: u32) -> bool {
+        let first = if let Kind::Composite { .. } = self.kind { 3 } else { 33 };
+        matches!(self.program.as_deref(), Some(Program::StandIn(_)))
+            && code >= first
+            && self.glyph(code).is_none()
     }
 
     /// Glyph units to text space, before the font size and horizontal scaling.
@@ -657,10 +659,13 @@ impl LoadedFont {
         room: &mut usize,
     ) -> Option<Rc<Outline>> {
         let gid = self.glyph(code)?;
-        if let Some(found) = self.outlines.try_borrow().ok()?.get(&gid) {
+        let program = self.program.as_deref()?;
+        let width = if let Program::StandIn(_) = program { self.width(code) } else { 0.0 };
+        let drawn = (gid, width.to_bits());
+        if let Some(found) = self.outlines.try_borrow().ok()?.get(&drawn) {
             return found.clone();
         }
-        let read = self.program.as_deref()?.outline(gid, fuel);
+        let read = program.outline(gid, width, fuel);
         // Fuel that ran out says nothing about the glyph: not kept as a failure.
         let outline = match read {
             Ok(o) => Some(Rc::new(o)),
@@ -672,7 +677,7 @@ impl LoadedFont {
             && let Ok(mut cache) = self.outlines.try_borrow_mut()
             && cache.len() < MAX_CACHED_GLYPHS
         {
-            cache.insert(gid, outline.clone());
+            cache.insert(drawn, outline.clone());
             *room = room.saturating_sub(size);
         }
         outline
@@ -681,12 +686,11 @@ impl LoadedFont {
 
 /// The glyph `code` selects in a TrueType program (§9.6.6.4).
 fn select(
-    tt: &TrueType<Bytes>,
+    tt: &TrueType<Vec<u8>>,
     code: u8,
     base: Option<Base>,
     differences: &BTreeMap<u8, Vec<u8>>,
     symbolic: bool,
-    substitute: bool,
 ) -> Option<u16> {
     let has = |k: CmapKind| tt.cmaps().any(|c| c == k);
     // The glyph name the encoding gives the code: a difference, else the base encoding (for a
@@ -698,17 +702,14 @@ fn select(
         let base = base.or(if symbolic { None } else { Some(Base::Standard) })?;
         base.glyph(code).map(str::to_owned)
     };
-    if substitute || (!symbolic && has(CmapKind::WindowsUnicode)) {
-        if let Some(u) = name().as_deref().and_then(encoding::unicode) {
-            for kind in [CmapKind::WindowsUnicode, CmapKind::Unicode] {
-                if let Some(g) = tt.lookup(kind, u) {
-                    return Some(g);
-                }
-            }
-        }
-        if substitute {
-            return None;
-        }
+    if !symbolic
+        && has(CmapKind::WindowsUnicode)
+        && let Some(u) = name().as_deref().and_then(encoding::unicode)
+        && let Some(g) = [CmapKind::WindowsUnicode, CmapKind::Unicode]
+            .into_iter()
+            .find_map(|kind| tt.lookup(kind, u))
+    {
+        return Some(g);
     }
     let mac = || {
         let mac = match (base, differences.contains_key(&code)) {

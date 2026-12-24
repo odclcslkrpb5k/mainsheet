@@ -7,6 +7,11 @@
 //! CIEDE2000 distance exceeds [`DELTA_E`]; two renders match when at most [`MATCH_FRACTION`]
 //! of the unmasked pixels differ. Where edges would hide nearly all of a page, as in a photo drawn
 //! small, nothing is masked: a comparison of nothing says that all is well.
+//!
+//! Small text is all edge, so the mask hides it whole: a page of wrong letters would match. So the
+//! page is also cut into boxes about a letter's stem and gap across, and the mean colours of each
+//! box compared, with nothing masked: anti-aliasing moves ink within a box or by a little to the
+//! next, while a missing word, another letter or a lost colour changes the means.
 
 /// A colour difference a viewer would notice side by side.
 pub(crate) const DELTA_E: f64 = 3.0;
@@ -16,6 +21,19 @@ pub(crate) const MATCH_FRACTION: f64 = 0.001;
 const EDGE_STEP: u8 = 16;
 /// The least part of a page a mask must leave to be compared: one in this many pixels.
 const LEAST_LEFT: usize = 10;
+
+/// A box's side in pixels: wide enough to even out what renderers differ by, which is counted in
+/// pixels whatever the resolution (`PDFium` puts small glyphs on whole ones), and at 150 dpi and
+/// more narrower than a letter of 9-point text.
+const BOX: usize = 8;
+/// A difference of mean colour, in any channel, that makes a box differ: what a black edge moved by
+/// a pixel and a quarter makes (a pixel is 255 / 8, 32). Two renderers may well put an edge a pixel
+/// apart; another letter, or none, changes a box by 60 to 150.
+const BOX_STEP: u64 = 40;
+/// A box is inked when either image's mean is this far below white in some channel.
+const BOX_INK: u64 = 5;
+/// The part of the inked boxes allowed to differ in a match.
+pub(crate) const INK_FRACTION: f64 = 0.01;
 
 /// An RGB image.
 #[derive(Debug, Clone)]
@@ -66,11 +84,13 @@ pub(crate) struct Difference {
     pub(crate) fraction: f64,
     /// The largest difference outside the mask.
     pub(crate) max_delta_e: f64,
+    /// Boxes whose mean colours differ, over the boxes with any ink: nothing masked.
+    pub(crate) ink: f64,
 }
 
 impl Difference {
     pub(crate) fn matches(&self) -> bool {
-        self.fraction <= MATCH_FRACTION
+        self.fraction <= MATCH_FRACTION && self.ink <= INK_FRACTION
     }
 }
 
@@ -134,13 +154,43 @@ pub(crate) fn edge_mask(images: &[&Image], width: usize, height: usize) -> Vec<b
     grown
 }
 
-/// How `a` and `b` differ outside `mask` (all three over the same `width` × `height`).
+/// The part of the inked boxes, [`BOX`] pixels a side, whose mean colours differ between `a` and
+/// `b`. What is left over at the right and bottom, less than a box, is not compared.
+fn ink_difference(a: &Image, b: &Image, width: usize, height: usize) -> f64 {
+    let area = u64::try_from(BOX * BOX).unwrap_or(u64::MAX);
+    let mean = |image: &Image, left: usize, top: usize| {
+        let mut sum = [0u64; 3];
+        for y in top..top.saturating_add(BOX) {
+            for x in left..left.saturating_add(BOX) {
+                for (s, c) in sum.iter_mut().zip(image.pixel_at(x, y)) {
+                    *s = s.saturating_add(u64::from(c));
+                }
+            }
+        }
+        sum.map(|s| s / area)
+    };
+    let (mut inked, mut differing) = (0u64, 0u64);
+    for top in (0..=height.saturating_sub(BOX)).step_by(BOX) {
+        for left in (0..=width.saturating_sub(BOX)).step_by(BOX) {
+            let (p, q) = (mean(a, left, top), mean(b, left, top));
+            if p.iter().chain(&q).any(|c| *c < 255 - BOX_INK) {
+                inked = inked.saturating_add(1);
+                if p.iter().zip(&q).any(|(p, q)| p.abs_diff(*q) > BOX_STEP) {
+                    differing = differing.saturating_add(1);
+                }
+            }
+        }
+    }
+    if inked == 0 { 0.0 } else { to_f64(differing) / to_f64(inked) }
+}
+
+/// How `a` and `b` differ outside `mask` (all three over the same `width` × `height`), and in
+/// boxes without it.
 pub(crate) fn difference(
     a: &Image,
     b: &Image,
     mask: &[bool],
-    width: usize,
-    height: usize,
+    (width, height): (usize, usize),
 ) -> Difference {
     let mut counted = 0u64;
     let mut differing = 0u64;
@@ -163,7 +213,7 @@ pub(crate) fn difference(
         }
     }
     let fraction = if counted == 0 { 0.0 } else { to_f64(differing) / to_f64(counted) };
-    Difference { fraction, max_delta_e }
+    Difference { fraction, max_delta_e, ink: ink_difference(a, b, width, height) }
 }
 
 fn to_f64(v: u64) -> f64 {
@@ -275,7 +325,32 @@ mod tests {
         };
         let (a, b) = (noise(0), noise(1));
         let mask = edge_mask(&[&a, &b], 40, 40);
-        assert!(difference(&a, &b, &mask, 40, 40).fraction > 0.5);
+        assert!(difference(&a, &b, &mask, (40, 40)).fraction > 0.5);
+    }
+
+    /// Lines of "text": strokes three pixels wide, a letter every eight, at `shift`; `skip` drops
+    /// the letters of one line.
+    fn lines(shift: usize, skip: Option<usize>) -> Image {
+        let ink =
+            |x: usize, y: usize| (y % 16) < 10 && ((x + shift) % 8) < 3 && skip != Some(y / 16);
+        let data = (0..160 * 160usize)
+            .flat_map(|n| [if ink(n % 160, n / 160) { 0 } else { 255u8 }; 3])
+            .collect();
+        Image { width: 160, height: 160, data }
+    }
+
+    /// The mask hides small text whole; the boxes see a line of it missing, and mind neither the
+    /// same text again nor a page with nothing on it.
+    #[test]
+    fn missing_text_is_seen_though_the_mask_hides_it() {
+        let (whole, less) = (lines(0, None), lines(0, Some(4)));
+        let mask = edge_mask(&[&whole, &less], 160, 160);
+        let d = difference(&whole, &less, &mask, (160, 160));
+        assert!(d.fraction <= super::MATCH_FRACTION, "masked: {}", d.fraction);
+        assert!(d.ink > 0.04 && !d.matches(), "{}", d.ink);
+        assert!(difference(&whole, &whole, &mask, (160, 160)).matches());
+        let blank = Image { width: 160, height: 160, data: vec![255; 160 * 160 * 3] };
+        assert!(difference(&blank, &blank, &mask, (160, 160)).matches());
     }
 
     #[test]

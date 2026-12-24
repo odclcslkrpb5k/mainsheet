@@ -695,7 +695,7 @@ fn a_simple_font_takes_cids_as_glyph_indices() {
     let font = Font::parse(sample()).unwrap();
     assert!(!font.is_cid());
     assert_eq!(font.glyph_by_code(66), Some(2), "Standard code 66 is B");
-    assert_eq!(font.glyph_by_cid(0), None);
+    assert_eq!(font.glyph_by_cid(0), Some(0), "the missing glyph is a glyph");
     assert_eq!(font.glyph_by_cid(1), Some(1));
     assert_eq!(font.glyph_by_cid(3), Some(3));
     assert_eq!(font.glyph_by_cid(4), None, "one past the glyphs");
@@ -724,7 +724,7 @@ fn cid_fonts_select_a_font_dict_per_glyph() {
         for (gid, p) in (1u16..).zip(expected) {
             assert_eq!(font.outline(gid, &mut fuel()), drawn(p), "glyph {gid}");
         }
-        assert_eq!(font.glyph_by_cid(0), None);
+        assert_eq!(font.glyph_by_cid(0), Some(0), "the missing glyph is a glyph");
         assert_eq!(font.glyph_by_cid(5), Some(1));
         assert_eq!(font.glyph_by_cid(700), Some(3));
         assert_eq!(font.glyph_by_cid(1), None, "CID 1 is not in the charset");
@@ -1734,4 +1734,25 @@ fn only_the_first_stack_clearing_operator_carries_a_width() {
         font.outline(3, &mut fuel()),
         Ok(Outline { ops: vec![Op::MoveTo(Point::new(0.0, 0.0)), Op::Close] })
     );
+}
+
+#[test]
+fn advances_are_helveticas_stated_or_default() {
+    // PDFium's stand-in for Helvetica: published widths (Adobe's Helvetica.afm), some stated in
+    // the charstring and some left to defaultWidthX, read in a few operators' fuel.
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/foxit/FoxitSans.cff");
+    #[expect(clippy::disallowed_methods, reason = "a test reads the repository's own font")]
+    let font = Font::parse(std::fs::read(path).unwrap()).unwrap();
+    for (name, width) in [
+        ("space", 278.0),
+        ("A", 667.0),
+        ("W", 944.0),
+        ("i", 222.0),
+        ("a", 556.0),
+        ("Aacute", 667.0),
+    ] {
+        let gid = font.glyph_by_name(name.as_bytes()).unwrap();
+        assert_eq!(font.advance(gid, &mut Fuel::new(16)), Ok(width), "{name}");
+    }
 }

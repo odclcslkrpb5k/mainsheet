@@ -249,5 +249,13 @@ for provenance in fonts/*/PROVENANCE; do
   done
 done
 
+# 10. Tests inside a library whose tests are switched off (`[lib] test = false`) never run, and
+#     nothing else says so: they belong in the crate's tests/.
+while IFS= read -r manifest; do
+  src=$(dirname "$manifest")/src
+  unrun=$(grep -rlE '#\[(cfg\(test\)|test)\]' "$src" --include='*.rs' || true)
+  [[ -z "$unrun" ]] || bad "tests that never run, in a library with test = false: $unrun"
+done < <(awk '/^\[/ { lib = ($0 == "[lib]") } lib && /^test = false$/ { print FILENAME }' crates/*/Cargo.toml)
+
 if ((fail)); then exit 1; fi
 printf 'structure: ok (%s product crates, no third-party run-time dependencies)\n' "${#product_crates[@]}"

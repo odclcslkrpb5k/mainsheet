@@ -30,7 +30,7 @@ mod subset;
 use std::io::Write;
 use std::process::ExitCode;
 
-use mainsheet_pdf_interp::{Options, RenderError, render_page};
+use mainsheet_pdf_interp::{Feature, Features, Options, RenderError, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 /// The one sanctioned stdout path of this binary.
@@ -82,12 +82,15 @@ fn jpx(reduce: &str, out: &std::path::Path, files: &[String]) -> Result<(), Stri
     Ok(())
 }
 
+/// What a document without pages comes to: it still gets a line, so none goes missing unseen.
+const NO_PAGES: &str = "no pages";
+
 /// One page's outcome: the document, the page number (0 when the document did not open), and
 /// the features it used, or the error that stopped it.
 struct Outcome {
     name: String,
     page: usize,
-    result: Result<String, String>,
+    result: Result<Features, String>,
 }
 
 fn render(dpis: &[f64], out: &std::path::Path, files: &[String]) -> Result<Vec<Outcome>, String> {
@@ -104,9 +107,12 @@ fn render(dpis: &[f64], out: &std::path::Path, files: &[String]) -> Result<Vec<O
                 continue;
             }
         };
+        if pages.is_empty() {
+            outcomes.push(Outcome { name: name.clone(), page: 0, result: Err(NO_PAGES.into()) });
+        }
         for (i, page) in pages.iter().enumerate() {
             let number = i.saturating_add(1);
-            let mut result = Ok(String::new());
+            let mut result = Ok(Features::default());
             for &dpi in dpis {
                 let options = Options { dpi, ..Options::default() };
                 let dir = out.join(&name).join("mainsheet").join(format!("{dpi}"));
@@ -117,7 +123,7 @@ fn render(dpis: &[f64], out: &std::path::Path, files: &[String]) -> Result<Vec<O
                         std::fs::write(&file, rendered.pixmap.to_ppm())
                             .map_err(|e| format!("{}: {e}", file.display()))?;
                         if result.is_ok() {
-                            result = Ok(rendered.features.to_string());
+                            result = Ok(rendered.features);
                         }
                     }
                     Err(e) => result = Err(e.to_string()),
@@ -134,6 +140,10 @@ fn check(dpis: &[f64], root: &std::path::Path, files: &[String]) -> Result<(), S
     for outcome in render(dpis, root, files)? {
         let Outcome { name, page, result } = outcome;
         let (verdict, details) = match result {
+            // Opened, and empty (an encrypted document, say), where no oracle opened it at all.
+            Err(e) if e == NO_PAGES && !check::any_oracle_succeeded(root, &name) => {
+                (check::Verdict::Unjudged, e)
+            }
             // A document no oracle could render either is refused by all.
             Err(e) if page == 0 && !check::any_oracle_succeeded(root, &name) => {
                 (check::Verdict::Refused, format!("error: {e}"))
@@ -143,9 +153,15 @@ fn check(dpis: &[f64], root: &std::path::Path, files: &[String]) -> Result<(), S
                 (check::Verdict::Skip, "too-large".to_owned())
             }
             Err(e) => (check::Verdict::Fail, format!("error: {e}")),
-            Ok(features) if features != "-" => (check::Verdict::Skip, features),
-            Ok(_) => {
+            // Stand-in fonts are PDFium's own, so a page with them is judged; MuPDF's are others.
+            Ok(features) if features.iter().any(|f| f != Feature::FontSubstituted) => {
+                (check::Verdict::Skip, features.to_string())
+            }
+            Ok(features) => {
                 let mut worst = (check::Verdict::Ok, Vec::new());
+                if !features.is_empty() {
+                    worst.1.push(features.to_string());
+                }
                 for dpi in dpis {
                     let (v, d) = check::judge(root, &name, page, &format!("{dpi}"));
                     worst.0 = worst.0.max(v);
@@ -251,7 +267,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 .collect::<Option<_>>()
                 .ok_or_else(|| format!("bad dpi list: {dpis}"))?;
             for o in render(&dpis, std::path::Path::new(out), files)? {
-                let shown = o.result.unwrap_or_else(|e| format!("error: {e}"));
+                let shown = o.result.map_or_else(|e| format!("error: {e}"), |f| f.to_string());
                 say(&format!("{}\t{}\t{shown}", o.name, o.page));
             }
             Ok(())
