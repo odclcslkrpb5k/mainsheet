@@ -308,6 +308,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     groups(&mut v);
     knockouts(&mut v);
     soft_masks(&mut v);
+    transfer_functions(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1296,6 +1297,38 @@ fn soft_masks(v: &mut Vec<Fixture>) {
             form("/CS /DeviceGray /I true", "q 6 6 48 32 re W n /S sh Q 0.6 g 6 44 24 10 re f"),
             stream("/Type /XObject /Subtype /Form /BBox [0 0 60 60] /Group << /S /Transparency >> /Resources << >>", paint),
             stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /ASCIIHexDecode", "00 80 C0 40>"),
+        ],
+    });
+}
+
+/// Transfer functions: none, one for all colours, and one each, over fills, a stroke, an image and
+/// a stencil; and `/TR2` before `/TR`. No stencil under a function that inverts: `PDFium` turns the
+/// stencil's own samples over with it, painting where nothing should be (seen 2026-12-24).
+fn transfer_functions(v: &mut Vec<Fixture>) {
+    let mut c = String::new();
+    for (i, state) in ["N", "A", "R", "T"].iter().enumerate() {
+        let x = 1 + 63 * i;
+        for (y, paint) in [
+            (190, "1 0.4 0 rg 0 0 60 40 re f 0.2 0.6 0.8 rg 20 20 40 40 re f"),
+            (128, "0.1 0.5 0.9 RG 16 w 10 8 m 50 8 l 50 50 l S"),
+            (66, "60 0 0 60 0 0 cm /I Do"),
+            (4, "0.8 0.2 0.4 rg 60 0 0 60 0 0 cm /M Do"),
+        ] {
+            if y == 4 && matches!(*state, "R" | "T") {
+                continue;
+            }
+            put(&mut c, format_args!("q /{state} gs 1 0 0 1 {x} {y} cm {paint} Q "));
+        }
+    }
+    let invert = "<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
+    let darken = "<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 2 >>";
+    v.push(Fixture {
+        name: "transfer-functions.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << /ExtGState << /N << /TR /Identity >> /A << /TR {darken} >> /R << /TR [{invert} {darken} {invert} {darken}] >> /T << /TR {darken} /TR2 {invert} >> >> /XObject << /I 5 0 R /M 6 0 R >> >>"),
+        content: c,
+        objects: vec![
+            stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /ASCIIHexDecode", "FF8000 2040C0 00FF80 808080>"),
+            stream("/Type /XObject /Subtype /Image /Width 8 /Height 2 /ImageMask true /Filter /ASCIIHexDecode", "0F F0>"),
         ],
     });
 }

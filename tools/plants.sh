@@ -258,6 +258,12 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_transfer_skips_images() {
+  sed -i 's/clone()\.filter(|_| !image\.is_stencil());$/clone().filter(|_| image.is_stencil());/' crates/pdf-interp/src/interp.rs
+}
+plant_transfer_uncharged() {
+  sed -i 's/^            self\.budget\.spend(function\.cost())?;$/            self.budget.spend(function.cost() \/ 64)?;/' crates/pdf-interp/src/interp.rs
+}
 plant_tests_that_never_run() {
   printf '\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn planted() {}\n}\n' >> crates/bytes/src/lib.rs
 }

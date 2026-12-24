@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use mainsheet_color::function::Function;
 use mainsheet_pdf_syntax::{
     Content, ContentMeter, Dict, Document, Error, ImageCodec, Limits, Object, Operation, Page, Ref,
     Stream,
@@ -15,7 +16,7 @@ use mainsheet_raster::{
     visible_area,
 };
 
-use crate::colour::{Lookup, Space};
+use crate::colour::{Functions, Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
@@ -306,6 +307,21 @@ struct Colour {
     pattern: Option<Rc<Pattern>>,
 }
 
+/// What becomes of each of a channel's 256 levels.
+type Levels = [u8; 256];
+
+/// A transfer function (§10.5), as a table for each of red, green and blue.
+#[derive(Debug)]
+pub(crate) struct Transfer([Box<Levels>; 3]);
+
+impl Transfer {
+    pub(crate) fn apply(&self, Rgb([r, g, b]): Rgb) -> Rgb {
+        let [reds, greens, blues] = &self.0;
+        let of = |levels: &Levels, v: u8| levels.get(usize::from(v)).copied().unwrap_or(v);
+        Rgb([of(reds, r), of(greens, g), of(blues, b)])
+    }
+}
+
 /// A pattern as it was selected (§8.7): what it paints, and where its matrix puts it.
 #[derive(Debug)]
 enum Pattern {
@@ -349,12 +365,20 @@ struct GState {
     /// Whether opacities and soft masks count as shape (`/AIS`): it shows only where objects knock
     /// out others.
     alpha_is_shape: bool,
+    /// What is done to colours last, before they are painted.
+    transfer: Option<Rc<Transfer>>,
     text: text::TextState,
 }
 
 impl GState {
     fn clip_to(&mut self, clip: Clip) {
         (self.clip, self.masked) = (clip, None);
+    }
+
+    /// `colour` as it is painted: through the transfer function, if there is one.
+    fn shown(&self, colour: &Colour) -> Option<Rgb> {
+        let rgb = colour.rgb?;
+        Some(self.transfer.as_ref().map_or(rgb, |t| t.apply(rgb)))
     }
 
     fn ink(&self, alpha: f64) -> Ink {
@@ -384,6 +408,7 @@ impl GState {
             stroke_alpha: 1.0,
             blend: Blend::Normal,
             alpha_is_shape: false,
+            transfer: None,
             text: text::TextState::default(),
         }
     }
@@ -457,8 +482,12 @@ pub(crate) struct StateParams {
     stroke_alpha: Option<f64>,
     fill_alpha: Option<f64>,
     alpha_is_shape: Option<bool>,
-    features: Features,
+    transfer: Option<TransferSetting>,
 }
+
+/// A transfer function set, or (`None`) taken away.
+#[derive(Debug)]
+struct TransferSetting(Option<Rc<Transfer>>);
 
 struct Interp<'d, 'a, 'm> {
     doc: &'d Document<'a>,
@@ -605,7 +634,7 @@ impl Interp<'_, '_, '_> {
         let o = op.operands.as_slice();
         match op.operator {
             b"q" | b"Q" | b"cm" | b"w" | b"J" | b"j" | b"M" | b"d" | b"gs" => {
-                self.state(op.operator, o, resources);
+                self.state(op.operator, o, resources)?;
                 if self.paper_matters {
                     return Err(Exhausted);
                 }
@@ -662,7 +691,12 @@ impl Interp<'_, '_, '_> {
     }
 
     /// The graphics state operators (§8.4.4).
-    fn state(&mut self, operator: &[u8], o: &[Object], resources: &Resources) {
+    fn state(
+        &mut self,
+        operator: &[u8],
+        o: &[Object],
+        resources: &Resources,
+    ) -> Result<(), Exhausted> {
         match operator {
             b"q" => {
                 if self.stack.len() < MAX_SAVES {
@@ -708,11 +742,12 @@ impl Interp<'_, '_, '_> {
             }
             b"gs" => {
                 if let Some(name) = last_name(o) {
-                    self.apply_state(name, resources);
+                    self.apply_state(name, resources)?;
                 }
             }
             _ => {}
         }
+        Ok(())
     }
 
     /// Path construction (§8.5.2).
@@ -870,7 +905,7 @@ impl Interp<'_, '_, '_> {
                 let ctm = self.gs.ctm;
                 let inside = Inside::Fill { path, ctm: &ctm, rule };
                 self.paint_pattern(&pattern, &inside, self.gs.fill_ink(), &clip)?;
-            } else if let Some(colour) = self.gs.fill.rgb {
+            } else if let Some(colour) = self.gs.shown(&self.gs.fill) {
                 let gs = &self.gs;
                 let paint = Paint { colour, ink: gs.fill_ink(), clip: &clip };
                 mainsheet_raster::fill(
@@ -889,7 +924,7 @@ impl Interp<'_, '_, '_> {
                 let style = self.gs.style.clone();
                 let inside = Inside::Stroke { path, ctm: &ctm, style: &style };
                 self.paint_pattern(&pattern, &inside, self.gs.stroke_ink(), &clip)?;
-            } else if let Some(colour) = self.gs.stroke.rgb {
+            } else if let Some(colour) = self.gs.shown(&self.gs.stroke) {
                 let gs = &self.gs;
                 let paint = Paint { colour, ink: gs.stroke_ink(), clip: &clip };
                 mainsheet_raster::stroke(
@@ -1097,12 +1132,12 @@ impl Interp<'_, '_, '_> {
     }
 
     /// Applies a graphics state parameter dictionary (§8.4.5), read once per resource name.
-    fn apply_state(&mut self, name: &[u8], resources: &Resources) {
+    fn apply_state(&mut self, name: &[u8], resources: &Resources) -> Result<(), Exhausted> {
         let params = if let Some(cached) = resources.cached_state(name) {
             cached
         } else {
-            let Some(object) = resources.ext_g_state(name).cloned() else { return };
-            let params = Rc::new(self.read_state(&object));
+            let Some(object) = resources.ext_g_state(name).cloned() else { return Ok(()) };
+            let params = Rc::new(self.read_state(&object)?);
             resources.cache_state(name, Rc::clone(&params));
             params
         };
@@ -1144,14 +1179,15 @@ impl Interp<'_, '_, '_> {
         if let Some(shape) = params.alpha_is_shape {
             self.gs.alpha_is_shape = shape;
         }
-        for f in params.features.iter() {
-            self.features.add(f);
+        if let Some(setting) = &params.transfer {
+            self.gs.transfer.clone_from(&setting.0);
         }
+        Ok(())
     }
 
-    fn read_state(&self, state: &Object) -> StateParams {
+    fn read_state(&mut self, state: &Object) -> Result<StateParams, Exhausted> {
         let mut params = StateParams::default();
-        let Ok(Object::Dict(dict)) = self.doc.resolve(state) else { return params };
+        let Ok(Object::Dict(dict)) = self.doc.resolve(state) else { return Ok(params) };
         let number = |key: &[u8]| {
             dict.get(key).and_then(|v| self.doc.resolve(v).ok()).and_then(|v| v.as_number())
         };
@@ -1181,19 +1217,55 @@ impl Interp<'_, '_, '_> {
                 if let Object::Array(modes) = &b { modes.iter().find_map(known) } else { None };
             listed.or_else(|| known(&b)).unwrap_or_default()
         });
-        // A name leaves colours as they are: `Identity`, and `Default`, the device's own.
-        let changes = |key: &[u8]| {
-            let function = dict.get(key).and_then(|f| self.doc.resolve(f).ok());
-            function.is_some_and(|f| !matches!(f, Object::Name(_) | Object::Null))
-        };
-        if changes(b"TR2") || (dict.get(b"TR2").is_none() && changes(b"TR")) {
-            params.features.add(Feature::TransferFunction);
-        }
         params.alpha_is_shape = dict.get(b"AIS").and_then(|v| match self.doc.resolve(v) {
             Ok(Object::Bool(b)) => Some(b),
             _ => None,
         });
-        params
+        // `/TR2` stands before `/TR` (§8.4.5, table 57).
+        if let Some(function) = dict.get(b"TR2").or_else(|| dict.get(b"TR")) {
+            params.transfer = Some(TransferSetting(self.read_transfer(function)?.map(Rc::new)));
+        }
+        Ok(params)
+    }
+
+    /// The transfer function a graphics state names (§10.5): one function for every colour, or an
+    /// array with one for each of red, green and blue (a fourth, for grey, has no use here).
+    /// `None` leaves colours as they are: a name (`Identity`, and `Default`, the device's own),
+    /// or what cannot be read.
+    fn read_transfer(&mut self, object: &Object) -> Result<Option<Transfer>, Exhausted> {
+        Ok(match self.doc.resolve(object) {
+            Ok(Object::Array(functions)) => {
+                let [Some(r), Some(g), Some(b)] = [0, 1, 2].map(|i| functions.get(i)) else {
+                    return Ok(None);
+                };
+                match (self.levels(r)?, self.levels(g)?, self.levels(b)?) {
+                    (Some(r), Some(g), Some(b)) => Some(Transfer([r, g, b])),
+                    _ => None,
+                }
+            }
+            Ok(Object::Dict(_) | Object::Stream(_)) => {
+                self.levels(object)?.map(|all| Transfer([all.clone(), all.clone(), all]))
+            }
+            _ => None,
+        })
+    }
+
+    /// What the function `node` makes of each of 256 levels; `None` if it cannot be read.
+    fn levels(&mut self, node: &Object) -> Result<Option<Box<Levels>>, Exhausted> {
+        let nothing = Resources::default();
+        let lookup = &mut (self.doc, &nothing);
+        let Some(function) = Function::build(&mut Functions(lookup), node) else {
+            return Ok(None);
+        };
+        self.budget.spend_usize(function.data_len())?;
+        let mut levels: Box<Levels> = Box::new([0; 256]);
+        for (level, slot) in (0..=u8::MAX).zip(levels.iter_mut()) {
+            self.budget.spend(function.cost())?;
+            let out = function.eval(&[f32::from(level) / 255.0]).unwrap_or_default();
+            let v = f64::from(out.first().copied().unwrap_or(0.0)) * 255.0;
+            *slot = u8::try_from(whole(v + 0.5, 0, 255)).unwrap_or(u8::MAX);
+        }
+        Ok(Some(levels))
     }
 
     fn xobject(&mut self, name: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
@@ -1480,7 +1552,7 @@ impl Interp<'_, '_, '_> {
     fn draw_image(&mut self, image: &Image) -> Result<(), Exhausted> {
         self.budget.spend(IMAGE_COST)?;
         let pattern = self.gs.fill.pattern.clone().filter(|_| image.is_stencil());
-        let fill = match self.gs.fill.rgb {
+        let fill = match self.gs.shown(&self.gs.fill) {
             Some(colour) if image.is_stencil() => colour,
             // A stencil in a colour that paints nothing draws nothing.
             None if image.is_stencil() && pattern.is_none() => return Ok(()),
@@ -1539,7 +1611,11 @@ impl Interp<'_, '_, '_> {
             high = whole(f64::from(high) * shrink, 1, high);
             region = Region { x: axis(gw, wide, u0, u1), y: axis(gh, high, 1.0 - v1, 1.0 - v0) };
         }
-        let Some((rgba, width, height)) = image.tile(region, fill, &mut self.budget)? else {
+        // A stencil's one colour has been through the transfer function already.
+        let transfer = self.gs.transfer.clone().filter(|_| !image.is_stencil());
+        let Some((rgba, width, height)) =
+            image.tile(region, fill, transfer.as_deref(), &mut self.budget)?
+        else {
             return Ok(());
         };
         let (Region { x, y }, sx, sy) =

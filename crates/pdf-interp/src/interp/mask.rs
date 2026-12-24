@@ -5,19 +5,15 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use mainsheet_color::function::Function;
 use mainsheet_pdf_syntax::{Dict, Object, Ref};
 use mainsheet_raster::{
     Clip, Exhausted, FillRule, Group, Inside, Path, Rgb, Transform, clip_to_mask, visible_area,
 };
 
-use super::{Form, GState, Interp, MAX_FORM_DEPTH};
-use crate::colour::{Functions, Space};
+use super::{Form, GState, Interp, Levels, MAX_FORM_DEPTH};
+use crate::colour::Space;
 use crate::features::{Feature, Features};
 use crate::resources::Resources;
-
-/// What a mask makes of each level of the group's opacity or brightness.
-type Levels = [u8; 256];
 
 /// A soft-mask dictionary, as a graphics state parameter dictionary names it: read when needed.
 #[derive(Debug)]
@@ -32,6 +28,7 @@ struct Mask {
     form: Rc<Form>,
     /// For a luminosity mask, the colour its group is painted over (`/BC`).
     paper: Option<Rgb>,
+    /// What the mask makes of each level of the group's opacity or brightness.
     levels: Box<Levels>,
 }
 
@@ -138,24 +135,13 @@ impl Interp<'_, '_, '_> {
         } else {
             None
         };
-        let mut levels: Box<Levels> = Box::new([0; 256]);
-        for (level, slot) in (0..=u8::MAX).zip(levels.iter_mut()) {
-            *slot = level;
-        }
-        if let (Some(Object::Dict(_) | Object::Stream(_)), Some(node)) =
-            (&transfer, dict.get(b"TR"))
-        {
-            let lookup = &mut (self.doc, &nothing);
-            if let Some(function) = Function::build(&mut Functions(lookup), node) {
-                self.budget.spend_usize(function.data_len())?;
-                for slot in &mut *levels {
-                    self.budget.spend(function.cost())?;
-                    let out = function.eval(&[f32::from(*slot) / 255.0]).unwrap_or_default();
-                    let v = f64::from(out.first().copied().unwrap_or(0.0)) * 255.0;
-                    *slot = u8::try_from(super::whole(v + 0.5, 0, 255)).unwrap_or(u8::MAX);
-                }
-            }
-        }
+        let read = match (&transfer, dict.get(b"TR")) {
+            (Some(Object::Dict(_) | Object::Stream(_)), Some(node)) => self.levels(node)?,
+            _ => None,
+        };
+        let levels = read.unwrap_or_else(|| {
+            Box::new(std::array::from_fn(|i| u8::try_from(i).unwrap_or(u8::MAX)))
+        });
         Ok(Some(Mask { key: *key, form, paper, levels }))
     }
 }

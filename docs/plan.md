@@ -226,7 +226,9 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   mask of its own is not seen through the state's.
 - Layers are reserved fallibly and paid for by the pixel, and blending by the layers read. Nesting is
   bounded by the form depth limit, and a group or mask that draws itself is caught by its reference.
-- Not done: transfer functions (`/TR`, `/TR2`), which are named when a page has one, and overprint.
+- Transfer functions (`/TR`, `/TR2`, §10.5) change red, green and blue last, before painting, as in
+  PDFium (MuPDF ignores them): one for all, or an array's first three. Overprint is not simulated, as in
+  PDFium: it has no effect to give on an RGB device.
 
 **Engineer controls on this structure:**
 
@@ -446,10 +448,10 @@ listed for review, and the gate diffs that list against what is actually linked.
   so nothing is masked in a second comparison (since 2026-12-24): the page is cut into boxes 8
   pixels a side, and at most 1% of those with any ink may differ in mean colour by more than 40
   of 255 (an edge moved by a pixel makes 32). A page that uses something
-  not drawn yet (text and images of some kinds, transfer functions, optional content,
+  not drawn yet (text and images of some kinds, optional content,
   annotations, encryption) is `skip`, named with
   what it used. The other verdicts are as for the structure check; `--record` commits them to
-  `docs/accuracy/raster.txt`, and a strip image is left beside each page that is not `ok`.
+  `docs/accuracy/raster.txt`, and a strip image is left beside each page that matches neither.
   The fixtures are `corpus/raster/`, generated from `crates/pdf-draw/src/fixtures.rs` (a test
   fails if they drift).
 - **Validation.** Generating object validation from the Arlington PDF Model was planned for M1. It

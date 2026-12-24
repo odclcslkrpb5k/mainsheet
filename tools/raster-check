@@ -13,8 +13,8 @@
 # Run on the host:  tools/raster-check [--record|--check] [DIR...]   (default corpus/raster)
 # Exits 1 on any FAIL. --record writes docs/accuracy/raster.txt, committed, so a change in any
 # page's verdict shows as a diff; --check fails when the verdicts differ from it. A strip image
-# (ours | MuPDF | PDFium | difference) is left beside each page that is not ok, under
-# .cache/raster/<dir>/<name>/.
+# (ours | MuPDF | PDFium | difference) is left beside each page that matches neither oracle, under
+# .cache/raster/<dir>/<name>/ (beside every page that is not ok, they came to 9 GB).
 set -euo pipefail
 IFS=$'\n\t'
 cd "$(dirname "$0")/.."
@@ -86,7 +86,7 @@ for dir in "${dirs[@]}"; do
   judged=$(cat .cache/raster/verdicts.d/* | cut -f2 | sort -u | wc -l)
   ((judged == ${#files[@]})) || { printf 'raster-check: %s of %s documents judged\n' "$judged" "${#files[@]}" >&2; exit 2; }
 done
-# The renders go when this ends (above). The strips beside each page that is not ok, and the
+# The renders go when this ends (above). The strips beside each page that fails, and the
 # oracles' status files, stay.
 sort -t$'\t' -k2,2 -k3,3n "$verdicts" -o "$verdicts"
 # Settled disagreements (docs/accuracy/settled.tsv: file, page, reason): a page listed there that

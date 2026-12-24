@@ -16,8 +16,6 @@ pub enum Feature {
     InlineImage,
     /// A colour space beyond the device ones: Separation, `DeviceN`, Lab (M5).
     SpecialColour,
-    /// A transfer function, which is not applied.
-    TransferFunction,
     /// Optional content (M7).
     OptionalContent,
     /// Annotations, which the oracles draw (M7).
@@ -37,12 +35,11 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 11] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
         Self::SpecialColour,
-        Self::TransferFunction,
         Self::OptionalContent,
         Self::Annotations,
         Self::Encrypted,
@@ -59,7 +56,6 @@ impl Feature {
             Self::Image => "image",
             Self::InlineImage => "inline-image",
             Self::SpecialColour => "special-colour",
-            Self::TransferFunction => "transfer-function",
             Self::OptionalContent => "optional-content",
             Self::Annotations => "annotations",
             Self::Encrypted => "encrypted",

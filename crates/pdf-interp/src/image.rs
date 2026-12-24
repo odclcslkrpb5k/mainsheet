@@ -18,6 +18,7 @@ use mainsheet_raster::{Budget, Exhausted, Rgb};
 
 use crate::colour::{Lookup, Space};
 use crate::features::{Feature, Features};
+use crate::interp::Transfer;
 use crate::resources::Resources;
 
 /// Widest or tallest image, in samples: 2^20, wider than any scanner or camera writes. The
@@ -785,6 +786,7 @@ impl Image {
         &self,
         region: Region,
         fill: Rgb,
+        transfer: Option<&Transfer>,
         budget: &mut Budget,
     ) -> Result<Option<(Vec<u8>, u32, u32)>, Exhausted> {
         let Region { x, y } = region;
@@ -817,6 +819,7 @@ impl Image {
                     for (cell, weights) in line.iter_mut().zip(&xw) {
                         for &(gx, wx) in weights {
                             let (rgb, a) = self.pixel(gx, gy, gw, gh, fill);
+                            let rgb = transfer.map_or(rgb, |t| t.apply(Rgb(rgb)).0);
                             let a = f64::from(a) * wx;
                             for (s, c) in cell.iter_mut().zip(rgb) {
                                 *s += f64::from(c) * a;

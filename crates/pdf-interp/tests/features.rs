@@ -223,10 +223,10 @@ fn graphics_state_entries_that_change_pixels_are_reported() {
     let cases: [(&str, Option<Feature>); 9] = [
         ("/SMask /None", None),
         ("/TR /Identity", None),
-        ("/TR << /FunctionType 2 /Domain [0 1] /N 1 >>", Some(Feature::TransferFunction)),
+        ("/TR << /FunctionType 2 /Domain [0 1] /N 1 >>", None),
         ("/TR2 /Default", None),
         ("/TR2 /Identity", None),
-        ("/TR2 << /FunctionType 2 /Domain [0 1] /N 1 >>", Some(Feature::TransferFunction)),
+        ("/TR2 << /FunctionType 2 /Domain [0 1] /N 1 >>", None),
         ("/TR << /FunctionType 2 /Domain [0 1] /N 1 >> /TR2 /Default", None),
         ("/AIS true", None),
         ("/AIS false", None),
@@ -238,6 +238,70 @@ fn graphics_state_entries_that_change_pixels_are_reported() {
             None => assert_eq!(got, none, "{entries}: {got}"),
         }
     }
+}
+
+/// The colours at the middle of a red-orange square, of the same square stroked, and of an image
+/// of one such pixel, under a graphics state with `entries`.
+fn transferred(entries: &str) -> [[u8; 3]; 3] {
+    let image = stream(
+        "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB",
+        &[204, 102, 0],
+    );
+    let content = "/G0 gs 0.8 0.4 0 rg 0.8 0.4 0 RG 0 0 40 40 re f 40 w 100 20 m 140 20 l S \
+        q 40 0 0 40 200 0 cm /I Do Q";
+    let resources = format!("<< /ExtGState << /G0 << {entries} >> >> /XObject << /I 5 0 R >> >>");
+    let r = page(content, &resources, &[image]);
+    assert!(r.features.is_empty(), "{entries}: {}", r.features);
+    [20, 120, 220].map(|x| r.pixmap.pixel(x, 771).map_or([1; 3], |p| p.0))
+}
+
+#[test]
+fn a_transfer_function_changes_fills_strokes_and_images() {
+    let invert = "<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
+    let keep = "<< /FunctionType 2 /Domain [0 1] /N 1 >>";
+    let plain = [[204, 102, 0]; 3];
+    let inverted = [[51, 153, 255]; 3];
+    for (entries, want) in [
+        (format!("/TR {invert}"), inverted),
+        (format!("/TR2 {invert}"), inverted),
+        // /TR2 stands before /TR.
+        (format!("/TR {invert} /TR2 /Default"), plain),
+        (format!("/TR {keep} /TR2 {invert}"), inverted),
+        // One for each colour; the fourth is grey's.
+        (format!("/TR [{invert} {keep} {keep} {invert}]"), [[51, 102, 0]; 3]),
+        // Too few, or a name: nothing changes.
+        (format!("/TR [{invert} {invert}]"), plain),
+        ("/TR /Identity".to_owned(), plain),
+    ] {
+        assert_eq!(transferred(&entries), want, "{entries}");
+    }
+}
+
+#[test]
+fn reading_a_transfer_function_is_charged() {
+    // 256 levels through a program of `n` operators: each more costs something for every level.
+    let work = |n: usize| {
+        let program = format!("{{ {} }}", "1 mul ".repeat(n));
+        let function = stream("/FunctionType 4 /Domain [0 1] /Range [0 1]", program.as_bytes());
+        let state = "<< /ExtGState << /G0 << /TR 5 0 R >> >> >>";
+        page("/G0 gs", state, &[function]).work
+    };
+    let per_operator = (work(80) - work(40)) / 40;
+    assert!(per_operator >= 256, "{per_operator} units an operator, for 256 levels");
+}
+
+#[test]
+fn a_transfer_function_goes_with_the_state_and_a_name_takes_it_away() {
+    let invert = "<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>";
+    let resources =
+        format!("<< /ExtGState << /On << /TR {invert} >> /Off << /TR /Identity >> >> >>");
+    let r = page(
+        "q /On gs 0 0 40 40 re f Q 100 0 40 40 re f /On gs /Off gs 200 0 40 40 re f",
+        &resources,
+        &[],
+    );
+    let at = |x| r.pixmap.pixel(x, 771).map_or([1; 3], |p| p.0);
+    assert_eq!([at(20), at(120), at(220)], [[255; 3], [0; 3], [0; 3]]);
 }
 
 #[test]

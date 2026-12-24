@@ -19,7 +19,7 @@ In priority order, it aims for:
 
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
 JPEG 2000, fax and JBIG2 included, with transparency.** Annotations and encrypted files (M7) are not
-drawn yet; a page that uses something not drawn says so in the window title. M0–M5 are done. The design is in
+drawn yet; a page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
 Stand-in fonts (2026-12-24):
@@ -135,13 +135,13 @@ What M0 established:
 | M3 | First photons: viewer, sandboxed helper, headless rendering, first release | done |
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
-| M6 | Transparency: groups, soft masks, blend modes, knockout | drawn; left: transfer functions and overprint |
+| M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 175 of 371 now (47%), 0
-failing. On 126 more the oracles disagree and Mainsheet sides with one or with the specification;
+The accuracy score is the share of test pages that match both oracles: 175 of 372 now (47%), 0
+failing. On 127 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
 other 70 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.

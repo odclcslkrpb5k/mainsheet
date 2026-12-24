@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-24, transfer functions (1 site): Interp::levels -> unwrap_failed, the drop glue of the
+# empty Resources a function is read against, std's own check as it frees its maps.
+#
 # Reviewed 2026-12-24, stand-in fonts (28 sites, mainsheet-font and mainsheet-pdf-interp):
 # - type1 handle_error: the shares of a font's master designs (at most MAX_MASTERS, 16), copied for each
 #   glyph, and the values one blend leaves (at most 6). type1::after: std's count of windows of a slice.
@@ -357,6 +360,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::font_named -> core
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::form -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::in_group::<<mainsheet_pdf_interp::interp::Interp>::draw_group::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::in_group::<<mainsheet_pdf_interp::interp::Interp>::paint_path::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::levels -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <core::option::Option>::filter)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <core::option::Option>::map)

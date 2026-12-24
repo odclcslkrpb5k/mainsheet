@@ -10,7 +10,7 @@
 //!   no-verdict  no oracle rendered the page
 //!   ok-refused  no oracle could open the document, and neither could we
 //!
-//! For every page that is not `ok` or `skip`, a strip (ours | `MuPDF` | `PDFium` | where we
+//! For every page that fails, a strip (ours | `MuPDF` | `PDFium` | where we
 //! differ from `MuPDF`) is written as a PNG next to the renders, to look at.
 
 use std::path::Path;
@@ -54,7 +54,7 @@ fn short(d: &Difference) -> String {
     format!("{:.4}/{:.1}/{:.4}", d.fraction, d.max_delta_e, d.ink)
 }
 
-/// Judges one page at one resolution; writes a strip when it is not a match with both.
+/// Judges one page at one resolution; writes a strip when it matches neither.
 pub(crate) fn judge(root: &Path, name: &str, page: usize, dpi: &str) -> (Verdict, String) {
     let file = format!("page-{page}.ppm");
     let dir = root.join(name);
@@ -100,7 +100,7 @@ pub(crate) fn judge(root: &Path, name: &str, page: usize, dpi: &str) -> (Verdict
             Verdict::Triage
         }
     };
-    if verdict != Verdict::Ok {
+    if verdict == Verdict::Fail {
         let reference = mupdf.as_ref().or(pdfium.as_ref()).unwrap_or(&ours);
         let strip = strip(
             &[&ours, mupdf.as_ref().unwrap_or(&ours), pdfium.as_ref().unwrap_or(&ours)],
