@@ -430,6 +430,35 @@ impl Clip {
         spans: &Spans,
         budget: &mut Budget,
     ) -> Result<Self, Exhausted> {
+        self.intersect_with(width, height, spans, 1, budget, |_, _, alpha| alpha)
+    }
+
+    /// This clip narrowed by the opacities of an image: `sample` as [`Pixmap::paint_image`] takes
+    /// it.
+    pub(crate) fn intersect_samples(
+        &self,
+        width: u32,
+        height: u32,
+        spans: &Spans,
+        budget: &mut Budget,
+        mut sample: impl FnMut(i32, i32) -> ([u8; 3], u8),
+    ) -> Result<Self, Exhausted> {
+        self.intersect_with(width, height, spans, IMAGE_PIXEL_COST, budget, |x, y, alpha| {
+            mul(alpha, sample(x, y).1)
+        })
+    }
+
+    /// This clip narrowed by `spans`, how much of each pixel shows given by `shown` from its place
+    /// and its span's coverage; `cost` units a pixel.
+    fn intersect_with(
+        &self,
+        width: u32,
+        height: u32,
+        spans: &Spans,
+        cost: u64,
+        budget: &mut Budget,
+        mut shown: impl FnMut(i32, i32, u8) -> u8,
+    ) -> Result<Self, Exhausted> {
         let mut found: Option<PixelBox> = None;
         for s in &spans.spans {
             let b = PixelBox {
@@ -458,7 +487,7 @@ impl Clip {
         let w = usize::try_from(bounds.x1.saturating_sub(bounds.x0)).unwrap_or(0);
         let h = usize::try_from(bounds.y1.saturating_sub(bounds.y0)).unwrap_or(0);
         let area = w.saturating_mul(h);
-        budget.spend_usize(area)?;
+        budget.spend(u64::try_from(area).unwrap_or(u64::MAX).saturating_mul(cost))?;
         let mut data = Vec::new();
         if data.try_reserve_exact(area).is_err() {
             return Err(Exhausted);
@@ -466,13 +495,13 @@ impl Clip {
         data.resize(area, 0);
         let mut mask = Mask { bounds, data };
         for s in &spans.spans {
-            write_span(&mut mask, s, self);
+            write_span(&mut mask, s, self, &mut shown);
         }
         Ok(Self { shape: Some(Shape::Mask(Rc::new(mask))) })
     }
 }
 
-fn write_span(mask: &mut Mask, s: &Span, old: &Clip) {
+fn write_span(mask: &mut Mask, s: &Span, old: &Clip, shown: &mut impl FnMut(i32, i32, u8) -> u8) {
     let b = mask.bounds;
     if s.y < b.y0 || s.y >= b.y1 {
         return;
@@ -494,7 +523,7 @@ fn write_span(mask: &mut Mask, s: &Span, old: &Clip) {
     };
     let mut x = x0;
     for v in row {
-        *v = mul(s.alpha, old.coverage(x, s.y));
+        *v = mul(shown(x, s.y, s.alpha), old.coverage(x, s.y));
         x = x.saturating_add(1);
     }
 }

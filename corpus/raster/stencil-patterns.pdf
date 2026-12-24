@@ -1,0 +1,50 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 252 252] /Resources << /XObject << /A 5 0 R >> /ExtGState << /H << /ca 0.5 >> /N << /ca 1 >> >> /ColorSpace << /U [/Pattern /DeviceRGB] >> /Pattern << /S << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 252 252] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> /T 6 0 R /V 7 0 R >> >> >>
+endobj
+4 0 obj
+<<  /Length 462 >>
+stream
+0.9 g 0 0 252 126 re f /Pattern cs /N gs /Pattern cs /S scn q 72 0 0 72 6 174 cm /A Do Q /N gs /Pattern cs /T scn q 72 0 0 72 90 174 cm /A Do Q /N gs /U cs 0.8 0 0.4 /V scn q 72 0 0 72 174 174 cm /A Do Q /N gs /Pattern cs /S scn q 50 50 -50 50 126 72 cm /A Do Q /H gs /Pattern cs /S scn q 72 0 0 72 6 6 cm /A Do Q /N gs /Pattern cs /T scn q 72 0 0 -72 174 78 cm /A Do Q /N gs /Pattern cs /S scn q 90 6 m 162 6 l 126 114 90 78 90 6 c W n 72 0 0 72 90 6 cm /A Do Q
+endstream
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true /Filter /ASCIIHexDecode /Length 24 >>
+stream
+FF E7 C3 81 E7 E7 E7 FF>
+endstream
+endobj
+6 0 obj
+<< /Type /Pattern /PatternType 1 /TilingType 1 /PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >> /Length 43 >>
+stream
+1 0 0 rg 0 0 5 5 re f 0 0 1 rg 5 5 5 5 re f
+endstream
+endobj
+7 0 obj
+<< /Type /Pattern /PatternType 1 /TilingType 1 /PaintType 2 /BBox [0 0 12 12] /XStep 12 /YStep 12 /Resources << >> /Length 13 >>
+stream
+0 0 6 12 re f
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000548 00000 n 
+0000001062 00000 n 
+0000001226 00000 n 
+0000001431 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1606
+%%EOF

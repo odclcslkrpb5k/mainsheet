@@ -196,7 +196,8 @@ chosen, or a dictionary is damaged, `PDFium` is followed.
 - A shading is read once per name. Reading, each evaluation of its functions, each vertex, row and
   pixel are charged; classes in `tests/scaling.rs` hold their rates together, and those for meshes
   paint through a small clip, so that the mesh spends the budget rather than its tile.
-- Stencil masks painted in any pattern are not drawn yet.
+- A stencil mask painted in a pattern becomes a clip: the opacity of each device pixel as the image
+  painter would sample it, times the clip there was, and the pattern is painted through that.
 
 **Tiling patterns (M5).** `interp/tiling.rs` follows `PDFium`'s method, so that cells land on the same
 pixels: a cell is drawn once into a transparent layer of whole pixels, its content stretched to fill

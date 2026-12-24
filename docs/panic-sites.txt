@@ -16,6 +16,11 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-23, stencils in patterns and the expert charsets (2 sites):
+# - cff::predefined_charset -> handle_error: a name of two bytes for each glyph, whose count is 16 bits, as
+#   read_charset has.
+# - Interp::draw_image -> unwrap_failed: the drop glue of the pattern it shares, std's own map.
+#
 # Reviewed 2026-12-22, JPEG 2000 (mainsheet-jpx; mainsheet-mq has none):
 # - handle_error: what the file sizes is reserved through Meter::reserve, which counts it first, and the push,
 #   extend or resize after that is what is listed. Not through it: a tile's Params (clone), at most 16 384
@@ -166,6 +171,7 @@ mainsheet-font: mainsheet_font::cff::dict -> core::option::unwrap_failed (throug
 mainsheet-font: mainsheet_font::cff::dict -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-font: mainsheet_font::cff::dict -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-font: mainsheet_font::cff::dict -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-font: mainsheet_font::cff::predefined_charset -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::cff::private::{closure#0} -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-font: mainsheet_font::cff::read_charset -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: mainsheet_font::cff::read_charset -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
@@ -298,6 +304,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_form -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_image -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_scaled -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_scaled -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)

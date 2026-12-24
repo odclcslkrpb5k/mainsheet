@@ -673,12 +673,44 @@ fn a_rectangle_clip_needs_no_mask() {
     sideways.rotate_left(1);
     let mut back_to_start = corners.to_vec();
     back_to_start.push(corners[0]);
+    let mut moved_on = rect(100.0, 100.0, 800.0, 800.0);
+    moved_on.move_to(Point::new(5.0, 5.0));
     let paths = [
         rect(100.0, 100.0, 800.0, 800.0),
         polygon(&corners, false),
         polygon(&corners, true),
         polygon(&sideways, true),
         polygon(&back_to_start, true),
+        // Points on the way along a side, one said twice, and a start that is no corner.
+        polygon(
+            &[
+                (100.0, 100.0),
+                (300.0, 100.0),
+                (500.0, 100.0),
+                (900.0, 100.0),
+                (900.0, 100.0),
+                (900.0, 900.0),
+                (100.0, 900.0),
+                (100.0, 500.0),
+            ],
+            true,
+        ),
+        polygon(
+            &[(500.0, 100.0), (900.0, 100.0), (900.0, 900.0), (100.0, 900.0), (100.0, 100.0)],
+            true,
+        ),
+        polygon(
+            &[
+                (500.0, 100.0),
+                (900.0, 100.0),
+                (900.0, 900.0),
+                (100.0, 900.0),
+                (100.0, 100.0),
+                (500.0, 100.0),
+            ],
+            false,
+        ),
+        moved_on,
     ];
     let rotated = Transform::new(0.0, 1.0, -1.0, 0.0, 1000.0, 0.0);
     for (i, path) in paths.iter().enumerate() {
@@ -689,6 +721,12 @@ fn a_rectangle_clip_needs_no_mask() {
     // A shape that is not a rectangle is a mask, which one unit cannot pay for.
     let triangle = polygon(&[(0.0, 0.0), (1000.0, 0.0), (0.0, 1000.0)], true);
     assert!(clip_to(&triangle, &Transform::IDENTITY, 1).is_err());
+    // Nor is a side that goes past its corner and back, or a second rectangle.
+    let spur = [(100.0, 100.0), (950.0, 100.0), (900.0, 100.0), (900.0, 900.0), (100.0, 900.0)];
+    assert!(clip_to(&polygon(&spur, true), &Transform::IDENTITY, 1).is_err());
+    let mut two = rect(100.0, 100.0, 800.0, 800.0);
+    two.rect(0.0, 0.0, 50.0, 50.0);
+    assert!(clip_to(&two, &Transform::IDENTITY, 1).is_err());
 }
 
 #[test]

@@ -283,7 +283,10 @@ fn a_page_just_wider_than_the_room_inside_the_margins_scrolls() {
 #[test]
 fn a_page_note_separates_what_is_missing_from_what_was_drawn_differently() {
     assert_eq!(describe(&[]), None);
-    assert_eq!(describe(&["image", "pattern"]).as_deref(), Some("not drawn yet: image, pattern"));
+    assert_eq!(
+        describe(&["image", "soft-mask"]).as_deref(),
+        Some("not drawn yet: image, soft-mask")
+    );
     // A substitute font is drawn: it is not "not drawn yet".
     assert_eq!(describe(&["font-substituted"]).as_deref(), Some("substitute fonts"));
     assert_eq!(

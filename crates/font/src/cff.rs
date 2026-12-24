@@ -261,6 +261,12 @@ fn locate(data: &[u8]) -> Result<usize, Error> {
     Err(Error::Malformed)
 }
 
+/// The names (SIDs) of `glyphs` glyphs in a predefined charset (TN 5176, Appendix C): none (SID 0)
+/// for the glyphs past its end.
+fn predefined_charset(table: &[u16], glyphs: usize) -> Vec<u16> {
+    table.iter().copied().chain(std::iter::repeat(0)).take(glyphs).collect()
+}
+
 impl<D: AsRef<[u8]>> Font<D> {
     /// Parses a CFF font (or the CFF table of an OpenType font).
     ///
@@ -315,10 +321,8 @@ impl<D: AsRef<[u8]>> Font<D> {
         }
         let charset = match first(&top, 15).and_then(offset) {
             None | Some(0) => (0..glyphs).map(|g| u16::try_from(g).unwrap_or(0)).collect(),
-            // The predefined Expert and ExpertSubset charsets (TN 5176, Appendix C) are not
-            // shipped: their glyphs get no names (SID 0) rather than wrong ones, so a name
-            // selects nothing here and the font's encoding by code still works.
-            Some(1 | 2) => vec![0; glyphs],
+            Some(1) => predefined_charset(&tables::EXPERT_CHARSET, glyphs),
+            Some(2) => predefined_charset(&tables::EXPERT_SUBSET_CHARSET, glyphs),
             Some(o) => read_charset(bytes, base.checked_add(o).ok_or(Error::Malformed)?, glyphs)?,
         };
         let matrix = top_matrix.unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]);

@@ -318,6 +318,7 @@ triage	shading-simple.pdf	1	72: mupdf 0.0126/5.9 pdfium 0.0000/0.9 oracles 0.012
 skip	ShowText-ShadingPattern.pdf	1	font-substituted
 skip	smask_alpha_bc.pdf	1	soft-mask
 skip	stamps.pdf	1	annotations
+triage	stencil-patterns.pdf	1	72: mupdf 0.0000/0.9 pdfium 0.0000/0.5 oracles 0.0000/0.9; 150: mupdf 0.0000/0.9 pdfium 0.0000/0.6 oracles 0.0000/1.1; 300: mupdf 0.0046/64.2 pdfium 0.0000/0.6 oracles 0.0046/64.2 matches pdfium
 ok	stroke-widths.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0
 skip	tagged_stamp.pdf	1	annotations
 ok	text-cid.pdf	1	72: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 150: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0; 300: mupdf 0.0000/0.0 pdfium 0.0000/0.0 oracles 0.0000/0.0

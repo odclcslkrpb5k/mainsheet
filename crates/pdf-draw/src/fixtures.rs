@@ -303,6 +303,7 @@ pub(crate) fn all() -> Vec<Fixture> {
 
     shadings(&mut v);
     tilings(&mut v);
+    stencils(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1089,6 +1090,53 @@ fn tilings(v: &mut Vec<Fixture>) {
         ),
         content: c,
         objects,
+    });
+}
+
+/// Stencil masks painted in patterns: each kind of pattern, upright, turned, mirrored, at half
+/// opacity and through a curved clip. Only what both oracles draw alike: `MuPDF` paints a tiling
+/// pattern through a stencil at full opacity whatever the state says, and `PDFium` smooths a
+/// stencil enlarged by a few times (seen 2026-12-23).
+fn stencils(v: &mut Vec<Fixture>) {
+    // An arrow of 8 × 8 samples, the zeros painted.
+    let arrow = "FF E7 C3 81 E7 E7 E7 FF>";
+    let shading = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 252 252] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+    let mut c = "0.9 g 0 0 252 126 re f /Pattern cs ".to_owned();
+    for (gs, colour, place) in [
+        ("N", "/Pattern cs /S scn", "72 0 0 72 6 174"),
+        ("N", "/Pattern cs /T scn", "72 0 0 72 90 174"),
+        ("N", "/U cs 0.8 0 0.4 /V scn", "72 0 0 72 174 174"),
+        ("N", "/Pattern cs /S scn", "50 50 -50 50 126 72"),
+        ("H", "/Pattern cs /S scn", "72 0 0 72 6 6"),
+        ("N", "/Pattern cs /T scn", "72 0 0 -72 174 78"),
+    ] {
+        put(&mut c, format_args!("/{gs} gs {colour} q {place} cm /A Do Q "));
+    }
+    put(
+        &mut c,
+        format_args!(
+            "/N gs /Pattern cs /S scn q 90 6 m 162 6 l 126 114 90 78 90 6 c W n 72 0 0 72 90 6 cm /A Do Q"
+        ),
+    );
+    let mask =
+        "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true /Filter /ASCIIHexDecode";
+    v.push(Fixture {
+        name: "stencil-patterns.pdf",
+        page: format!(
+            "/MediaBox [0 0 252 252] /Resources << /XObject << /A 5 0 R >> /ExtGState << /H << /ca 0.5 >> /N << /ca 1 >> >> /ColorSpace << /U [/Pattern /DeviceRGB] >> /Pattern << /S << /PatternType 2 /Shading {shading} >> /T 6 0 R /V 7 0 R >> >>"
+        ),
+        content: c,
+        objects: vec![
+            stream(mask, arrow),
+            stream(
+                "/Type /Pattern /PatternType 1 /TilingType 1 /PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>",
+                "1 0 0 rg 0 0 5 5 re f 0 0 1 rg 5 5 5 5 re f",
+            ),
+            stream(
+                "/Type /Pattern /PatternType 1 /TilingType 1 /PaintType 2 /BBox [0 0 12 12] /XStep 12 /YStep 12 /Resources << >>",
+                "0 0 6 12 re f",
+            ),
+        ],
     });
 }
 

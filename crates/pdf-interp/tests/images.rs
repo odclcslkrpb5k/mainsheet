@@ -139,15 +139,31 @@ fn a_stencil_mask_paints_the_fill_colour_where_samples_are_zero() {
 }
 
 #[test]
-fn a_stencil_mask_in_a_pattern_colour_is_named_not_drawn() {
-    let r = draw(
-        "/Pattern cs /P scn",
-        "/Width 1 /Height 1 /ImageMask true",
-        &[0],
-        [100.0, 100.0, 200.0],
-    );
-    assert!(r.features.contains(Feature::Pattern));
-    assert_eq!(at(&r, 200, 200), WHITE);
+fn a_stencil_mask_in_a_pattern_lets_the_pattern_through() {
+    // Red left of x = 200 and blue right of it, through a stencil open on its lower half.
+    let shading = "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 400 0] /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 0 1] /N 1 >>] >> >> >>";
+    let page = |setup: &str| {
+        let content = format!("{setup} q 200 0 0 200 100 100 cm /I Do Q");
+        let dict = "/Type /XObject /Subtype /Image /Width 1 /Height 2 /ImageMask true";
+        let resources = format!(
+            "<< /XObject << /I 5 0 R >> /Pattern << /P {shading} >> /ExtGState << /H << /ca 0 >> >> >>"
+        );
+        let image = stream(dict, &[0x80, 0]);
+        render(&document(content.as_bytes(), &resources, &[image]), &Options::default())
+    };
+    let r = page("/Pattern cs /P scn");
+    assert!(r.features.is_empty(), "{}", r.features);
+    assert_eq!(at(&r, 150, 150), [255, 0, 0]);
+    assert_eq!(at(&r, 250, 150), [0, 0, 255]);
+    assert_eq!(at(&r, 150, 250), WHITE, "the stencil's closed half");
+    assert_eq!(at(&r, 50, 150), WHITE, "beside the stencil");
+    // Through the clip as well, and at the fill's opacity.
+    let r = page("100 100 100 100 re W n /Pattern cs /P scn");
+    assert_eq!(at(&r, 150, 150), [255, 0, 0]);
+    assert_eq!(at(&r, 250, 150), WHITE, "outside the clip");
+    assert_eq!(at(&page("/H gs /Pattern cs /P scn"), 150, 150), WHITE);
+    // A pattern space with no pattern selected paints nothing.
+    assert_eq!(at(&page("/Pattern cs"), 150, 150), WHITE);
 }
 
 #[test]

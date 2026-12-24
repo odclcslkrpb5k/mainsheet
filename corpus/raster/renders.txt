@@ -31,6 +31,8 @@ shading-patterns.pdf 72 f2f3ac1244e36b55
 shading-patterns.pdf 150 0fe6d45fde823785
 tiling.pdf 72 a9f766a54f20f45c
 tiling.pdf 150 669beb4e378a547a
+stencil-patterns.pdf 72 cf0bfdf2285c83c0
+stencil-patterns.pdf 150 feac6e21485df125
 images-fax.pdf 72 903359d561c1f793
 images-fax.pdf 150 785696eca7b6afa5
 images-jbig2.pdf 72 432830c0395e0a51

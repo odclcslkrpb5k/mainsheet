@@ -251,6 +251,17 @@ plant_tiling_colour_leaks() {
   # An uncoloured cell may set colours of its own.
   sed -i 's/std::mem::replace(&mut self\.uncolored, !tiling\.coloured);$/std::mem::replace(\&mut self.uncolored, false);/' crates/pdf-interp/src/interp/tiling.rs
 }
+plant_stencil_pattern_fills_the_box() {
+  # A pattern paints the whole square a stencil is placed in, not only where the stencil is open.
+  sed -i 's/^            mul(alpha, sample(x, y)\.1)$/            alpha.max(sample(x, y).1)/' crates/raster/src/canvas.rs
+}
+plant_expert_charsets_swapped() {
+  sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
+}
+plant_clip_side_points_kept() {
+  # A rectangle with a point along a side is no rectangle again.
+  sed -i 's/^            self\.len = self\.len\.checked_sub(1)?;$/            self.len = self.len.checked_sub(0)?;/' crates/raster/src/lib.rs
+}
 plant_layer_opacity_lost() {
   # What is painted into a layer does not add to its opacity.
   sed -i 's/^                    \*o = blend(u8::MAX, \*o, a);$/                    *o = blend(u8::MAX, *o, a \/ 64);/' crates/raster/src/canvas.rs

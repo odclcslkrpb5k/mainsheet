@@ -14,8 +14,6 @@ pub enum Feature {
     Image,
     /// An inline image in a format not decoded yet (M5). It is not drawn.
     InlineImage,
-    /// A stencil mask painted in a pattern (M5).
-    Pattern,
     /// A colour space beyond the device ones: Separation, `DeviceN`, Lab (M5).
     SpecialColour,
     /// A transparency group whose result differs from drawing its content directly: knockout,
@@ -46,11 +44,10 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
-        Self::Pattern,
         Self::SpecialColour,
         Self::TransparencyGroup,
         Self::SoftMask,
@@ -71,7 +68,6 @@ impl Feature {
             Self::Text => "text",
             Self::Image => "image",
             Self::InlineImage => "inline-image",
-            Self::Pattern => "pattern",
             Self::SpecialColour => "special-colour",
             Self::TransparencyGroup => "transparency-group",
             Self::SoftMask => "soft-mask",

@@ -37,7 +37,7 @@ mod stroke;
 
 pub use canvas::{Clip, Pixmap, Rgb};
 pub use geom::{Point, Transform};
-pub use image::{Image, draw_image, gridfit, visible_unit};
+pub use image::{Image, PlacedImage, clip_to_image, draw_image, gridfit, visible_unit};
 pub use layer::{Area, paint_layer, place_layer, visible_area};
 pub use path::{Path, Segment};
 pub use shade::{Inside, Mesh, Vertex, paint_shaded};
@@ -186,33 +186,14 @@ impl Clip {
 }
 
 /// The whole pixels `path` touches, if it is one rectangle whose sides stay parallel to the
-/// device's axes under `ctm` (as `re` gives under any page rotation). Its edges are taken in
+/// device's axes under `ctm` (as `re` gives under any page rotation), however many points its
+/// sides are written with: see [`Ring`]. Its edges are taken in
 /// single precision, as `PDFium` has them, so that a rounding error does not touch a pixel more.
 pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
     if !path.is_finite() {
         return None;
     }
-    let corners = match path.segments() {
-        [
-            Segment::MoveTo(a),
-            Segment::LineTo(b),
-            Segment::LineTo(c),
-            Segment::LineTo(d),
-            rest @ ..,
-        ] if matches!(
-            rest,
-            [] | [Segment::Close | Segment::LineTo(_)] | [Segment::LineTo(_), Segment::Close]
-        ) =>
-        {
-            if let [Segment::LineTo(e), ..] = rest
-                && e != a
-            {
-                return None;
-            }
-            [*a, *b, *c, *d].map(|p| ctm.apply(p))
-        }
-        _ => return None,
-    };
+    let corners = Ring::of(path, ctm)?.corners()?;
     let [a, b, c, d] = corners;
     let alternating = (a.x.total_cmp(&b.x).is_eq()
         && b.y.total_cmp(&c.y).is_eq()
@@ -234,4 +215,80 @@ pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
     };
     let ((x0, x1), (y0, y1)) = (side(corners.map(|p| p.x)), side(corners.map(|p| p.y)));
     Some(PixelBox { x0, y0, x1, y1 })
+}
+
+/// Most points kept of a path that may be a rectangle: its corners, and the point it starts from
+/// and comes back to when that lies on a side.
+const RING: usize = 6;
+
+/// The turns of a path of one closed outline, in device pixels: a point that repeats the last or
+/// lies on the way from it to the next is left out, as `PDFium` does (`GetNormalizedPoints`,
+/// `cfx_path.cpp` at chromium/8149; `MuPDF` agrees where the point is on one side, measured
+/// 2026-12-23). A line that doubles back turns, and stays.
+struct Ring {
+    points: [Point; RING],
+    len: usize,
+}
+
+impl Ring {
+    /// `None` if the path is more than one outline, has curves, or turns too often.
+    fn of(path: &Path, ctm: &Transform) -> Option<Self> {
+        let (first, mut rest) = path.segments().split_first()?;
+        let Segment::MoveTo(start) = first else { return None };
+        // A move at the end starts nothing.
+        if let [before @ .., Segment::MoveTo(_)] = rest {
+            rest = before;
+        }
+        if let [before @ .., Segment::Close] = rest {
+            rest = before;
+        }
+        let mut ring = Self { points: [ctm.apply(*start); RING], len: 1 };
+        for segment in rest {
+            let Segment::LineTo(p) = segment else { return None };
+            ring.push(ctm.apply(*p))?;
+        }
+        Some(ring)
+    }
+
+    fn back(&self, n: usize) -> Option<Point> {
+        self.points.get(self.len.checked_sub(n)?).copied()
+    }
+
+    fn push(&mut self, p: Point) -> Option<()> {
+        let last = self.back(1)?;
+        if same(last, p) {
+            return Some(());
+        }
+        if self.back(2).is_some_and(|before| on_the_way(before, last, p)) {
+            self.len = self.len.checked_sub(1)?;
+        }
+        *self.points.get_mut(self.len)? = p;
+        self.len = self.len.checked_add(1)?;
+        Some(())
+    }
+
+    /// The four corners, if there are four: the outline's end joined to its start.
+    fn corners(mut self) -> Option<[Point; 4]> {
+        let start = *self.points.first()?;
+        self.push(start)?;
+        // The start is there twice now; it is a corner unless it lies on a side.
+        let ring = self.points.get(..self.len)?;
+        match *ring {
+            [_, a, b, c, d, _] if on_the_way(d, start, a) => Some([a, b, c, d]),
+            [a, b, c, d, _] => Some([a, b, c, d]),
+            _ => None,
+        }
+    }
+}
+
+fn same(a: Point, b: Point) -> bool {
+    a.x.total_cmp(&b.x).is_eq() && a.y.total_cmp(&b.y).is_eq()
+}
+
+/// Whether `p` lies strictly between `a` and `b` on a line along one of the device's axes.
+fn on_the_way(a: Point, p: Point, b: Point) -> bool {
+    let level = |a: f64, p: f64, b: f64| a.total_cmp(&p).is_eq() && p.total_cmp(&b).is_eq();
+    let between = |a: f64, p: f64, b: f64| (a < p && p < b) || (a > p && p > b);
+    (level(a.y, p.y, b.y) && between(a.x, p.x, b.x))
+        || (level(a.x, p.x, b.x) && between(a.y, p.y, b.y))
 }

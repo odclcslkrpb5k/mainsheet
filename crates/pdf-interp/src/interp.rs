@@ -10,8 +10,8 @@ use mainsheet_pdf_syntax::{
     Stream,
 };
 use mainsheet_raster::{
-    Budget, Cap, Clip, Dash, Exhausted, FillRule, Inside, Join, Paint, Path, Pixmap, Point, Rgb,
-    StrokeStyle, Transform,
+    Budget, Cap, Clip, Dash, Exhausted, FillRule, Inside, Join, Paint, Path, Pixmap, PlacedImage,
+    Point, Rgb, StrokeStyle, Transform, clip_to_image,
 };
 
 use crate::colour::{Lookup, Space};
@@ -1341,16 +1341,12 @@ impl Interp<'_, '_, '_> {
     /// it is drawn at.
     fn draw_image(&mut self, image: &Image) -> Result<(), Exhausted> {
         self.budget.spend(IMAGE_COST)?;
-        let fill = if image.is_stencil() {
-            if matches!(*self.gs.fill.space, Space::Pattern(_)) {
-                self.features.add(Feature::Pattern);
-                return Ok(());
-            }
+        let pattern = self.gs.fill.pattern.clone().filter(|_| image.is_stencil());
+        let fill = match self.gs.fill.rgb {
+            Some(colour) if image.is_stencil() => colour,
             // A stencil in a colour that paints nothing draws nothing.
-            let Some(colour) = self.gs.fill.rgb else { return Ok(()) };
-            colour
-        } else {
-            Rgb::BLACK
+            None if image.is_stencil() && pattern.is_none() => return Ok(()),
+            _ => Rgb::BLACK,
         };
         // A singular transform maps the image onto a line or a point: nothing to draw.
         if self.gs.ctm.invert().is_none() {
@@ -1417,18 +1413,20 @@ impl Interp<'_, '_, '_> {
             f64::from(x.from) / sx,
             1.0 - f64::from(y.from) / sy,
         );
-        mainsheet_raster::draw_image(
-            &mut self.pixmap,
-            &mainsheet_raster::Image { width, height, rgba: &rgba },
-            &place,
-            &tile,
-            natural,
-            image.interpolate,
-            self.origin,
-            self.gs.fill_alpha,
-            &self.gs.clip,
-            &mut self.budget,
-        )
+        let placed = PlacedImage {
+            image: mainsheet_raster::Image { width, height, rgba: &rgba },
+            place,
+            tile,
+            full: natural,
+            interpolate: image.interpolate,
+            origin: self.origin,
+        };
+        let (clip, alpha) = (&self.gs.clip, self.gs.fill_alpha);
+        if let Some(pattern) = pattern {
+            let clip = clip_to_image(&self.pixmap, &placed, clip, &mut self.budget)?;
+            return self.paint_pattern(&pattern, &Inside::Clip, alpha, &clip);
+        }
+        mainsheet_raster::draw_image(&mut self.pixmap, &placed, alpha, clip, &mut self.budget)
     }
 
     fn form(&mut self, stream: &Stream) -> Result<Rc<Form>, Exhausted> {

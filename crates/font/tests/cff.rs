@@ -540,6 +540,29 @@ fn dict_operands_in_every_encoding_reach_the_font_matrix() {
 }
 
 #[test]
+fn the_expert_charsets_name_their_glyphs() {
+    // (charset, glyph, the name TN 5176 Appendix C gives it, its code in the Expert encoding)
+    for (charset, glyph, name, code) in [
+        (1, 2, "exclamsmall", 0x21),
+        (1, 4, "dollaroldstyle", 0x24),
+        (2, 2, "dollaroldstyle", 0x24),
+        (2, 3, "dollarsuperior", 0x25),
+    ] {
+        let top_extra = [int(charset), vec![15], int(1), vec![16]].concat();
+        let glyphs = vec![cs(&[ENDCHAR]); 5];
+        let font = Font::parse(assemble(&Spec { glyphs, top_extra, ..Spec::default() })).unwrap();
+        assert_eq!(font.glyph_by_name(name.as_bytes()), Some(glyph), "{charset}: {name}");
+        assert_eq!(font.glyph_by_code(code), Some(glyph), "{charset}: {code:#x}");
+    }
+    // More glyphs than the charset has names: the rest have none, and nothing else goes wrong.
+    let top_extra = [int(2), vec![15]].concat();
+    let glyphs = vec![cs(&[ENDCHAR]); 200];
+    let font = Font::parse(assemble(&Spec { glyphs, top_extra, ..Spec::default() })).unwrap();
+    assert_eq!(font.glyph_by_name(b"Ydieresissmall"), None);
+    assert_eq!(font.glyph_by_name(b"commainferior"), Some(86));
+}
+
+#[test]
 fn a_font_matrix_needs_six_finite_numbers() {
     let default = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
     let five: Vec<u8> =
@@ -705,25 +728,6 @@ fn cid_fonts_select_a_font_dict_per_glyph() {
         assert_eq!(font.glyph_by_cid(5), Some(1));
         assert_eq!(font.glyph_by_cid(700), Some(3));
         assert_eq!(font.glyph_by_cid(1), None, "CID 1 is not in the charset");
-    }
-}
-
-#[test]
-fn the_expert_charsets_name_nothing_rather_than_the_wrong_glyphs() {
-    let parse = |top_extra: Vec<u8>| {
-        Font::parse(assemble(&Spec {
-            glyphs: vec![cs(&[ENDCHAR]), cs(&[ENDCHAR])],
-            top_extra,
-            ..Spec::default()
-        }))
-        .unwrap()
-    };
-    // ISOAdobe (the default): glyph 1 is SID 1, space.
-    assert_eq!(parse(vec![]).glyph_by_name(b"space"), Some(1));
-    // `1 charset` and `2 charset` (operand 1 or 2 encoded as 139 + n, operator 15): the Expert
-    // sets, whose glyph 1 is not SID 1's name in general; not shipped, so no name matches.
-    for n in [1u8, 2] {
-        assert_eq!(parse(vec![139 + n, 15]).glyph_by_name(b"space"), None, "charset {n}");
     }
 }
 
