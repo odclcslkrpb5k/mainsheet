@@ -5,6 +5,15 @@ Dockerfile pins, each reviewed before adoption (AD-7; adopted by the owner, 2026
 `rust-checks tool-reviews` refuses a pin with no review here. They are built into the build image and
 never into Mainsheet, whose dependencies they do not touch.
 
+## 5a8147f19e31cc54417c7ba9dce738c72fc3e8ab
+
+From: 15ccb14763ffa8fcf5cf26bbd9bac6c45b5b4655
+Ran: every change since read; only `prove-checks` changed, and no dependency. Adopted by the owner,
+2026-12-23. Its new checks are on for our plants (the settings at the top of tools/plants.txt), and
+each was seen to fail on a plant spoiled for it: one that lost a place, one whose reason named a
+test that is gone, and one that the formatter would stop.
+Found: nothing.
+
 ## 15ccb14763ffa8fcf5cf26bbd9bac6c45b5b4655
 
 From: none

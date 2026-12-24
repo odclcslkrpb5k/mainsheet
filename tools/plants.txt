@@ -6,6 +6,25 @@
 # build its step looks at (`cfg!(debug_assertions)` for the tests, its opposite for a release build).
 # --applies-only, which the gate runs, cannot see that: run the full set when steps change.
 
+# Checked by --applies-only as well. A plant the formatter stops never reaches its own step.
+quick-step: format > *.rs rustfmt.toml > cargo fmt --all --check
+# A test a reason names must exist.
+named-in: tests > *.rs
+# Cargo writes these; how much of them changes is not the plant's doing.
+uncounted: Cargo.lock
+# A plant changes one place, or as many as are given here: with fewer, part of its bug is gone.
+places: advisory_in_dev_dependency > 2
+places: bytes_read_free > 2
+places: crate_without_workspace_lints > 2
+places: disallowed_license_in_dev_dependency > 2
+places: helper_lockdown_reordered > 2
+places: jpx_budget_ends_the_page > 2
+places: layer_opacity_lost > 2
+places: lockdown_reordered > 2
+places: mesh_vertices_uncharged > 3
+places: path_default_not_finite > 2
+places: unsafe_crate_unreviewed > 2
+
 # The one in place rewrites what the other matches.
 strand: misspelled_lint > lint_without_canary
 
