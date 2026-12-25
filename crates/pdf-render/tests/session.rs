@@ -1,7 +1,7 @@
 //! The helper's request handling, without the lockdown: what it answers for each request, and
 //! what it writes into the framebuffer.
 
-use mainsheet_ipc::{FEATURES, Failure, Refusal, Reply, Request, feature_names};
+use mainsheet_ipc::{FEATURES, Failure, Place, Refusal, Reply, Request, feature_names};
 use mainsheet_pdf_interp::{Feature, Features};
 use mainsheet_pdf_render::{feature_bits, looks_like_pdf, open};
 
@@ -148,7 +148,7 @@ fn links_are_told_by_where_they_are_and_addresses_in_pieces() {
     while told.len() < long.len() {
         let from = u32::try_from(told.len()).unwrap();
         let reply = ask(Request::Address { page: 0, link: 0, from });
-        let Reply::Address(piece) = reply else { panic!("{reply:?}") };
+        let Reply::Text(piece) = reply else { panic!("{reply:?}") };
         told.extend_from_slice(piece.bytes());
     }
     assert_eq!(told, long.as_bytes());
@@ -160,4 +160,31 @@ fn links_are_told_by_where_they_are_and_addresses_in_pieces() {
     let nowhere = Reply::Failed { id: 7, why: Failure::NoSuchPage };
     assert_eq!(ask(Request::LinkAt { page: 7, x_milli: 0, y_milli: 0 }), nowhere);
     assert_eq!(ask(Request::Address { page: 7, link: 0, from: 0 }), nowhere);
+}
+
+#[test]
+fn the_outline_is_told_entry_by_entry() {
+    let bytes = pdf("/MediaBox [0 0 50 20]", "");
+    let session = open(&bytes, b"").unwrap();
+    let ask = |request| session.handle(request, &mut []).unwrap();
+    assert_eq!(ask(Request::Entry { entry: 0 }), Reply::NoEntry { entry: 0 }, "it has none");
+    let session = open(include_bytes!("../../../corpus/fixtures/links.pdf"), b"").unwrap();
+    let ask = |request| session.handle(request, &mut []).unwrap();
+    let place = Some(Place { page: 1, top_milli: 150_000 });
+    let title = "The second page, and a title of more than a piece";
+    let len = u32::try_from(title.len()).unwrap();
+    assert_eq!(ask(Request::Entry { entry: 1 }), Reply::Entry { entry: 1, depth: 1, len, place });
+    let mut told = Vec::new();
+    while told.len() < title.len() {
+        let from = u32::try_from(told.len()).unwrap();
+        let reply = ask(Request::Title { entry: 1, from });
+        let Reply::Text(piece) = reply else { panic!("{reply:?}") };
+        told.extend_from_slice(piece.bytes());
+    }
+    assert_eq!(told, title.as_bytes());
+    for (entry, from) in [(1, len), (9, 0)] {
+        let failed = Reply::Failed { id: entry, why: Failure::BadRequest };
+        assert_eq!(ask(Request::Title { entry, from }), failed, "{entry} {from}");
+    }
+    assert_eq!(ask(Request::Entry { entry: 3 }), Reply::NoEntry { entry: 3 });
 }

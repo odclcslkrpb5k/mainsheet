@@ -35,11 +35,14 @@ mod jbig2;
 mod jpeg;
 mod jpx;
 mod links;
+mod outline;
 mod resources;
 mod shading;
 mod standin;
+mod strings;
 
 pub use exercise::{exercise_shading, exercise_tiling, exercise_transparency};
 pub use features::{Feature, Features};
 pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};
 pub use links::{Links, Target};
+pub use outline::{Entry, outline};

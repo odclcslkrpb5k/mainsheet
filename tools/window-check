@@ -8,6 +8,8 @@
 # 4. over a link the title says where it leads; a click on one within the document goes there, one on an
 #    address hands exactly what the title said to `xdg-open`, and one on anything else, or a drag that
 #    began on a link, does nothing.
+# 5. `o` shows the outline in a window of its own; choosing an entry there goes to its page, Escape or
+#    another `o` puts it away, and it goes when the viewer does.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -18,10 +20,16 @@ helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 probe=$target_dir/release/mainsheet-probe
 doc=corpus/raster/many-shapes.pdf
 links=corpus/fixtures/links.pdf
+# The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
+dash='.*'
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
 if [[ "${1:-}" != --inside ]]; then
-  [[ -x $viewer && -x $helper && -x $probe ]] || fail "build the release first (the gate's release build step)"
-  exec timeout 170 tools/xrun "$0" --inside
+  [[ -x $viewer && -x $helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
+  # The toolkit remembers the fonts it found, in the user's cache: a home of its own.
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  HOME=$work XDG_CACHE_HOME=$work timeout 170 tools/xrun "$0" --inside
+  exit
 fi
 
 # Until COMMAND succeeds, for 10 s.
@@ -39,7 +47,7 @@ export PATH=$scratch:$PATH
 window=$(timeout 30 xdotool search --sync --onlyvisible --name '^many-shapes.pdf' | tail -n1)
 [[ -n $window ]] || fail "no window: $(cat "$said")"
 title() { xdotool getwindowname "$window"; }
-zoom() { title | sed -nE 's/^many-shapes\.pdf .* 1\/1 .* ([0-9]+)%$/\1/p'; }
+zoom() { title | sed -nE "s/^many-shapes\.pdf $dash 1\/1 $dash ([0-9]+)%$/\1/p"; }
 timeout 10 xdotool windowfocus --sync "$window"
 
 fitted=$(zoom)
@@ -111,8 +119,37 @@ xdotool click 1
 there() { [[ $(title) == 'links.pdf'*' 2/2 '* ]]; }
 await there || fail "a click on the link to page 2 led to: $(title)"
 told || fail "more was opened than was clicked: $(cat "$opened")"
+
+# The outline: the first page, one below it that leads to the second, and a program to start.
+listed() { timeout 20 xdotool search --sync --onlyvisible --name "^Contents $dash links.pdf\$" | tail -n1; }
+lister() { pgrep -f 'mainsheet-ask --outline'; }
+put_away() { ! lister >/dev/null; }
+# Off the window, or the title says where the link under the pointer leads.
+xdotool mousemove 1 1 key Home
+first() { [[ $(title) == 'links.pdf'*' 1/2 '* ]]; }
+await first || fail "Home led to: $(title)"
+xdotool key o
+list=$(listed)
+[[ -n $list ]] || fail "o showed no outline: $(title)"
+timeout 10 xdotool windowfocus --sync "$list"
+xdotool key Down
+await there || fail "the outline's second entry led to: $(title)"
+xdotool key Home
+await first || fail "the outline's first entry led to: $(title)"
+xdotool key Escape
+await put_away || fail "Escape left the outline open"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key o
+[[ -n $(listed) ]] || fail "o showed no outline the second time: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key o
+await put_away || fail "a second o left the outline open"
+xdotool key o
+[[ -n $(listed) ]] || fail "o showed no outline the third time: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+await put_away || fail "the outline outlived the viewer"
 rm -r "$scratch"
-printf 'window-check: links say where they lead, and lead there\n'
+printf 'window-check: links and the outline say where they lead, and lead there\n'
 printf 'window-check: zoom %s%% to %s%%, a drag of %s,%s, and back\n' "$fitted" "$zoomed" "$dx" "$dy"

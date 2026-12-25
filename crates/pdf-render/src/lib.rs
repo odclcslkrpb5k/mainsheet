@@ -14,11 +14,14 @@
 //! the viewer's requests one at a time, and render pages into the shared framebuffer. Nothing
 //! here makes a syscall; `main` does the lockdown and the reading and writing of frames.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 
-use mainsheet_ipc::{Failure, MAX_ADDRESS, Piece, Refusal, Reply, Request, feature_bit};
+use mainsheet_ipc::{
+    Failure, MAX_ADDRESS, MAX_TITLE, Piece, Place, Refusal, Reply, Request, feature_bit,
+};
 use mainsheet_pdf_interp::{
-    Features, Links, Options, RenderError, Target, Viewport, page_extent, render_page,
+    Entry, Features, Links, Options, RenderError, Target, Viewport, outline, page_extent,
+    render_page,
 };
 use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
 
@@ -42,6 +45,8 @@ pub struct Session<'a> {
     doc: Document<'a>,
     pages: Vec<Page>,
     links: RefCell<Option<Known>>,
+    /// Read when it is first asked for.
+    outline: OnceCell<Vec<Entry>>,
 }
 
 /// What was last asked about links: a pointer that moves over a page asks again and again.
@@ -87,7 +92,7 @@ pub fn open<'a>(bytes: &'a [u8], password: &[u8]) -> Result<Session<'a>, Refusal
     if pages.is_empty() {
         return Err(Refusal::NoPages);
     }
-    Ok(Session { doc, pages, links: RefCell::new(None) })
+    Ok(Session { doc, pages, links: RefCell::new(None), outline: OnceCell::new() })
 }
 
 /// The features' bits as the protocol numbers them.
@@ -148,6 +153,8 @@ impl Session<'_> {
             Request::LinkAt { page, x_milli, y_milli } => {
                 Some(self.link_at(page, f64::from(x_milli) / 1000.0, f64::from(y_milli) / 1000.0))
             }
+            Request::Entry { entry } => Some(self.entry(entry)),
+            Request::Title { entry, from } => Some(self.title(entry, from)),
             Request::Address { page, link, from } => Some(self.address(page, link, from)),
             Request::Render { id, page, dpi_milli, x, y, width, height } => {
                 let viewport = Viewport { x, y, width, height };
@@ -179,6 +186,32 @@ impl Session<'_> {
             known.target = Some((link, target));
         }
         known.target.as_ref().map(|(_, target)| target)
+    }
+
+    fn of_outline(&self, entry: u32) -> Option<&Entry> {
+        if self.outline.get().is_none() {
+            self.doc.begin_render();
+            // Not set yet, as just seen.
+            let _ignored = self.outline.set(outline(&self.doc, &self.pages));
+        }
+        self.outline.get()?.get(usize::try_from(entry).ok()?)
+    }
+
+    fn entry(&self, entry: u32) -> Reply {
+        let Some(found) = self.of_outline(entry) else { return Reply::NoEntry { entry } };
+        let place = found.place.and_then(|(page, top)| {
+            Some(Place { page: u32::try_from(page).ok()?, top_milli: milli(top) })
+        });
+        // Its characters are counted where it is read, 4 bytes each at most.
+        let len = u32::try_from(found.title.len().min(MAX_TITLE)).unwrap_or(0);
+        Reply::Entry { entry, depth: found.depth, len, place }
+    }
+
+    fn title(&self, entry: u32, from: u32) -> Reply {
+        let title = self.of_outline(entry).map_or_default(|e| e.title.as_bytes());
+        let rest = usize::try_from(from).ok().and_then(|from| title.get(from..));
+        let bad = Reply::Failed { id: entry, why: Failure::BadRequest };
+        rest.and_then(Piece::first).map_or(bad, Reply::Text)
     }
 
     fn link_at(&self, page: u32, x: f64, y: f64) -> Reply {
@@ -215,7 +248,7 @@ impl Session<'_> {
         match piece {
             None => Reply::Failed { id: page, why: Failure::NoSuchPage },
             Some(None) => Reply::Failed { id: page, why: Failure::BadRequest },
-            Some(Some(piece)) => Reply::Address(piece),
+            Some(Some(piece)) => Reply::Text(piece),
         }
     }
 

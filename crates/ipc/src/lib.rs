@@ -67,6 +67,9 @@ pub const MAX_PASSWORD: usize = 128;
 /// The longest address of a link that is told: past what browsers and servers take in practice.
 pub const MAX_ADDRESS: usize = 4096;
 
+/// The longest title of an entry of the outline, in bytes: 200 characters of four.
+pub const MAX_TITLE: usize = 800;
+
 /// Bytes of text in one frame, after the word that says how many of them count.
 const PIECE_BYTES: usize = FRAME - 8;
 
@@ -149,6 +152,10 @@ pub enum Request {
     LinkAt { page: u32, x_milli: u32, y_milli: u32 },
     /// The address of `link` of `page` (as [`Reply::ToAddress`] numbered it), from byte `from` on.
     Address { page: u32, link: u32, from: u32 },
+    /// Entry `entry` of the document's outline, from 0.
+    Entry { entry: u32 },
+    /// The title of entry `entry`, from byte `from` on.
+    Title { entry: u32, from: u32 },
     /// Exit.
     Quit,
 }
@@ -181,6 +188,13 @@ pub enum Refusal {
     UnknownEncryption,
 }
 
+/// A place in the document: a page, and how many thousandths of a point down it as shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub page: u32,
+    pub top_milli: u32,
+}
+
 /// What the helper answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {
@@ -204,8 +218,13 @@ pub enum Reply {
     ToAddress { page: u32, link: u32, len: u32 },
     /// Link `link` of `page` leads to something no viewer follows.
     Elsewhere { page: u32, link: u32 },
-    /// A piece of an address.
-    Address(Piece),
+    /// Entry `entry` of the outline: how deep it lies, the bytes of its title (at most
+    /// [`MAX_TITLE`]), and where it leads.
+    Entry { entry: u32, depth: u32, len: u32, place: Option<Place> },
+    /// The outline has no entry `entry`, and none after it.
+    NoEntry { entry: u32 },
+    /// A piece of an address or a title.
+    Text(Piece),
     /// Request `id` (a render) or the request about page `id` failed.
     Failed { id: u32, why: Failure },
 }
@@ -299,6 +318,8 @@ const QUIT: u8 = 4;
 const PASSWORD: u8 = 5;
 const LINK_AT: u8 = 6;
 const ADDRESS: u8 = 7;
+const ENTRY: u8 = 8;
+const TITLE: u8 = 9;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -311,7 +332,9 @@ const NO_LINK: u8 = 7;
 const TO_PAGE: u8 = 8;
 const TO_ADDRESS: u8 = 9;
 const ELSEWHERE: u8 = 10;
-const ADDRESS_REPLY: u8 = 11;
+const TEXT: u8 = 11;
+const ENTRY_REPLY: u8 = 12;
+const NO_ENTRY: u8 = 13;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
@@ -331,6 +354,8 @@ impl Request {
                 frame(LINK_AT, [page, x_milli, y_milli, 0, 0, 0, 0])
             }
             Self::Address { page, link, from } => frame(ADDRESS, [page, link, from, 0, 0, 0, 0]),
+            Self::Entry { entry } => frame(ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
+            Self::Title { entry, from } => frame(TITLE, [entry, from, 0, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -354,6 +379,8 @@ impl Request {
             }),
             QUIT => spare_zero(&w, 0).map(|()| Self::Quit),
             PASSWORD => Piece::decode(f, w0).map(Self::Password),
+            ENTRY => spare_zero(&w, 1).map(|()| Self::Entry { entry: w0 }),
+            TITLE => spare_zero(&w, 2).map(|()| Self::Title { entry: w0, from: w1 }),
             LINK_AT => {
                 spare_zero(&w, 3)?;
                 Ok(Self::LinkAt { page: w0, x_milli: w1, y_milli: w2 })
@@ -435,7 +462,15 @@ impl Reply {
             }
             Self::ToAddress { page, link, len } => frame(TO_ADDRESS, [page, link, len, 0, 0, 0, 0]),
             Self::Elsewhere { page, link } => frame(ELSEWHERE, [page, link, 0, 0, 0, 0, 0]),
-            Self::Address(piece) => piece.encode(ADDRESS_REPLY),
+            Self::Entry { entry, depth, len, place } => {
+                let (there, Place { page, top_milli }) = match place {
+                    Some(place) => (1, place),
+                    None => (0, Place { page: 0, top_milli: 0 }),
+                };
+                frame(ENTRY_REPLY, [entry, depth, len, there, page, top_milli, 0])
+            }
+            Self::NoEntry { entry } => frame(NO_ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
+            Self::Text(piece) => piece.encode(TEXT),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
         }
     }
@@ -492,7 +527,20 @@ impl Reply {
                 Ok(Self::ToAddress { page: w0, link: w1, len: w2 })
             }
             ELSEWHERE => spare_zero(&w, 2).map(|()| Self::Elsewhere { page: w0, link: w1 }),
-            ADDRESS_REPLY => Piece::decode(f, w0).map(Self::Address),
+            ENTRY_REPLY => {
+                spare_zero(&w, 6)?;
+                let place = match (w3, w4, w5) {
+                    (0, 0, 0) => None,
+                    (1, page, top_milli) => Some(Place { page, top_milli }),
+                    _ => return Err(Error::BadField),
+                };
+                if usize::try_from(w2).map_or(true, |len| len > MAX_TITLE) {
+                    return Err(Error::BadField);
+                }
+                Ok(Self::Entry { entry: w0, depth: w1, len: w2, place })
+            }
+            NO_ENTRY => spare_zero(&w, 1).map(|()| Self::NoEntry { entry: w0 }),
+            TEXT => Piece::decode(f, w0).map(Self::Text),
             other => Err(Error::UnknownKind(other)),
         }
     }

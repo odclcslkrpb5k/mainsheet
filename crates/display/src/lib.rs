@@ -165,6 +165,8 @@ pub enum Key {
     ZoomIn,
     ZoomOut,
     ZoomFit,
+    /// The document's outline, shown or put away.
+    Outline,
     Quit,
 }
 
@@ -193,6 +195,7 @@ mod keysym {
     pub(super) const MINUS: u32 = 0x2d;
     pub(super) const ZERO: u32 = 0x30;
     pub(super) const EQUAL: u32 = 0x3d;
+    pub(super) const O: u32 = 0x6f;
     pub(super) const Q: u32 = 0x71;
     pub(super) const BACKSPACE: u32 = 0xff08;
     pub(super) const ESCAPE: u32 = 0xff1b;
@@ -210,7 +213,7 @@ mod keysym {
 
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
-        BACKSPACE, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, PAGE_DOWN,
+        BACKSPACE, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, O, PAGE_DOWN,
         PAGE_UP, PLUS, Q, RIGHT, SPACE, UP, ZERO,
     };
     Some(match sym {
@@ -225,6 +228,7 @@ fn key_of(sym: u32) -> Option<Key> {
         PLUS | EQUAL | KP_ADD => Key::ZoomIn,
         MINUS | KP_SUBTRACT => Key::ZoomOut,
         ZERO => Key::ZoomFit,
+        O => Key::Outline,
         Q | ESCAPE => Key::Quit,
         _ => return None,
     })

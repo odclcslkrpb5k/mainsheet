@@ -11,7 +11,7 @@ use mainsheet_sandbox::memfd;
 
 use crate::ask::Password;
 use crate::clock;
-use crate::helper::{Deadlines, Fault, Helper, Spec, Started};
+use crate::helper::{Deadlines, Fault, Helper, Spec, Started, sanitize};
 use crate::view::FRAMEBUFFER_SIDE;
 
 /// Helpers started after the first, per document. Each fault poisons the page that caused it,
@@ -77,6 +77,24 @@ pub enum Link {
     Address(String),
     /// To something that is not followed.
     Elsewhere,
+}
+
+/// Entries of an outline that are asked for, and the levels they may have: as many as the helper reads.
+const MAX_ENTRIES: u32 = 1 << 14;
+const MAX_DEPTH: u32 = 32;
+
+/// The characters of an entry's title that are shown.
+const MAX_TITLE: usize = 200;
+
+/// An entry of the document's outline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    /// How deep it lies: 0 for the first level.
+    pub depth: u32,
+    /// Safe to show: see [`sanitize`].
+    pub title: String,
+    /// The page it leads to, and how far down that as shown, in points.
+    pub place: Option<(u32, f64)>,
 }
 
 /// A helper on its way up, while the viewer connects to the display.
@@ -252,18 +270,81 @@ impl Document {
         self.helper.as_mut().ok_or_else(|| "no render helper".to_owned())
     }
 
+    /// Asks the helper, or ends it and says why.
+    fn ask_of(&mut self, request: Request, by: Duration) -> Result<Reply, String> {
+        let reply = self.helper()?.ask(request, clock::after(by));
+        reply.map_err(|fault| {
+            self.helper = None;
+            fault.to_string()
+        })
+    }
+
     /// Asks the helper, or poisons `page` with the reason.
     fn ask(&mut self, page: u32, request: Request, by: Duration) -> Result<Reply, String> {
-        let helper = self.helper()?;
-        match helper.ask(request, clock::after(by)) {
-            Ok(reply) => Ok(reply),
-            Err(fault) => {
-                self.helper = None;
-                let why = fault.to_string();
-                self.poisoned.insert(page, why.clone());
-                Err(why)
+        if self.helper.is_none() {
+            // One that does not start again is not this page's doing.
+            self.helper()?;
+        }
+        self.ask_of(request, by).inspect_err(|why| self.poison(page, why.clone()))
+    }
+
+    fn poison(&mut self, page: u32, why: String) {
+        self.poisoned.insert(page, why);
+    }
+
+    /// Ends the helper, which answered a request with something else.
+    fn broken(&mut self, what: &str) -> String {
+        if let Some(helper) = self.helper.take() {
+            helper.quit();
+        }
+        Fault::Protocol(what.to_owned()).to_string()
+    }
+
+    /// Fetches the `len` bytes of a text, a piece at a time, each by the request `piece` makes.
+    fn text(&mut self, len: u32, piece: impl Fn(u32) -> Request) -> Result<Vec<u8>, String> {
+        let len = usize::try_from(len).unwrap_or(0).min(MAX_ADDRESS);
+        let mut text = Vec::new();
+        while text.len() < len {
+            let request = piece(u32::try_from(text.len()).unwrap_or(u32::MAX));
+            match self.ask_of(request, self.spec.deadlines.geometry) {
+                Ok(Reply::Text(piece)) if piece.bytes().len() <= len.saturating_sub(text.len()) => {
+                    text.extend_from_slice(piece.bytes());
+                }
+                Ok(other) => return Err(self.broken(&format!("{other:?} for a text"))),
+                Err(why) => return Err(why),
             }
         }
+        Ok(text)
+    }
+
+    /// The document's outline: empty if it has none.
+    ///
+    /// # Errors
+    /// Why the helper could not say.
+    pub fn outline(&mut self) -> Result<Vec<Entry>, String> {
+        let mut entries = Vec::new();
+        // The first answer has the whole outline read; all of them together may take as long as a page.
+        let by = clock::after(self.spec.deadlines.render);
+        for entry in 0..MAX_ENTRIES {
+            let left = clock::remaining_ms(by).ok_or("the outline takes too long to read")?;
+            let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
+            let (depth, len, place) = match self.ask_of(Request::Entry { entry }, left) {
+                Ok(Reply::NoEntry { entry: e }) if e == entry => break,
+                Ok(Reply::Entry { entry: e, depth, len, place }) if e == entry => {
+                    (depth, len, place)
+                }
+                Ok(other) => return Err(self.broken(&format!("{other:?} for an entry"))),
+                Err(why) => return Err(why),
+            };
+            let title = self.text(len, |from| Request::Title { entry, from })?;
+            let place = place.filter(|p| p.page < self.pages);
+            entries.push(Entry {
+                depth: depth.min(MAX_DEPTH),
+                title: sanitize(&String::from_utf8_lossy(&title), MAX_TITLE),
+                place: place.map(|p| (p.page, f64::from(p.top_milli) / 1000.0)),
+            });
+        }
+        Ok(entries)
     }
 
     /// Page `page`'s size in points; Letter if it cannot be had.
@@ -322,34 +403,17 @@ impl Document {
         {
             return Some(known.clone());
         }
-        let mut written = Vec::new();
-        let len = usize::try_from(len).ok().filter(|len| *len <= MAX_ADDRESS)?;
-        while written.len() < len {
-            let from = u32::try_from(written.len()).ok()?;
-            let request = Request::Address { page, link, from };
-            match self.ask(page, request, self.spec.deadlines.geometry) {
-                Ok(Reply::Address(piece))
-                    if piece.bytes().len() <= len.saturating_sub(written.len()) =>
-                {
-                    written.extend_from_slice(piece.bytes());
-                }
-                Err(_) => return None,
-                Ok(other) => {
-                    self.protocol_fault(page, &format!("{other:?} for an address"));
-                    return None;
-                }
-            }
-        }
+        let ask = |from| Request::Address { page, link, from };
+        let written = self.text(len, ask);
+        let written = written.map_err(|why| self.poison(page, why)).ok()?;
         let link_to = crate::address::address(&written).map_or(Link::Elsewhere, Link::Address);
         self.address = Some(((page, link), link_to.clone()));
         Some(link_to)
     }
 
     fn protocol_fault(&mut self, page: u32, what: &str) {
-        if let Some(helper) = self.helper.take() {
-            helper.quit();
-        }
-        self.poisoned.insert(page, Fault::Protocol(what.to_owned()).to_string());
+        let why = self.broken(what);
+        self.poison(page, why);
     }
 
     /// Renders `viewport` (x, y, width, height) of `page` at `dpi_milli` into the framebuffer.

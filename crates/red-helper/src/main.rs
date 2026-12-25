@@ -8,7 +8,7 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Place, Refusal, Reply, Request};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys;
@@ -202,9 +202,35 @@ fn main() {
                 };
                 let rest = usize::try_from(from).ok().and_then(|from| text.get(from..));
                 match rest.and_then(Piece::first) {
-                    Some(piece) => send(&Reply::Address(piece)),
+                    Some(piece) => send(&Reply::Text(piece)),
                     None => send(&Reply::Failed { id: page, why: Failure::BadRequest }),
                 }
+            }
+            // One honest entry, or a lie about them.
+            Request::Entry { entry } => {
+                let place = |page| Some(Place { page, top_milli: 5000 });
+                let honest = Reply::Entry { entry, depth: 0, len: 6, place: place(1) };
+                send(&match mode.as_str() {
+                    "outline-endless" => honest,
+                    "outline-of-another" => Reply::NoEntry { entry: entry + 1 },
+                    "outline-ends-early" => {
+                        Reply::Entry { entry, depth: 0, len: 9, place: place(1) }
+                    }
+                    "outline-far" if entry == 0 => {
+                        Reply::Entry { entry, depth: u32::MAX, len: 6, place: place(PAGES) }
+                    }
+                    _ if entry == 0 => honest,
+                    _ => Reply::NoEntry { entry },
+                });
+            }
+            Request::Title { entry, from } => {
+                let rest = usize::try_from(from)
+                    .ok()
+                    .and_then(|from| "O\u{202e}ne".as_bytes().get(from..));
+                send(&match rest.and_then(Piece::first) {
+                    Some(piece) => Reply::Text(piece),
+                    None => Reply::Failed { id: entry, why: Failure::BadRequest },
+                });
             }
             Request::Password(_) | Request::Go | Request::Quit => {}
         }

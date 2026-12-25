@@ -2,13 +2,17 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_PASSWORD, Piece, Refusal, Reply,
-    Request, feature_bit, feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_PASSWORD, MAX_TITLE, Piece, Place,
+    Refusal, Reply, Request, feature_bit, feature_names,
 };
 use proptest::prelude::*;
 
 fn longest_address() -> u32 {
     u32::try_from(MAX_ADDRESS).unwrap_or(0)
+}
+
+fn longest_title() -> u32 {
+    u32::try_from(MAX_TITLE).unwrap_or(0)
 }
 
 fn request() -> impl Strategy<Value = Request> {
@@ -30,6 +34,8 @@ fn request() -> impl Strategy<Value = Request> {
             y_milli
         }),
         any::<[u32; 3]>().prop_map(|[page, link, from]| Request::Address { page, link, from }),
+        any::<u32>().prop_map(|entry| Request::Entry { entry }),
+        any::<[u32; 2]>().prop_map(|[entry, from]| Request::Title { entry, from }),
         Just(Request::Quit),
     ]
 }
@@ -78,8 +84,17 @@ fn reply() -> impl Strategy<Value = Reply> {
         (any::<[u32; 2]>(), 1..=longest_address())
             .prop_map(|([page, link], len)| Reply::ToAddress { page, link, len }),
         any::<[u32; 2]>().prop_map(|[page, link]| Reply::Elsewhere { page, link }),
+        (any::<[u32; 2]>(), 0..=longest_title(), any::<Option<[u32; 2]>>()).prop_map(
+            |([entry, depth], len, place)| Reply::Entry {
+                entry,
+                depth,
+                len,
+                place: place.map(|[page, top_milli]| Place { page, top_milli })
+            }
+        ),
+        any::<u32>().prop_map(|entry| Reply::NoEntry { entry }),
         proptest::collection::vec(any::<u8>(), 1..60)
-            .prop_filter_map("empty", |text| Piece::first(&text).map(Reply::Address)),
+            .prop_filter_map("empty", |text| Piece::first(&text).map(Reply::Text)),
     ]
 }
 
@@ -240,4 +255,19 @@ fn an_address_has_a_length_within_reason() {
         assert_eq!(Reply::decode(&f), want, "{len}");
     }
     assert_eq!(Piece::first(b""), None);
+}
+
+#[test]
+fn an_entry_has_a_title_within_reason_and_one_way_to_lead_nowhere() {
+    let entry = |len| Reply::Entry { entry: 1, depth: 2, len, place: None };
+    assert_eq!(Reply::decode(&entry(longest_title()).encode()), Ok(entry(longest_title())));
+    assert_eq!(Reply::decode(&entry(longest_title() + 1).encode()), Err(Error::BadField));
+    // The words after the header: the fourth says whether there is a place, the next two which.
+    for word in [4, 5, 6] {
+        let mut f = entry(3).encode();
+        if let Some(byte) = f.get_mut(4 * word) {
+            *byte = 2;
+        }
+        assert_eq!(Reply::decode(&f), Err(Error::BadField), "word {word}");
+    }
 }

@@ -6,6 +6,7 @@ use mainsheet_display::{BACKGROUND, Display, Event, Key};
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::Instant;
+use crate::contents::{Contents, Said};
 use crate::document::{self, Document, Link, OpenError, Outcome};
 use crate::hand::Hand;
 use crate::helper::Spec;
@@ -81,12 +82,29 @@ pub(crate) fn run(
     let rendered = microseconds(started);
     let mut exposed = false;
     let mut hand = Hand::default();
+    let mut contents: Option<Contents> = None;
+    let mut chosen = None;
     loop {
         let mut todo = Todo::default();
+        if let Some(place) = chosen.take() {
+            jump(place, &mut doc, &mut view, &mut todo);
+        }
         while let Some(event) = display.next_event().map_err(|e| e.to_string())? {
             handle(event, &mut doc, &mut view, &mut hand, &mut todo);
         }
-        let Todo { rerender, mut represent, quit, trouble } = todo;
+        if todo.outline {
+            contents = match contents.take() {
+                Some(_open) => None,
+                None => match outline(&mut doc, asker, name) {
+                    Ok(window) => Some(window),
+                    Err(why) => {
+                        todo.trouble = Some(why);
+                        None
+                    }
+                },
+            };
+        }
+        let Todo { rerender, mut represent, quit, trouble, .. } = todo;
         if quit {
             doc.close();
             return Ok(());
@@ -121,20 +139,19 @@ pub(crate) fn run(
             }
         }
         display.flush().map_err(|e| e.to_string())?;
-        let mut fds = [PollFd { fd: display.fd(), events: POLLIN, revents: 0 }];
-        match sys::poll(&mut fds, -1) {
-            Ok(_) | Err(sys::Errno::EINTR) => {}
-            Err(e) => return Err(e.to_string()),
-        }
+        chosen = wait(&display, &mut contents)?;
     }
 }
 
 /// What a burst of events leaves to be done, once for all of them.
 #[derive(Debug, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "separate things to do, any of them together")]
 struct Todo {
     rerender: bool,
     represent: bool,
     quit: bool,
+    /// The outline is wanted, or no longer.
+    outline: bool,
     /// What the user should know went wrong.
     trouble: Option<String>,
 }
@@ -149,6 +166,7 @@ fn handle(event: Event, doc: &mut Document, view: &mut View, hand: &mut Hand, to
             view.resize((u32::from(width), u32::from(height)));
             hand.regrip(view, doc);
         }
+        Event::Key(Key::Outline) => todo.outline = !todo.outline,
         Event::Key(key) => {
             view.act(action(key), doc.size(view.page()));
             hand.regrip(view, doc);
@@ -158,15 +176,47 @@ fn handle(event: Event, doc: &mut Document, view: &mut View, hand: &mut Hand, to
         Event::Move { x, y } => hand.moved(Some((x, y))),
         Event::Leave => hand.moved(None),
         Event::Release { .. } => match hand.release() {
-            Some(Link::Page { page, top }) => {
-                let size = doc.size(page);
-                view.jump(page, top, size);
-            }
+            Some(Link::Page { page, top }) => jump((page, top), doc, view, todo),
             Some(Link::Address(address)) => todo.trouble = crate::address::open(&address).err(),
             Some(Link::Elsewhere) | None => {}
         },
     }
     todo.rerender |= *view != before;
+}
+
+fn jump((page, top): (u32, f64), doc: &mut Document, view: &mut View, todo: &mut Todo) {
+    let before = view.clone();
+    let size = doc.size(page);
+    view.jump(page, top, size);
+    todo.rerender |= *view != before;
+}
+
+/// Opens the window with the document's outline.
+fn outline(doc: &mut Document, asker: &std::path::Path, name: &str) -> Result<Contents, String> {
+    let entries = doc.outline().map_err(|e| format!("cannot read the outline: {e}"))?;
+    if entries.is_empty() {
+        return Err("this document has no outline".to_owned());
+    }
+    Contents::open(asker, name, &entries).map_err(|e| format!("cannot show the outline: {e}"))
+}
+
+/// Waits for the display or the outline's window: the place that was chosen there, if one was.
+fn wait(display: &Display, contents: &mut Option<Contents>) -> Result<Option<(u32, f64)>, String> {
+    // The kernel passes over a negative descriptor.
+    let theirs = contents.as_ref().map_or(-1, Contents::fd);
+    let mut fds = [display.fd(), theirs].map(|fd| PollFd { fd, events: POLLIN, revents: 0 });
+    match sys::poll(&mut fds, -1) {
+        Ok(_) | Err(sys::Errno::EINTR) => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let [_, heard] = fds;
+    if let Some(window) = contents.as_mut().filter(|_| heard.revents != 0) {
+        match window.hear() {
+            Said::Place(place) => return Ok(place),
+            Said::Closed => *contents = None,
+        }
+    }
+    Ok(None)
 }
 
 fn action(key: Key) -> Action {
@@ -178,7 +228,7 @@ fn action(key: Key) -> Action {
         Key::Up => Action::Up,
         Key::Down => Action::Down,
         Key::Left => Action::Left,
-        Key::Right | Key::Quit => Action::Right,
+        Key::Right | Key::Outline | Key::Quit => Action::Right,
         Key::ZoomIn => Action::ZoomIn,
         Key::ZoomOut => Action::ZoomOut,
         Key::ZoomFit => Action::ZoomFit,

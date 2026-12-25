@@ -25,6 +25,7 @@ places: mesh_vertices_uncharged > 3
 places: path_default_not_finite > 2
 places: unsafe_crate_unreviewed > 2
 places: wrong_password_accepted > 2
+places: outline_shown_as_written > 2
 
 # The one in place rewrites what the other matches.
 strand: misspelled_lint > lint_without_canary
@@ -172,6 +173,9 @@ drag_from_the_last_place|keys and mouse (under Xvfb)|the page did not follow the
 address_not_judged|tests|a_lie_about_a_link_is_not_followed
 address_with_a_name_before_the_host|tests|other_schemes_and_disguises_are_refused
 link_followed_after_a_drag|keys and mouse (under Xvfb)|opened without a click on an address
+outline_goes_round_in_circles|tests|circles_end_and_broken_entries_are_passed_over
+outline_shown_as_written|tests|a_lie_about_the_outline_is_an_error_or_harmless
+outline_outlives_the_viewer|keys and mouse (under Xvfb)|a second o left the outline open
 password_in_a_message|tests|a_password_goes_in_pieces_and_comes_out_whole
 wrong_password_not_asked_again|asking for a password (under Xvfb)|does not say that the password was wrong
 window_outlives_the_viewer|asking for a password (under Xvfb)|the window outlived the viewer

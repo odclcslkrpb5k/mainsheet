@@ -278,6 +278,18 @@ plant_link_followed_after_a_drag() {
   # Letting go after a drag counts as a click on what the drag began on.
   sed -i 's/^        self\.held\.take()\.filter(|held| !held\.dragged)?\.link$/        self.held.take()?.link/' crates/viewer/src/hand.rs
 }
+plant_outline_goes_round_in_circles() {
+  # An entry that was met before is met again: the outline fills up with one circle.
+  sed -i 's/^            && !seen\.insert(r)$/            \&\& !seen.insert(r)\n            \&\& entries.is_empty()/' crates/pdf-interp/src/outline.rs
+}
+plant_outline_shown_as_written() {
+  # An entry's title reaches the window as the helper sent it.
+  sed -i 's/^                title: sanitize(&String::from_utf8_lossy(&title), MAX_TITLE),$/                title: String::from_utf8_lossy(\&title).chars().take(MAX_TITLE).collect(),/; s/^use crate::helper::{Deadlines, Fault, Helper, Spec, Started, sanitize};$/use crate::helper::{Deadlines, Fault, Helper, Spec, Started};/' crates/viewer/src/document.rs
+}
+plant_outline_outlives_the_viewer() {
+  # Nobody ends the window when the viewer lets go of it.
+  sed -i '/^impl Drop for Contents {$/,/^}$/s/^        let _ignored = self\.child\.kill();$/        let _ignored = self.child.id();/; /^impl Drop for Contents {$/,/^}$/s/^        let _ignored = self\.child\.wait();$/        let _ignored = self.child.try_wait();/' crates/viewer/src/contents.rs
+}
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
 }

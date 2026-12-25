@@ -330,6 +330,11 @@ access, no lasting effect, and no denial of service beyond the page being poison
   percent-encoded. The window's title shows the result while the pointer is over the link, and that
   very text is the one argument `xdg-open` gets. A press that moves more than 4 pixels is a drag and
   follows nothing. Everything but addresses and places in the same document leads nowhere.
+- **The outline** (M7, `crates/pdf-interp/src/outline.rs`): at most 16384 entries of 200 characters and 32 levels,
+  fetched entry by entry when the user asks for it, and cleaned by the viewer as every text that is shown.
+  Its window is `mainsheet-ask --outline`, for the reason passwords have one: the viewer links no font
+  reader and no toolkit. It gets the entries on stdin and answers with an entry's number, which the
+  viewer looks up in its own copy.
 - **Fuzzing.** Every decoder and the IPC decoder are fuzzed; the corpus is replayed as a stable
   test. Every parser has property tests (TS-16).
 

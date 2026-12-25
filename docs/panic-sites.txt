@@ -16,6 +16,10 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-25, links and the outline (9 sites): Places::new, Links::target and outline fill or drop a
+# BTreeMap or a BTreeSet of references, integers in a total order. Each is one of std's own checks on the
+# tree's nodes, as the page walk has them; no input chooses it.
+#
 # Reviewed 2026-12-24, passwords (1 site): security::latin_1 -> handle_error, a password of 128 bytes at most.
 #
 # Reviewed 2026-12-24, encryption (mainsheet-crypt, 3 sites; mainsheet-pdf-syntax, some 50, many of them moved):
@@ -407,6 +411,11 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::o
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Links>::target -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cache_pattern -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cached_pattern -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::resources::Resources>::cached_shading -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -444,6 +453,10 @@ mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::interp::draw_page -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
 mainsheet-pdf-render: mainsheet_pdf_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-syntax: <(mainsheet_pdf_syntax::object::Name, mainsheet_pdf_syntax::object::Object) as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::inline_image -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)

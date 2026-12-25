@@ -1,6 +1,6 @@
 %PDF-1.7
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(there) [4 0 R /XYZ 0 150 null]] >> >> >>
+<< /Type /Catalog /Pages 2 0 R /Outlines 7 0 R /Names << /Dests << /Names [(there) [4 0 R /XYZ 0 150 null]] >> >> >>
 endobj
 2 0 obj
 << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] >>
@@ -23,17 +23,33 @@ stream
 1 1 0.6 rg 0 0 300 300 re f 0 0 0 rg 100 100 100 100 re f
 endstream
 endobj
+7 0 obj
+<< /Type /Outlines /First 8 0 R /Last 10 0 R /Count 3 >>
+endobj
+8 0 obj
+<< /Title (The first page) /Parent 7 0 R /First 9 0 R /Last 9 0 R /Next 10 0 R /Count 1 /Dest [3 0 R /Fit] >>
+endobj
+9 0 obj
+<< /Title (The second page, and a title of more than a piece) /Parent 8 0 R /Dest (there) >>
+endobj
+10 0 obj
+<< /Title <FEFF00500072006F006700720061006D> /Parent 7 0 R /Prev 8 0 R /A << /S /Launch /F (/bin/true) >> >>
+endobj
 xref
-0 7
+0 11
 0000000000 65535 f 
 0000000009 00000 n 
-0000000125 00000 n 
-0000000212 00000 n 
-0000000566 00000 n 
-0000000629 00000 n 
-0000000772 00000 n 
+0000000141 00000 n 
+0000000228 00000 n 
+0000000582 00000 n 
+0000000645 00000 n 
+0000000788 00000 n 
+0000000895 00000 n 
+0000000967 00000 n 
+0000001092 00000 n 
+0000001200 00000 n 
 trailer
-<< /Size 7 /Root 1 0 R >>
+<< /Size 11 /Root 1 0 R >>
 startxref
-879
+1325
 %%EOF

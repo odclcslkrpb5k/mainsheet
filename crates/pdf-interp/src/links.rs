@@ -2,7 +2,9 @@
 //! §12.6.4). Nothing here follows one. Only what leads to a page of this document or to an address
 //! is told apart; every other action is [`Target::Elsewhere`].
 
-use mainsheet_pdf_syntax::{Dict, Document, Object, Page};
+use std::collections::BTreeMap;
+
+use mainsheet_pdf_syntax::{Dict, Document, Object, Page, Ref};
 use mainsheet_raster::{Point, Transform};
 
 use crate::interp::{annots, device, page_extent};
@@ -74,20 +76,77 @@ impl Links {
     #[must_use]
     pub fn target(&self, doc: &Document<'_>, pages: &[Page], index: usize) -> Option<Target> {
         let (_, link) = self.links.get(index)?;
+        Some(Places::new(doc, pages).target(link).unwrap_or(Target::Elsewhere))
+    }
+}
+
+/// The places of a document that links and the outline lead to.
+pub(crate) struct Places<'d, 'a> {
+    doc: &'d Document<'a>,
+    pages: &'d [Page],
+    numbers: BTreeMap<Ref, usize>,
+}
+
+impl<'d, 'a> Places<'d, 'a> {
+    pub(crate) fn new(doc: &'d Document<'a>, pages: &'d [Page]) -> Self {
+        let mut numbers = BTreeMap::new();
+        for (index, page) in pages.iter().enumerate() {
+            if let Some(reference) = page.reference {
+                numbers.insert(reference, index);
+            }
+        }
+        Self { doc, pages, numbers }
+    }
+
+    /// Where `dict`, a link or an entry of the outline, leads: its `/Dest`, else its action. `None` if
+    /// it has neither.
+    pub(crate) fn target(&self, dict: &Dict) -> Option<Target> {
         let place = |dest: Option<&Object>| {
-            dest.and_then(|d| destination(doc, pages, d)).unwrap_or(Target::Elsewhere)
+            dest.and_then(|d| self.destination(d)).unwrap_or(Target::Elsewhere)
         };
-        if let Some(dest) = link.get(b"Dest") {
+        if let Some(dest) = dict.get(b"Dest") {
             return Some(place(Some(dest)));
         }
-        let Some(Object::Dict(action)) = link.get(b"A").and_then(|a| doc.resolve(a).ok()) else {
-            return Some(Target::Elsewhere);
-        };
+        let action = dict_at(self.doc, dict, b"A")?;
         Some(match action.name(b"S") {
             Some(b"GoTo") => place(action.get(b"D")),
-            Some(b"URI") => address(doc, &action).map_or(Target::Elsewhere, Target::Address),
+            Some(b"URI") => address(self.doc, &action).map_or(Target::Elsewhere, Target::Address),
             _ => Target::Elsewhere,
         })
+    }
+
+    /// The place `dest` names: written out, or by a name (§12.3.2.4).
+    fn destination(&self, dest: &Object) -> Option<Target> {
+        let Self { doc, pages, numbers } = self;
+        let given = doc.resolve(dest).ok()?;
+        let written = match given.as_name().or_else(|| given.as_string()) {
+            Some(name) => named(doc, name)?,
+            None => given,
+        };
+        let place = written.as_array()?;
+        let (page, shown_as) = (place.first()?, place.get(1).and_then(|o| doc.resolve(o).ok()));
+        let index = if let Object::Ref(r) = page {
+            *numbers.get(r)?
+        } else {
+            // By number, which is meant for other documents, but found.
+            usize::try_from(page.as_int()?).ok()?
+        };
+        let page = pages.get(index)?;
+        let number = |at: usize| place.get(at).and_then(|o| doc.resolve(o).ok())?.as_number();
+        // Where the top of the window goes, of §12.3.2.2's table 149; none for those that show all of it.
+        let (left, top) = match shown_as.as_ref().and_then(Object::as_name) {
+            Some(b"XYZ") => (number(2), number(3)),
+            Some(b"FitH" | b"FitBH") => (None, number(2)),
+            Some(b"FitR") => (number(2), number(5)),
+            _ => (None, None),
+        };
+        let top = top.and_then(|top| {
+            let (shown, _, _) = device(page, POINTS)?;
+            let (_, height) = page_extent(page)?;
+            let y = shown.apply(Point::new(left.unwrap_or(page.crop_box.x0), top)).y;
+            y.is_finite().then(|| y.clamp(0.0, height))
+        });
+        Some(Target::Page { page: index, top: top.unwrap_or(0.0) })
     }
 }
 
@@ -114,39 +173,6 @@ fn address(doc: &Document<'_>, action: &Dict) -> Option<Vec<u8>> {
     let mut whole = base.unwrap_or_default();
     whole.extend_from_slice(&own);
     Some(whole)
-}
-
-/// The place `dest` names: written out, or by a name (§12.3.2.4).
-fn destination(doc: &Document<'_>, pages: &[Page], dest: &Object) -> Option<Target> {
-    let given = doc.resolve(dest).ok()?;
-    let written = match given.as_name().or_else(|| given.as_string()) {
-        Some(name) => named(doc, name)?,
-        None => given,
-    };
-    let place = written.as_array()?;
-    let (page, shown_as) = (place.first()?, place.get(1).and_then(|o| doc.resolve(o).ok()));
-    let index = if let Object::Ref(r) = page {
-        pages.iter().position(|p| p.reference == Some(*r))?
-    } else {
-        // By number, which is meant for other documents, but found.
-        usize::try_from(page.as_int()?).ok()?
-    };
-    let page = pages.get(index)?;
-    let number = |at: usize| place.get(at).and_then(|o| doc.resolve(o).ok())?.as_number();
-    // Where the top of the window goes, of §12.3.2.2's table 149; none for those that show all of it.
-    let (left, top) = match shown_as.as_ref().and_then(Object::as_name) {
-        Some(b"XYZ") => (number(2), number(3)),
-        Some(b"FitH" | b"FitBH") => (None, number(2)),
-        Some(b"FitR") => (number(2), number(5)),
-        _ => (None, None),
-    };
-    let top = top.and_then(|top| {
-        let (shown, _, _) = device(page, POINTS)?;
-        let (_, height) = page_extent(page)?;
-        let y = shown.apply(Point::new(left.unwrap_or(page.crop_box.x0), top)).y;
-        y.is_finite().then(|| y.clamp(0.0, height))
-    });
-    Some(Target::Page { page: index, top: top.unwrap_or(0.0) })
 }
 
 /// The destination called `name`: from the tree of names, or the older dictionary.

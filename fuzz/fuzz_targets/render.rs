@@ -1,4 +1,4 @@
-//! Every page's links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
+//! The outline and every page's links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
 //!
 //! The budget is the renderer's only defence against time, so it is set small (about 4 M units,
 //! tens of milliseconds) and the soak gives this target a 2 s timeout: an input that still runs
@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use mainsheet_pdf_interp::{Links, Options, Viewport, render_page};
+use mainsheet_pdf_interp::{Links, Options, Viewport, outline, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 fuzz_target!(|data: &[u8]| {
@@ -32,6 +32,7 @@ fuzz_target!(|data: &[u8]| {
         max_pixels: 1 << 20,
         viewport: None,
     };
+    let _entries = outline(&doc, &pages);
     // The file's last bytes choose a viewport for every other page, as a zoomed viewer asks.
     let tail = |i: usize| u32::from(data.get(data.len().wrapping_sub(i)).copied().unwrap_or(0));
     let zoomed =

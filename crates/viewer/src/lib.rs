@@ -30,6 +30,7 @@ mod address;
 mod ask;
 mod check;
 mod clock;
+mod contents;
 mod document;
 mod hand;
 mod helper;
@@ -43,7 +44,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub use address::address;
-pub use document::{Document, Link, OpenError, Outcome};
+pub use document::{Document, Entry, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
 pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, View, opening_window};
 
@@ -85,6 +86,18 @@ pub fn links(
     let found = places.iter().map(|at| doc.link_at(page, *at)).collect();
     doc.close();
     Ok(found)
+}
+
+/// The outline of `bytes`, as the window shows it, through `spec`'s helper.
+///
+/// # Errors
+/// Why the document or its outline cannot be read.
+pub fn outline(spec: Spec, bytes: &[u8]) -> Result<Vec<Entry>, String> {
+    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| e.to_string())?;
+    let outline = doc.outline();
+    doc.close();
+    outline
 }
 
 /// What a format's viewer needs to know.

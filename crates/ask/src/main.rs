@@ -22,8 +22,13 @@
 //! It is a program of its own because of what a window with text takes: the toolkit reads the desktop's
 //! fonts, and links image decoders. The viewers stay free of both, and as fast to start as without.
 //!
-//! Exit status: 0 with a password; 1 when the user closed the window without one; 2 for bad
+//! With `--outline` before the rest it shows the document's outline instead, and says what is chosen there
+//! (`outline.rs`).
+//!
+//! Exit status: 0 with a password, or once the outline is closed; 1 when the user closed the window without one; 2 for bad
 //! arguments; 3 when there could be no window.
+
+mod outline;
 
 use std::process::ExitCode;
 
@@ -41,7 +46,7 @@ const EXIT_NO_WINDOW: u8 = 3;
 /// line of some 60 letters.
 const NAME_WIDTH: u16 = 420;
 
-/// The one stdout path: the password, to whoever asked.
+/// The one stdout path: the password or the entry chosen, to whoever asked.
 #[expect(clippy::disallowed_methods, reason = "the program's one output")]
 fn answer(password: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -61,18 +66,30 @@ fn warn(line: &str) {
 struct Args {
     parent: u32,
     name: String,
-    again: bool,
+    wanted: Wanted,
+}
+
+/// What the window is for.
+#[derive(Clone, Copy)]
+enum Wanted {
+    Password { again: bool },
+    Outline,
 }
 
 fn arguments() -> Option<Args> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (parent, name, again) = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice()
-    {
-        ["--parent", parent, "--name", name] => (*parent, *name, false),
-        ["--parent", parent, "--name", name, "--again"] => (*parent, *name, true),
-        _ => return None,
-    };
-    Some(Args { parent: parent.parse().ok()?, name: name.to_owned(), again })
+    let (parent, name, wanted) =
+        match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["--parent", parent, "--name", name] => {
+                (*parent, *name, Wanted::Password { again: false })
+            }
+            ["--parent", parent, "--name", name, "--again"] => {
+                (*parent, *name, Wanted::Password { again: true })
+            }
+            ["--outline", "--parent", parent, "--name", name] => (*parent, *name, Wanted::Outline),
+            _ => return None,
+        };
+    Some(Args { parent: parent.parse().ok()?, name: name.to_owned(), wanted })
 }
 
 /// Everything that can happen.
@@ -116,8 +133,8 @@ impl App for Ask {
 }
 
 fn main() -> ExitCode {
-    let Some(Args { parent, name, again }) = arguments() else {
-        warn("usage: mainsheet-ask --parent PID --name NAME [--again]");
+    let Some(Args { parent, name, wanted }) = arguments() else {
+        warn("usage: mainsheet-ask [--outline] --parent PID --name NAME [--again]");
         return ExitCode::from(EXIT_ARGUMENTS);
     };
     // It goes when the viewer does, even one that went before this line; and what is typed here stays
@@ -129,6 +146,18 @@ fn main() -> ExitCode {
         warn(&format!("cannot keep the password out of core dumps: {e:?}"));
         return ExitCode::from(EXIT_NO_WINDOW);
     }
+    let again = match wanted {
+        Wanted::Password { again } => again,
+        Wanted::Outline => {
+            return outline::show(&name).map_or_else(
+                |e| {
+                    warn(&e);
+                    ExitCode::from(EXIT_NO_WINDOW)
+                },
+                |()| ExitCode::SUCCESS,
+            );
+        }
+    };
     let given = std::rc::Rc::new(std::cell::Cell::new(false));
     let theirs = std::rc::Rc::clone(&given);
     let ran = run(Options::new("mainsheet"), move |program| {

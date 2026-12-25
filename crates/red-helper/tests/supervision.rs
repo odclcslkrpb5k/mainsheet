@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use mainsheet_viewer::{Deadlines, Link, Spec, check, links};
+use mainsheet_viewer::{Deadlines, Entry, Link, Spec, check, links, outline};
 
 #[expect(clippy::disallowed_types, reason = "a test bounds its own duration")]
 type Clock = std::time::Instant;
@@ -194,4 +194,23 @@ fn a_lie_about_a_link_is_not_followed() {
     }
     // Not a lie, but nothing to open; judged here, whatever the helper thinks of it.
     assert_eq!(ask(&[at(4)]), [Some(Link::Elsewhere)]);
+}
+
+#[test]
+fn a_lie_about_the_outline_is_an_error_or_harmless() {
+    let ask = |mode: &str| outline(spec(), format!("%PDF-red:{mode}").as_bytes());
+    let one = |depth, place| Entry { depth, title: "One".to_owned(), place };
+    assert_eq!(ask("good"), Ok(vec![one(0, Some((1, 5.0)))]));
+    // Deeper than there are levels, to a page that is not there.
+    assert_eq!(ask("outline-far"), Ok(vec![one(32, None)]));
+    for mode in ["outline-of-another", "outline-ends-early"] {
+        let why = ask(mode).unwrap_err();
+        assert!(why.contains("broke the protocol"), "{mode}: {why}");
+    }
+    // As many as are ever asked for, or none if that takes too long.
+    let start = Clock::now();
+    if let Ok(entries) = ask("outline-endless") {
+        assert_eq!(entries.len(), 1 << 14);
+    }
+    assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
 }
