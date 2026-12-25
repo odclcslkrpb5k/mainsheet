@@ -355,7 +355,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form ->
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> core::option::unwrap_failed (through core::ptr::drop_glue)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::annotation::{closure#4}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::annotation::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::draw_cell::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::masked::{closure#2}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::colour -> core::option::unwrap_failed (through core::ptr::drop_glue)

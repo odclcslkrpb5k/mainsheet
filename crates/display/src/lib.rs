@@ -28,7 +28,7 @@ use x11rb::protocol::Event as XEvent;
 use x11rb::protocol::shm::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeGCAux, ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux,
-    CreateWindowAux, EventMask, ImageFormat, PropMode, Rectangle, Window, WindowClass,
+    CreateWindowAux, EventMask, ImageFormat, KeyButMask, PropMode, Rectangle, Window, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -119,6 +119,13 @@ pub enum Event {
         x: i32,
         y: i32,
     },
+    /// The pointer is here, with no button of note down.
+    Move {
+        x: i32,
+        y: i32,
+    },
+    /// The pointer left the window.
+    Leave,
     /// The first button went up here.
     Release {
         x: i32,
@@ -133,11 +140,16 @@ pub enum Pointer {
     Usual,
     /// The page is being dragged: the arrows to every side.
     Dragging,
+    /// Over a link: the hand.
+    Hand,
 }
 
 /// The glyph of the arrows to every side in X's cursor font (`XC_fleur`, X11 `cursorfont.h`); its mask is
 /// the glyph after it, as for all of them.
 const FLEUR: u16 = 52;
+
+/// The pointing hand in the same font (`XC_hand2`).
+const HAND: u16 = 60;
 
 /// The keys the viewer acts on; everything else is ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,7 +327,8 @@ impl Display {
             | EventMask::KEY_PRESS
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
-            | EventMask::BUTTON1_MOTION
+            | EventMask::POINTER_MOTION
+            | EventMask::LEAVE_WINDOW
             | EventMask::STRUCTURE_NOTIFY;
         self.conn.create_window(
             DEPTH,
@@ -365,6 +378,7 @@ impl Display {
         let cursor = match pointer {
             Pointer::Usual => x11rb::NONE,
             Pointer::Dragging => self.glyph_cursor(FLEUR)?,
+            Pointer::Hand => self.glyph_cursor(HAND)?,
         };
         let change = ChangeWindowAttributesAux::new().cursor(cursor);
         self.conn.change_window_attributes(self.window, &change)?;
@@ -575,11 +589,13 @@ impl Display {
                 Some(Event::Release { x: e.event_x.into(), y: e.event_y.into() })
             }
             XEvent::MotionNotify(e) => {
-                Some(Event::Drag { x: e.event_x.into(), y: e.event_y.into() })
+                let (x, y) = (e.event_x.into(), e.event_y.into());
+                let first = u16::from(e.state) & u16::from(KeyButMask::BUTTON1) != 0;
+                Some(if first { Event::Drag { x, y } } else { Event::Move { x, y } })
             }
+            XEvent::LeaveNotify(_) => Some(Event::Leave),
             XEvent::KeyPress(e) => {
-                let shifted =
-                    u16::from(e.state) & u16::from(x11rb::protocol::xproto::KeyButMask::SHIFT) != 0;
+                let shifted = u16::from(e.state) & u16::from(KeyButMask::SHIFT) != 0;
                 self.keysym(e.detail, shifted)?.and_then(key_of).map(Event::Key)
             }
             XEvent::MappingNotify(_) => {

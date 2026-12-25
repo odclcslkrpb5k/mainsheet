@@ -14,8 +14,12 @@
 //! the viewer's requests one at a time, and render pages into the shared framebuffer. Nothing
 //! here makes a syscall; `main` does the lockdown and the reading and writing of frames.
 
-use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_bit};
-use mainsheet_pdf_interp::{Features, Options, RenderError, Viewport, page_extent, render_page};
+use std::cell::RefCell;
+
+use mainsheet_ipc::{Failure, MAX_ADDRESS, Piece, Refusal, Reply, Request, feature_bit};
+use mainsheet_pdf_interp::{
+    Features, Links, Options, RenderError, Target, Viewport, page_extent, render_page,
+};
 use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
 
 /// How far into the file `%PDF-` may start: the first KiB, as Acrobat, `PDFium` and `MuPDF`
@@ -37,6 +41,16 @@ const BYTES_PER_PIXEL: usize = 4;
 pub struct Session<'a> {
     doc: Document<'a>,
     pages: Vec<Page>,
+    links: RefCell<Option<Known>>,
+}
+
+/// What was last asked about links: a pointer that moves over a page asks again and again.
+#[derive(Debug)]
+struct Known {
+    page: u32,
+    links: Links,
+    /// Where one of them leads.
+    target: Option<(usize, Target)>,
 }
 
 /// Whether `bytes` start like a PDF within [`MAGIC_WINDOW`].
@@ -73,7 +87,7 @@ pub fn open<'a>(bytes: &'a [u8], password: &[u8]) -> Result<Session<'a>, Refusal
     if pages.is_empty() {
         return Err(Refusal::NoPages);
     }
-    Ok(Session { doc, pages })
+    Ok(Session { doc, pages, links: RefCell::new(None) })
 }
 
 /// The features' bits as the protocol numbers them.
@@ -131,6 +145,10 @@ impl Session<'_> {
                     None => Reply::Failed { id: page, why: Failure::TooLarge },
                 },
             }),
+            Request::LinkAt { page, x_milli, y_milli } => {
+                Some(self.link_at(page, f64::from(x_milli) / 1000.0, f64::from(y_milli) / 1000.0))
+            }
+            Request::Address { page, link, from } => Some(self.address(page, link, from)),
             Request::Render { id, page, dpi_milli, x, y, width, height } => {
                 let viewport = Viewport { x, y, width, height };
                 Some(match self.render(page, dpi_milli, viewport, framebuffer) {
@@ -138,6 +156,66 @@ impl Session<'_> {
                     Err(why) => Reply::Failed { id, why },
                 })
             }
+        }
+    }
+
+    /// Asks `question` of the links of `page`, read once however often it is asked about.
+    fn of_links<T>(&self, page: u32, question: impl FnOnce(&mut Known) -> T) -> Option<T> {
+        let place = self.page(page)?;
+        // Never busy: one request is answered at a time.
+        let mut known = self.links.try_borrow_mut().ok()?;
+        if known.as_ref().is_none_or(|k| k.page != page) {
+            self.doc.begin_render();
+            *known = Some(Known { page, links: Links::of(&self.doc, place), target: None });
+        }
+        let known = known.as_mut()?;
+        Some(question(known))
+    }
+
+    fn target<'k>(&self, known: &'k mut Known, link: usize) -> Option<&'k Target> {
+        if known.target.as_ref().is_none_or(|(of, _)| *of != link) {
+            self.doc.begin_render();
+            let target = known.links.target(&self.doc, &self.pages, link)?;
+            known.target = Some((link, target));
+        }
+        known.target.as_ref().map(|(_, target)| target)
+    }
+
+    fn link_at(&self, page: u32, x: f64, y: f64) -> Reply {
+        let answer = self.of_links(page, |known| {
+            let index = known.links.at(x, y)?;
+            let link = u32::try_from(index).ok()?;
+            let elsewhere = Reply::Elsewhere { page, link };
+            Some(match self.target(known, index)? {
+                Target::Page { page: to, top } => u32::try_from(*to).map_or(elsewhere, |to| {
+                    Reply::ToPage { page, link, to, top_milli: milli(*top) }
+                }),
+                Target::Address(address) => match u32::try_from(address.len()) {
+                    Ok(len) if (1..=MAX_ADDRESS).contains(&address.len()) => {
+                        Reply::ToAddress { page, link, len }
+                    }
+                    _ => elsewhere,
+                },
+                Target::Elsewhere => elsewhere,
+            })
+        });
+        match answer {
+            None => Reply::Failed { id: page, why: Failure::NoSuchPage },
+            Some(None) => Reply::NoLink { page },
+            Some(Some(reply)) => reply,
+        }
+    }
+
+    fn address(&self, page: u32, link: u32, from: u32) -> Reply {
+        let piece = self.of_links(page, |known| {
+            let link = usize::try_from(link).ok()?;
+            let Target::Address(address) = self.target(known, link)? else { return None };
+            Piece::first(address.get(usize::try_from(from).ok()?..)?)
+        });
+        match piece {
+            None => Reply::Failed { id: page, why: Failure::NoSuchPage },
+            Some(None) => Reply::Failed { id: page, why: Failure::BadRequest },
+            Some(Some(piece)) => Reply::Address(piece),
         }
     }
 

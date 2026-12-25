@@ -2,13 +2,14 @@
 //! itself down, the window opened at its final size, and the first page rendered and shown
 //! once (docs/plan.md §7). Then events, each burst handled with at most one render.
 
-use mainsheet_display::{BACKGROUND, Display, Event, Key, Pointer};
+use mainsheet_display::{BACKGROUND, Display, Event, Key};
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::Instant;
-use crate::document::{self, Document, OpenError, Outcome};
+use crate::document::{self, Document, Link, OpenError, Outcome};
+use crate::hand::Hand;
 use crate::helper::Spec;
-use crate::view::{Action, Hold, Layout, View, opening_window};
+use crate::view::{Action, Layout, View, opening_window};
 
 /// The placeholder for a page that cannot be shown, and its border: the viewer's own chrome,
 /// never pixels from the helper.
@@ -32,21 +33,6 @@ pub(crate) struct Options {
 enum Shown {
     Page { width: u32, height: u32, at: (i32, i32) },
     Placeholder { width: u32, height: u32, at: (i32, i32) },
-}
-
-/// The first button, held down: where it took hold of the page, how the page lay then, and where the
-/// pointer is now.
-#[derive(Debug, Clone, Copy)]
-struct Held {
-    at: (i32, i32),
-    hold: Hold,
-    now: (i32, i32),
-}
-
-impl Held {
-    fn new(at: (i32, i32), view: &View, size: (f64, f64)) -> Self {
-        Self { at, hold: view.hold(size), now: at }
-    }
 }
 
 fn microseconds(since: Instant) -> u128 {
@@ -90,24 +76,30 @@ pub(crate) fn run(
     let mut view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
     // The helper renders while the window manager maps the window; the frame is shown on the
     // first expose, when it can be seen. Pixels sent to a window not yet mapped are lost.
-    let mut shown = render(&mut display, &mut doc, &view, name)?;
+    let (mut shown, mut title) = render(&mut doc, &view, name);
+    set_title(&mut display, &title)?;
     let rendered = microseconds(started);
     let mut exposed = false;
-    let mut held: Option<Held> = None;
+    let mut hand = Hand::default();
     loop {
         let mut todo = Todo::default();
         while let Some(event) = display.next_event().map_err(|e| e.to_string())? {
-            handle(event, &mut display, &mut doc, &mut view, &mut held, &mut todo)?;
+            handle(event, &mut doc, &mut view, &mut hand, &mut todo);
         }
-        let Todo { rerender, mut represent, quit } = todo;
+        let Todo { rerender, mut represent, quit, trouble } = todo;
         if quit {
             doc.close();
             return Ok(());
         }
         if rerender {
-            shown = render(&mut display, &mut doc, &view, name)?;
+            (shown, title) = render(&mut doc, &view, name);
             represent |= exposed;
         }
+        if hand.look(&view, &mut doc) || rerender || trouble.is_some() {
+            set_title(&mut display, &trouble.or_else(|| hand.leads_to()).unwrap_or(title.clone()))?;
+        }
+        let pointer = hand.pointer(&view, &mut doc);
+        display.set_pointer(pointer).map_err(|e| e.to_string())?;
         if represent {
             show(&mut display, shown)?;
             if !exposed {
@@ -138,56 +130,43 @@ pub(crate) fn run(
 }
 
 /// What a burst of events leaves to be done, once for all of them.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Default)]
 struct Todo {
     rerender: bool,
     represent: bool,
     quit: bool,
+    /// What the user should know went wrong.
+    trouble: Option<String>,
 }
 
 /// Applies one event to the view.
-fn handle(
-    event: Event,
-    display: &mut Display,
-    doc: &mut Document,
-    view: &mut View,
-    held: &mut Option<Held>,
-    todo: &mut Todo,
-) -> Result<(), String> {
+fn handle(event: Event, doc: &mut Document, view: &mut View, hand: &mut Hand, todo: &mut Todo) {
     let before = view.clone();
     match event {
         Event::Close | Event::Key(Key::Quit) => todo.quit = true,
         Event::Expose => todo.represent = true,
         Event::Resized { width, height } => {
             view.resize((u32::from(width), u32::from(height)));
-            *held = held.map(|h| Held::new(h.now, view, doc.size(view.page())));
+            hand.regrip(view, doc);
         }
         Event::Key(key) => {
             view.act(action(key), doc.size(view.page()));
-            // What moved under the pointer is taken hold of anew, as it lies now.
-            *held = held.map(|h| Held::new(h.now, view, doc.size(view.page())));
+            hand.regrip(view, doc);
         }
-        Event::Press { x, y } => {
-            *held = Some(Held::new((x, y), view, doc.size(view.page())));
-        }
-        Event::Drag { x, y } => {
-            let size = doc.size(view.page());
-            if let Some(held) = held {
-                held.now = (x, y);
-                if view.can_pan(size) {
-                    let by = (x.saturating_sub(held.at.0), y.saturating_sub(held.at.1));
-                    view.drag(held.hold, by, size);
-                    display.set_pointer(Pointer::Dragging).map_err(|e| e.to_string())?;
-                }
+        Event::Press { x, y } => hand.press((x, y), view, doc),
+        Event::Drag { x, y } => hand.drag((x, y), view, doc),
+        Event::Move { x, y } => hand.moved(Some((x, y))),
+        Event::Leave => hand.moved(None),
+        Event::Release { .. } => match hand.release() {
+            Some(Link::Page { page, top }) => {
+                let size = doc.size(page);
+                view.jump(page, top, size);
             }
-        }
-        Event::Release { .. } => {
-            *held = None;
-            display.set_pointer(Pointer::Usual).map_err(|e| e.to_string())?;
-        }
+            Some(Link::Address(address)) => todo.trouble = crate::address::open(&address).err(),
+            Some(Link::Elsewhere) | None => {}
+        },
     }
     todo.rerender |= *view != before;
-    Ok(())
 }
 
 fn action(key: Key) -> Action {
@@ -206,20 +185,22 @@ fn action(key: Key) -> Action {
     }
 }
 
-/// Renders the current page into the framebuffer (or decides on a placeholder) and sets the
-/// title; [`show`] puts it on screen.
-fn render(
-    display: &mut Display,
-    doc: &mut Document,
-    view: &View,
-    name: &str,
-) -> Result<Shown, String> {
+/// The longest title: more than a window's bar shows.
+const MAX_TITLE: usize = 300;
+
+fn set_title(display: &mut Display, title: &str) -> Result<(), String> {
+    display.set_title(&crate::helper::sanitize(title, MAX_TITLE)).map_err(|e| e.to_string())
+}
+
+/// Renders the current page into the framebuffer (or decides on a placeholder), for [`show`] to put on
+/// screen; and the title that goes with it.
+fn render(doc: &mut Document, view: &View, name: &str) -> (Shown, String) {
     let page = view.page();
     let size = doc.size(page);
     let Layout { dpi_milli, viewport, dest } = view.layout(size);
     let position =
         format!("{name} — {}/{} — {}%", page.saturating_add(1), view.pages(), view.percent(size));
-    let (shown, title) = match doc.render(page, dpi_milli, viewport) {
+    match doc.render(page, dpi_milli, viewport) {
         Outcome::Rendered { width, height, features } => {
             let note = crate::describe(&features).map_or_else(String::new, |n| format!(" ({n})"));
             (Shown::Page { width, height, at: dest }, format!("{position}{note}"))
@@ -232,9 +213,7 @@ fn render(
             Shown::Placeholder { width: viewport.2, height: viewport.3, at: dest },
             format!("{position} — this page could not be drawn: {why}"),
         ),
-    };
-    display.set_title(&crate::helper::sanitize(&title, 300)).map_err(|e| e.to_string())?;
-    Ok(shown)
+    }
 }
 
 /// Draws `shown` and the background around it.

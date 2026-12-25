@@ -325,6 +325,7 @@ dependencies = [
  "mainsheet-display",
  "mainsheet-ipc",
  "mainsheet-sandbox",
+ "proptest",
 ]
 
 [[package]]

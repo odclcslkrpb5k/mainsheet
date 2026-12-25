@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use mainsheet_pdf_syntax::{Dict, Object, Page, Ref};
+use mainsheet_pdf_syntax::{Dict, Document, Object, Page, Ref};
 use mainsheet_raster::{Exhausted, Point, Transform};
 
 use super::{Form, GState, Interp, XObject, number_array};
@@ -68,6 +68,22 @@ fn upright(degrees: u16, x: f64, y: f64) -> Transform {
         .then(&Transform::new(1.0, 0.0, 0.0, 1.0, x, y))
 }
 
+/// The flags of the annotation `dict` (§12.5.3).
+fn flags(doc: &Document<'_>, dict: &Dict) -> i64 {
+    dict.get(b"F").and_then(|f| doc.resolve(f).ok()).and_then(|f| f.as_int()).unwrap_or(0)
+}
+
+/// Whether the annotation `dict` is not to be seen on a screen.
+pub(crate) fn unseen(doc: &Document<'_>, dict: &Dict) -> bool {
+    flags(doc, dict) & (HIDDEN | NO_VIEW) != 0
+}
+
+/// The rectangle of the annotation `dict`, if it has a sound one.
+pub(crate) fn rectangle(doc: &Document<'_>, dict: &Dict) -> Option<Bounds> {
+    let numbers = number_array(&doc.resolve(dict.get(b"Rect")?).ok()?)?;
+    in_order(<[f64; 4]>::try_from(numbers).ok()?)
+}
+
 impl Interp<'_, '_, '_> {
     /// Draws the page's annotations in the order they come, form fields last (as `PDFium`), each
     /// from the page's own transform `ctm`.
@@ -107,10 +123,8 @@ impl Interp<'_, '_, '_> {
         dict: &Dict,
         resources: &Rc<Resources>,
     ) -> Result<(), Exhausted> {
-        let get = |key: &[u8]| dict.get(key).and_then(|v| self.doc.resolve(v).ok());
-        let flags = get(b"F").and_then(|f| f.as_int()).unwrap_or(0);
         // A popup is a note's window, opened by hand.
-        if flags & (HIDDEN | NO_VIEW) != 0 || dict.name(b"Subtype") == Some(b"Popup") {
+        if unseen(self.doc, dict) || dict.name(b"Subtype") == Some(b"Popup") {
             return Ok(());
         }
         let Some(key) = self.appearance(dict) else {
@@ -126,8 +140,7 @@ impl Interp<'_, '_, '_> {
             }
             return Ok(());
         };
-        let rect = get(b"Rect").as_ref().and_then(number_array);
-        let rect = rect.and_then(|r| <[f64; 4]>::try_from(r).ok()).and_then(in_order);
+        let rect = rectangle(self.doc, dict);
         let form = self.appearance_form(key)?;
         let bbox = form.as_ref().and_then(|f| f.bbox).and_then(in_order);
         let (Some(rect), Some(form), Some(bbox)) = (rect, form, bbox) else {
@@ -135,7 +148,7 @@ impl Interp<'_, '_, '_> {
             return Ok(());
         };
         let mut place = fitted(bounds_of(bbox, &form.matrix), rect);
-        if flags & NO_ROTATE != 0 {
+        if flags(self.doc, dict) & NO_ROTATE != 0 {
             let [left, _, _, top] = rect;
             place = place.then(&upright(page.rotate, left, top));
         }

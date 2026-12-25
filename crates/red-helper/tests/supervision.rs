@@ -5,22 +5,25 @@
 
 use std::time::Duration;
 
-use mainsheet_viewer::{Deadlines, Spec, check};
+use mainsheet_viewer::{Deadlines, Link, Spec, check, links};
 
 #[expect(clippy::disallowed_types, reason = "a test bounds its own duration")]
 type Clock = std::time::Instant;
 
-/// The check report for a red helper in `mode`, with short deadlines.
-#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
-fn report(mode: &str) -> Vec<String> {
+fn spec() -> Spec {
     let second = Duration::from_secs(1);
-    let spec = Spec {
+    Spec {
         program: env!("CARGO_BIN_EXE_mainsheet-red-helper").into(),
         arena_mib: 64,
         deadlines: Deadlines { ready: second, open: second, render: second, geometry: second },
-    };
+    }
+}
+
+/// The check report for a red helper in `mode`, with short deadlines.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn report(mode: &str) -> Vec<String> {
     let start = Clock::now();
-    let lines = check(spec, format!("%PDF-red:{mode}").as_bytes(), 72).unwrap();
+    let lines = check(spec(), format!("%PDF-red:{mode}").as_bytes(), 72).unwrap();
     assert!(start.elapsed() < Duration::from_secs(15), "{mode}: took {:?}", start.elapsed());
     lines
 }
@@ -171,4 +174,24 @@ fn a_helper_started_again_must_see_the_same_document() {
         "{lines:?}"
     );
     assert!(has(&lines, "page 3: poisoned: the render helper failed too often"), "{lines:?}");
+}
+
+#[test]
+fn a_lie_about_a_link_is_not_followed() {
+    // (Its links are 100 points wide each.) A lie ends the helper and poisons the page: nothing on it is
+    // a link after that, the honest one neither.
+    let at = |link: u32| (f64::from(link) * 100.0 + 50.0, 5.0);
+    let ask = |places: &[(f64, f64)]| links(spec(), b"%PDF-red:good", 0, places).unwrap();
+    let honest = Some(Link::Address("http://a/".to_owned()));
+    assert_eq!(ask(&[at(5), at(5)]), [honest.clone(), honest]);
+    for (link, lie) in [
+        (0, "about another page"),
+        (1, "to a page that is not there"),
+        (2, "an address that ends early"),
+        (3, "an address longer than it said"),
+    ] {
+        assert_eq!(ask(&[at(link), at(5)]), [None, None], "{lie}");
+    }
+    // Not a lie, but nothing to open; judged here, whatever the helper thinks of it.
+    assert_eq!(ask(&[at(4)]), [Some(Link::Elsewhere)]);
 }

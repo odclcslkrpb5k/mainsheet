@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
 
-use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_names};
+use mainsheet_ipc::{Failure, MAX_ADDRESS, Refusal, Reply, Request, feature_names};
 use mainsheet_sandbox::memfd;
 
 use crate::ask::Password;
@@ -68,6 +68,17 @@ pub enum Outcome {
     Poisoned(String),
 }
 
+/// Where a link leads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Link {
+    /// To a page of the document, and how far down it as shown, in points.
+    Page { page: u32, top: f64 },
+    /// To an address that may be opened, exactly as it would be ([`crate::address`]).
+    Address(String),
+    /// To something that is not followed.
+    Elsewhere,
+}
+
 /// A helper on its way up, while the viewer connects to the display.
 #[derive(Debug)]
 pub(crate) struct Pending {
@@ -92,7 +103,25 @@ pub struct Document {
     pub encrypted: bool,
     poisoned: BTreeMap<u32, String>,
     sizes: BTreeMap<u32, (f64, f64)>,
+    /// The address last asked for, by its page and link: a pointer moving over a link asks often.
+    address: Option<((u32, u32), Link)>,
     next_id: u32,
+}
+
+/// A length in points as thousandths, within what a message can say.
+fn milli(points: f64) -> u32 {
+    let scaled = (points * 1000.0).round().clamp(0.0, f64::from(u32::MAX));
+    if scaled.is_nan() {
+        return 0;
+    }
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped above to 0..=u32::MAX"
+    )]
+    let v = scaled as u32;
+    v
 }
 
 /// The framebuffer's size in bytes.
@@ -154,6 +183,7 @@ impl Pending {
                         encrypted,
                         poisoned: BTreeMap::new(),
                         sizes: BTreeMap::new(),
+                        address: None,
                         next_id: 0,
                     });
                 }
@@ -259,6 +289,60 @@ impl Document {
         };
         self.sizes.insert(page, size);
         size
+    }
+
+    /// The link at `(x, y)` of `page`, in points from its top left as shown.
+    pub fn link_at(&mut self, page: u32, (x, y): (f64, f64)) -> Option<Link> {
+        if self.poisoned.contains_key(&page) {
+            return None;
+        }
+        let request = Request::LinkAt { page, x_milli: milli(x), y_milli: milli(y) };
+        match self.ask(page, request, self.spec.deadlines.geometry) {
+            Ok(Reply::NoLink { page: p }) if p == page => None,
+            Ok(Reply::ToPage { page: p, to, top_milli, .. }) if p == page && to < self.pages => {
+                Some(Link::Page { page: to, top: f64::from(top_milli) / 1000.0 })
+            }
+            Ok(Reply::ToAddress { page: p, link, len }) if p == page => {
+                self.address(page, link, len)
+            }
+            Ok(Reply::Elsewhere { page: p, .. }) if p == page => Some(Link::Elsewhere),
+            Ok(Reply::Failed { id, .. }) if id == page => None,
+            Err(_) => None,
+            Ok(other) => {
+                self.protocol_fault(page, &format!("{other:?} for a link"));
+                None
+            }
+        }
+    }
+
+    /// Fetches the address of `len` bytes that `link` of `page` names, and judges it.
+    fn address(&mut self, page: u32, link: u32, len: u32) -> Option<Link> {
+        if let Some((of, known)) = &self.address
+            && *of == (page, link)
+        {
+            return Some(known.clone());
+        }
+        let mut written = Vec::new();
+        let len = usize::try_from(len).ok().filter(|len| *len <= MAX_ADDRESS)?;
+        while written.len() < len {
+            let from = u32::try_from(written.len()).ok()?;
+            let request = Request::Address { page, link, from };
+            match self.ask(page, request, self.spec.deadlines.geometry) {
+                Ok(Reply::Address(piece))
+                    if piece.bytes().len() <= len.saturating_sub(written.len()) =>
+                {
+                    written.extend_from_slice(piece.bytes());
+                }
+                Err(_) => return None,
+                Ok(other) => {
+                    self.protocol_fault(page, &format!("{other:?} for an address"));
+                    return None;
+                }
+            }
+        }
+        let link_to = crate::address::address(&written).map_or(Link::Elsewhere, Link::Address);
+        self.address = Some(((page, link), link_to.clone()));
+        Some(link_to)
     }
 
     fn protocol_fault(&mut self, page: u32, what: &str) {

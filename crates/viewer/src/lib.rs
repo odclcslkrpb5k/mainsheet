@@ -26,10 +26,12 @@
 //! document's failure, reported, not the viewer's); 1 when it could not (no display, no
 //! helper, an unreadable file); 2 for bad arguments.
 
+mod address;
 mod ask;
 mod check;
 mod clock;
 mod document;
+mod hand;
 mod helper;
 mod image;
 mod render;
@@ -40,7 +42,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-pub use document::{Document, OpenError, Outcome};
+pub use address::address;
+pub use document::{Document, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
 pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, View, opening_window};
 
@@ -64,6 +67,24 @@ pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u
 /// Only when the viewer cannot set up.
 pub fn check(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> {
     check::run(spec, bytes.to_vec(), dpi)
+}
+
+/// The links at `places` of page `page` (from 0), each in points from its top left as shown, as the
+/// window finds them through `spec`'s helper.
+///
+/// # Errors
+/// Why the document cannot be opened.
+pub fn links(
+    spec: Spec,
+    bytes: &[u8],
+    page: u32,
+    places: &[(f64, f64)],
+) -> Result<Vec<Option<Link>>, String> {
+    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| e.to_string())?;
+    let found = places.iter().map(|at| doc.link_at(page, *at)).collect();
+    doc.close();
+    Ok(found)
 }
 
 /// What a format's viewer needs to know.

@@ -5,6 +5,9 @@
 # 2. a zoomed page dragged with the first button follows the pointer exactly: what was at a place is
 #    then as far from it as the pointer went;
 # 3. and stays where it was let go of, however the pointer moves after.
+# 4. over a link the title says where it leads; a click on one within the document goes there, one on an
+#    address hands exactly what the title said to `xdg-open`, and one on anything else, or a drag that
+#    began on a link, does nothing.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -14,6 +17,7 @@ viewer=$target_dir/release/mainsheet-pdf
 helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 probe=$target_dir/release/mainsheet-probe
 doc=corpus/raster/many-shapes.pdf
+links=corpus/fixtures/links.pdf
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
 if [[ "${1:-}" != --inside ]]; then
   [[ -x $viewer && -x $helper && -x $probe ]] || fail "build the release first (the gate's release build step)"
@@ -25,7 +29,12 @@ await() {
   local end=$((SECONDS + 10))
   until "$@"; do ((SECONDS < end)) || return 1; done
 }
-said=$(mktemp)
+scratch=$(mktemp -d)
+said=$scratch/said opened=$scratch/opened
+# What opens an address on the user's desktop, for as long as this runs.
+printf '#!/bin/sh\nprintf "%%s|" "$#" "$@" >>%s\n' "$opened" >"$scratch/xdg-open"
+chmod +x "$scratch/xdg-open"
+export PATH=$scratch:$PATH
 "$viewer" --helper "$helper" "$doc" >"$said" 2>&1 &
 window=$(timeout 30 xdotool search --sync --onlyvisible --name '^many-shapes.pdf' | tail -n1)
 [[ -n $window ]] || fail "no window: $(cat "$said")"
@@ -70,4 +79,40 @@ back() { [[ $(zoom) == "$fitted" ]]; }
 await back || fail "0 did not fit the page again: $(title)"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+
+# Links: three bands across the first page, 300 points square; from the top, an address, a place on the
+# second page, and a program to start.
+"$viewer" --helper "$helper" "$links" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^links.pdf' | tail -n1)
+[[ -n $window ]] || fail "no window for the links: $(cat "$said")"
+timeout 10 xdotool windowfocus --sync "$window"
+eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(X|Y|WIDTH|HEIGHT)=[0-9]+$')"
+over() { xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT * $1 / 6)); }
+titled() { [[ $(title) == "$1" ]]; }
+address="https://example.org/a%20b?c=\$(id)&d='e;f'"
+over 5
+await titled 'a link this viewer does not follow' || fail "over a link to a program the title is: $(title)"
+xdotool click 1
+over 1
+await titled "$address" || fail "over a link to an address the title is: $(title)"
+# A drag that begins there is not a click.
+xdotool mousedown 1
+over 2
+xdotool mouseup 1
+over 1
+await titled "$address" || fail "after a drag the title is: $(title)"
+[[ ! -e $opened ]] || fail "opened without a click on an address: $(cat "$opened")"
+xdotool click 1
+told() { [[ -e $opened && $(cat "$opened") == "1|$address|" ]]; }
+await told || fail "a click on the address opened: $(cat "$opened" 2>&1)"
+over 3
+await titled 'to page 2' || fail "over a link to page 2 the title is: $(title)"
+xdotool click 1
+there() { [[ $(title) == 'links.pdf'*' 2/2 '* ]]; }
+await there || fail "a click on the link to page 2 led to: $(title)"
+told || fail "more was opened than was clicked: $(cat "$opened")"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+rm -r "$scratch"
+printf 'window-check: links say where they lead, and lead there\n'
 printf 'window-check: zoom %s%% to %s%%, a drag of %s,%s, and back\n' "$fitted" "$zoomed" "$dx" "$dy"

@@ -165,6 +165,32 @@ impl View {
         full.0 > room(self.window.0) || full.1 > room(self.window.1)
     }
 
+    /// The place on the page under `at` (window pixels), in points from its top left as shown; `None`
+    /// beside the page.
+    #[must_use]
+    pub fn point(&self, at: (i32, i32), page: (f64, f64)) -> Option<(f64, f64)> {
+        let Layout { viewport: (x, y, width, height), dest, .. } = self.layout(page);
+        let scale = self.scale(page);
+        let axis = |at: i32, dest: i32, start: u32, length: u32| {
+            let inside = u32::try_from(at.checked_sub(dest)?).ok().filter(|v| *v < length)?;
+            // The middle of the pixel.
+            Some((f64::from(start) + f64::from(inside) + 0.5) / scale)
+        };
+        Some((axis(at.0, dest.0, x, width)?, axis(at.1, dest.1, y, height)?))
+    }
+
+    /// Goes to page `to`, whose size is `page`, with the place `top` points down it at the window's
+    /// top, or as near as it can be. A page that is not there is not gone to.
+    pub fn jump(&mut self, to: u32, top: f64, page: (f64, f64)) {
+        if to >= self.pages {
+            return;
+        }
+        let full = f64::from(self.full(page).1);
+        let end = (1.0 - f64::from(self.window.1) / full).max(0.0);
+        let top = if top.is_finite() { top / sane(page.1) } else { 0.0 };
+        self.go(to, (self.scroll.0, top.clamp(0.0, end)));
+    }
+
     /// Takes hold of the page, to [`View::drag`] it.
     #[must_use]
     pub fn hold(&self, page: (f64, f64)) -> Hold {

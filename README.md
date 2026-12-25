@@ -135,7 +135,7 @@ What M0 established:
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
-| M7 | Encryption, annotations, links, outline, text selection and search | annotations, and encrypted files, with a password if need be; the rest to come |
+| M7 | Encryption, annotations, links, outline, text selection and search | annotations, links, and encrypted files, with a password if need be; the rest to come |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
@@ -184,7 +184,9 @@ mainsheet --check -- document.pdf                             # render every pag
 Keys: Page Down / Space and Page Up / Backspace turn pages, Home and End go to the first and
 last, the arrows and the mouse wheel scroll (and turn pages at the ends), `+` and `-` zoom, `0`
 fits the page, `q` or Escape quits. While a page is larger than the window, drag it with the mouse. The
-title says the page and the zoom, in percent of the printed size. `--render` writes PNG unless the output ends in `.ppm` or
+title says the page and the zoom, in percent of the printed size. Over a link it says where that leads: a
+click goes there, or opens an `http`, `https` or `mailto` address with `xdg-open`, exactly as the title
+shows it. Nothing else a document may ask for is done. `--render` writes PNG unless the output ends in `.ppm` or
 `--format ppm` is given; `--output -` writes to stdout (never to a terminal).
 
 The thumbnailer follows the freedesktop thumbnailer convention (tumbler, KDE, GNOME). It is not

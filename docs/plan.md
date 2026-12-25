@@ -323,6 +323,13 @@ access, no lasting effect, and no denial of service beyond the page being poison
   uses libmagic. Each binary validates the magic again.
 - **Links.** Only `http`, `https` and `mailto` can be followed, and only by an explicit user action.
   Bidi and control characters are stripped from any URI or text that is shown or copied.
+  As built (M7): the viewer asks the helper what lies under the pointer (`Request::LinkAt`), fetches an
+  address in fixed frames, and judges it itself (`crates/viewer/src/address.rs`), since the helper may lie.
+  An address is refused if it names a user before the host (`https://bank.example@evil.example`), a host
+  that is not plain ASCII, or a `mailto:` field that could attach a file; what no address may contain is
+  percent-encoded. The window's title shows the result while the pointer is over the link, and that
+  very text is the one argument `xdg-open` gets. A press that moves more than 4 pixels is a drag and
+  follows nothing. Everything but addresses and places in the same document leads nowhere.
 - **Fuzzing.** Every decoder and the IPC decoder are fuzzed; the corpus is replayed as a stable
   test. Every parser has property tests (TS-16).
 

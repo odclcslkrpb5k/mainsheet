@@ -64,14 +64,17 @@ impl std::error::Error for Error {}
 /// The most of a password that is sent: no format reads more of one than 127 bytes (PDF 2.0).
 pub const MAX_PASSWORD: usize = 128;
 
-/// Bytes of a password in one frame, after the word that says how many of them count.
-const PASSWORD_BYTES: usize = FRAME - 8;
+/// The longest address of a link that is told: past what browsers and servers take in practice.
+pub const MAX_ADDRESS: usize = 4096;
 
-/// A piece of a password: at least one byte, at most [`PASSWORD_BYTES`].
+/// Bytes of text in one frame, after the word that says how many of them count.
+const PIECE_BYTES: usize = FRAME - 8;
+
+/// A piece of a password or an address: at least one byte, at most [`PIECE_BYTES`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Piece {
     len: u8,
-    bytes: [u8; PASSWORD_BYTES],
+    bytes: [u8; PIECE_BYTES],
 }
 
 impl fmt::Debug for Piece {
@@ -85,13 +88,18 @@ impl Piece {
     /// The pieces of the first [`MAX_PASSWORD`] bytes of `password`, in the order to send them.
     pub fn all(password: &[u8]) -> impl Iterator<Item = Self> + '_ {
         let counted = password.get(..MAX_PASSWORD).unwrap_or(password);
-        counted.chunks(PASSWORD_BYTES).map(|chunk| {
-            let mut bytes = [0; PASSWORD_BYTES];
-            for (slot, byte) in bytes.iter_mut().zip(chunk) {
-                *slot = *byte;
-            }
-            Self { len: u8::try_from(chunk.len()).unwrap_or(0), bytes }
-        })
+        counted.chunks(PIECE_BYTES).filter_map(Self::first)
+    }
+
+    /// The first piece of `text`: `None` if that is empty.
+    #[must_use]
+    pub fn first(text: &[u8]) -> Option<Self> {
+        let len = text.len().min(PIECE_BYTES);
+        let mut bytes = [0; PIECE_BYTES];
+        for (slot, byte) in bytes.iter_mut().zip(text) {
+            *slot = *byte;
+        }
+        u8::try_from(len).ok().filter(|len| *len > 0).map(|len| Self { len, bytes })
     }
 
     #[must_use]
@@ -99,8 +107,8 @@ impl Piece {
         self.bytes.get(..usize::from(self.len)).unwrap_or_default()
     }
 
-    fn encode(&self) -> Frame {
-        let mut out = frame(PASSWORD, [u32::from(self.len), 0, 0, 0, 0, 0, 0]);
+    fn encode(&self, kind: u8) -> Frame {
+        let mut out = frame(kind, [u32::from(self.len), 0, 0, 0, 0, 0, 0]);
         for (slot, byte) in out.iter_mut().skip(8).zip(self.bytes()) {
             *slot = *byte;
         }
@@ -110,10 +118,10 @@ impl Piece {
     /// The piece in a frame of the right kind: what is past its length must be zero.
     fn decode(f: &Frame, len: u32) -> Result<Self, Error> {
         let len = u8::try_from(len).map_err(|_e| Error::BadField)?;
-        if len == 0 || usize::from(len) > PASSWORD_BYTES {
+        if len == 0 || usize::from(len) > PIECE_BYTES {
             return Err(Error::BadField);
         }
-        let mut bytes = [0; PASSWORD_BYTES];
+        let mut bytes = [0; PIECE_BYTES];
         for (slot, byte) in bytes.iter_mut().zip(f.iter().skip(8)) {
             *slot = *byte;
         }
@@ -136,6 +144,11 @@ pub enum Request {
     /// Render the viewport `x, y, width, height` (device pixels from the top left) of `page` at
     /// `dpi_milli / 1000` dots per inch into the framebuffer, `width × 4` bytes a row, BGRX.
     Render { id: u32, page: u32, dpi_milli: u32, x: u32, y: u32, width: u32, height: u32 },
+    /// Which link lies at a point of `page`, in thousandths of a point from the top left of the
+    /// page as shown, and where it leads.
+    LinkAt { page: u32, x_milli: u32, y_milli: u32 },
+    /// The address of `link` of `page` (as [`Reply::ToAddress`] numbered it), from byte `from` on.
+    Address { page: u32, link: u32, from: u32 },
     /// Exit.
     Quit,
 }
@@ -182,7 +195,18 @@ pub enum Reply {
     /// Render `id` is in the framebuffer: `width × height` pixels. `features` names what the
     /// page used that is not drawn yet ([`FEATURES`]); `work` is the budget it spent.
     Rendered { id: u32, width: u32, height: u32, features: u32, work: u64 },
-    /// Request `id` (a render) or the geometry request for page `id` failed.
+    /// No link lies at that point of `page`.
+    NoLink { page: u32 },
+    /// Link `link` of `page` leads to page `to` of this document, `top_milli` thousandths of a point
+    /// down it as shown.
+    ToPage { page: u32, link: u32, to: u32, top_milli: u32 },
+    /// Link `link` of `page` leads to an address of `len` bytes: 1 to [`MAX_ADDRESS`].
+    ToAddress { page: u32, link: u32, len: u32 },
+    /// Link `link` of `page` leads to something no viewer follows.
+    Elsewhere { page: u32, link: u32 },
+    /// A piece of an address.
+    Address(Piece),
+    /// Request `id` (a render) or the request about page `id` failed.
     Failed { id: u32, why: Failure },
 }
 
@@ -273,6 +297,8 @@ const GEOMETRY: u8 = 2;
 const RENDER: u8 = 3;
 const QUIT: u8 = 4;
 const PASSWORD: u8 = 5;
+const LINK_AT: u8 = 6;
+const ADDRESS: u8 = 7;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -281,6 +307,11 @@ const REFUSED: u8 = 3;
 const GEOMETRY_REPLY: u8 = 4;
 const RENDERED: u8 = 5;
 const FAILED: u8 = 6;
+const NO_LINK: u8 = 7;
+const TO_PAGE: u8 = 8;
+const TO_ADDRESS: u8 = 9;
+const ELSEWHERE: u8 = 10;
+const ADDRESS_REPLY: u8 = 11;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
@@ -290,12 +321,16 @@ impl Request {
     #[must_use]
     pub fn encode(&self) -> Frame {
         match *self {
-            Self::Password(piece) => piece.encode(),
+            Self::Password(piece) => piece.encode(PASSWORD),
             Self::Go => frame(GO, [0; WORDS]),
             Self::Geometry { page } => frame(GEOMETRY, [page, 0, 0, 0, 0, 0, 0]),
             Self::Render { id, page, dpi_milli, x, y, width, height } => {
                 frame(RENDER, [id, page, dpi_milli, x, y, width, height])
             }
+            Self::LinkAt { page, x_milli, y_milli } => {
+                frame(LINK_AT, [page, x_milli, y_milli, 0, 0, 0, 0])
+            }
+            Self::Address { page, link, from } => frame(ADDRESS, [page, link, from, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -319,6 +354,14 @@ impl Request {
             }),
             QUIT => spare_zero(&w, 0).map(|()| Self::Quit),
             PASSWORD => Piece::decode(f, w0).map(Self::Password),
+            LINK_AT => {
+                spare_zero(&w, 3)?;
+                Ok(Self::LinkAt { page: w0, x_milli: w1, y_milli: w2 })
+            }
+            ADDRESS => {
+                spare_zero(&w, 3)?;
+                Ok(Self::Address { page: w0, link: w1, from: w2 })
+            }
             other => Err(Error::UnknownKind(other)),
         }
     }
@@ -386,6 +429,13 @@ impl Reply {
                 let (lo, hi) = halves(work);
                 frame(RENDERED, [id, width, height, features, lo, hi, 0])
             }
+            Self::NoLink { page } => frame(NO_LINK, [page, 0, 0, 0, 0, 0, 0]),
+            Self::ToPage { page, link, to, top_milli } => {
+                frame(TO_PAGE, [page, link, to, top_milli, 0, 0, 0])
+            }
+            Self::ToAddress { page, link, len } => frame(TO_ADDRESS, [page, link, len, 0, 0, 0, 0]),
+            Self::Elsewhere { page, link } => frame(ELSEWHERE, [page, link, 0, 0, 0, 0, 0]),
+            Self::Address(piece) => piece.encode(ADDRESS_REPLY),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
         }
     }
@@ -428,6 +478,21 @@ impl Reply {
                 spare_zero(&w, 2)?;
                 Failure::from_code(w1).map(|why| Self::Failed { id: w0, why })
             }
+            NO_LINK => spare_zero(&w, 1).map(|()| Self::NoLink { page: w0 }),
+            TO_PAGE => {
+                spare_zero(&w, 4)?;
+                Ok(Self::ToPage { page: w0, link: w1, to: w2, top_milli: w3 })
+            }
+            TO_ADDRESS => {
+                spare_zero(&w, 3)?;
+                let longest = u32::try_from(MAX_ADDRESS).unwrap_or(0);
+                if !(1..=longest).contains(&w2) {
+                    return Err(Error::BadField);
+                }
+                Ok(Self::ToAddress { page: w0, link: w1, len: w2 })
+            }
+            ELSEWHERE => spare_zero(&w, 2).map(|()| Self::Elsewhere { page: w0, link: w1 }),
+            ADDRESS_REPLY => Piece::decode(f, w0).map(Self::Address),
             other => Err(Error::UnknownKind(other)),
         }
     }

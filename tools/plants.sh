@@ -260,11 +260,23 @@ plant_expert_charsets_swapped() {
 }
 plant_drag_forgotten_by_the_window() {
   # The window does not ask to hear of the pointer while the button is down.
-  sed -i '/^            | EventMask::BUTTON1_MOTION$/d' crates/display/src/lib.rs
+  sed -i '/^            | EventMask::POINTER_MOTION$/d' crates/display/src/lib.rs
 }
 plant_drag_from_the_last_place() {
   # Each step counts from where the page was taken hold of, to a page already moved.
-  sed -i 's/^                    view\.drag(held\.hold, by, size);$/&\n                    held.hold = view.hold(size);/' crates/viewer/src/run.rs
+  sed -i 's/^            view\.drag(held\.hold, by, size);$/&\n            held.hold = view.hold(size);/' crates/viewer/src/hand.rs
+}
+plant_address_not_judged() {
+  # The viewer takes the helper's word for an address.
+  sed -i 's/^        let link_to = crate::address::address(&written).map_or(Link::Elsewhere, Link::Address);$/        let link_to = Link::Address(String::from_utf8_lossy(\&written).into_owned());/' crates/viewer/src/document.rs
+}
+plant_address_with_a_name_before_the_host() {
+  # `https://bank.example@evil.example/` passes for an address at the bank.
+  sed -i 's/"-_\.:\[\]"\.contains(c)/"-_.:[]@".contains(c)/' crates/viewer/src/address.rs
+}
+plant_link_followed_after_a_drag() {
+  # Letting go after a drag counts as a click on what the drag began on.
+  sed -i 's/^        self\.held\.take()\.filter(|held| !held\.dragged)?\.link$/        self.held.take()?.link/' crates/viewer/src/hand.rs
 }
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
@@ -300,7 +312,7 @@ plant_keys_uncharged() {
   sed -i 's/^pub(crate) const KEY_WORK: usize = 1024;$/pub(crate) const KEY_WORK: usize = 1024 \/ 512;/' crates/pdf-syntax/src/security.rs
 }
 plant_hidden_annotation_shown() {
-  sed -i 's/if flags & (HIDDEN | NO_VIEW) != 0 ||/if flags \& (HIDDEN >> 1 | NO_VIEW) != 0 ||/' crates/pdf-interp/src/interp/annots.rs
+  sed -i 's/^    flags(doc, dict) & (HIDDEN | NO_VIEW) != 0$/    flags(doc, dict) \& (HIDDEN >> 1 | NO_VIEW) != 0/' crates/pdf-interp/src/interp/annots.rs
 }
 plant_appearance_matrix_ignored() {
   sed -i 's/fitted(bounds_of(bbox, &form\.matrix), rect)/fitted(bounds_of(bbox, \&Transform::IDENTITY), rect)/' crates/pdf-interp/src/interp/annots.rs
@@ -618,7 +630,7 @@ plant_helper_lockdown_reordered() {
   sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/pdf-render/src/main.rs
 }
 plant_frame_before_expose() {
-  sed -i 's/^    let mut shown = render(&mut display, &mut doc, &view, name)?;$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
+  sed -i 's/^    let (mut shown, mut title) = render(&mut doc, &view, name);$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
 }
 plant_dispatcher_reads_past_a_kib() {
   sed -i 's/-N1024 \/dev\/fd\/3/-N2048 \/dev\/fd\/3/' bin/mainsheet

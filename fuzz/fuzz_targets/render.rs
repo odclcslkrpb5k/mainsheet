@@ -1,4 +1,4 @@
-//! Every page rendered under a small budget: the interpreter and the raster core on any bytes.
+//! Every page's links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
 //!
 //! The budget is the renderer's only defence against time, so it is set small (about 4 M units,
 //! tens of milliseconds) and the soak gives this target a 2 s timeout: an input that still runs
@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use mainsheet_pdf_interp::{Options, Viewport, render_page};
+use mainsheet_pdf_interp::{Links, Options, Viewport, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 fuzz_target!(|data: &[u8]| {
@@ -37,6 +37,12 @@ fuzz_target!(|data: &[u8]| {
     let zoomed =
         Viewport { x: tail(1) * 7, y: tail(2) * 7, width: tail(3) + 1, height: tail(4) + 1 };
     for (i, page) in pages.iter().take(4).enumerate() {
+        let links = Links::of(&doc, page);
+        let _place = links.at(f64::from(tail(1)), f64::from(tail(2)));
+        // Where the first few lead: an answer is asked for one link at a time.
+        for index in 0..4 {
+            let _target = links.target(&doc, &pages, index);
+        }
         let options = Options { viewport: (i % 2 == 1).then_some(zoomed), ..options };
         if let Ok(rendered) = render_page(&doc, page, &options) {
             assert!(

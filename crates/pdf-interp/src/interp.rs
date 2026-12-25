@@ -23,7 +23,7 @@ use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
-mod annots;
+pub(crate) mod annots;
 mod mask;
 mod text;
 mod tiling;
@@ -139,7 +139,7 @@ impl std::error::Error for RenderError {}
 /// page whose size is not a whole number of pixels has its partial pixels at the right and
 /// bottom. (Rounding the corner instead moved the whole page by up to a pixel: measured on a
 /// page 860 points tall at 300 dpi, 2026-12-20.)
-fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
+pub(crate) fn device(page: &Page, dpi: f64) -> Option<(Transform, u32, u32)> {
     let s = dpi / 72.0 * page.user_unit;
     let base = match page.rotate {
         90 => Transform::new(0.0, s, s, 0.0, 0.0, 0.0),

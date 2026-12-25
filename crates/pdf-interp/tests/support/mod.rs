@@ -24,6 +24,11 @@ pub(crate) fn document_from(page: &str, objects: &[Vec<u8>]) -> Vec<u8> {
         format!("<< /Type /Page /Parent 2 0 R {page} >>").into_bytes(),
     ];
     bodies.extend(objects.iter().cloned());
+    whole(&bodies)
+}
+
+/// A document of these objects, numbered from 1; the first is the catalog.
+pub(crate) fn whole(bodies: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, body) in bodies.iter().enumerate() {

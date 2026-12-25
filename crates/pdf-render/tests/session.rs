@@ -123,3 +123,41 @@ fn every_interpreter_feature_has_a_protocol_bit() {
     let names: Vec<&str> = feature_names(bits).collect();
     assert_eq!(names, FEATURES);
 }
+
+#[test]
+fn links_are_told_by_where_they_are_and_addresses_in_pieces() {
+    let long = format!("https://example.org/{}", "x".repeat(50));
+    let link = |rect: &str, action: &str| format!("<< /Subtype /Link /Rect [{rect}] {action} >>");
+    let annots = [
+        link("0 0 10 10", &format!("/A << /S /URI /URI ({long}) >>")),
+        link("10 0 20 10", "/Dest [3 0 R /XYZ 0 15 0]"),
+        link("20 0 30 10", "/A << /S /Launch /F (x) >>"),
+        link("30 0 40 10", &format!("/A << /S /URI /URI (x:{}) >>", "y".repeat(4095))),
+    ];
+    let bytes = pdf(&format!("/MediaBox [0 0 50 20] /Annots [{}]", annots.concat()), "");
+    let session = open(&bytes, b"").unwrap();
+    let ask = |request| session.handle(request, &mut []).unwrap();
+    let at = |x: u32| ask(Request::LinkAt { page: 0, x_milli: x * 1000, y_milli: 15_500 });
+    let len = u32::try_from(long.len()).unwrap();
+    assert_eq!(at(5), Reply::ToAddress { page: 0, link: 0, len });
+    assert_eq!(at(15), Reply::ToPage { page: 0, link: 1, to: 0, top_milli: 5000 });
+    assert_eq!(at(25), Reply::Elsewhere { page: 0, link: 2 });
+    assert_eq!(at(35), Reply::Elsewhere { page: 0, link: 3 }, "4097 bytes: too long to tell");
+    assert_eq!(at(45), Reply::NoLink { page: 0 });
+    let mut told = Vec::new();
+    while told.len() < long.len() {
+        let from = u32::try_from(told.len()).unwrap();
+        let reply = ask(Request::Address { page: 0, link: 0, from });
+        let Reply::Address(piece) = reply else { panic!("{reply:?}") };
+        told.extend_from_slice(piece.bytes());
+    }
+    assert_eq!(told, long.as_bytes());
+    // Past its end, of a link without one, of a link that is not there; of no page.
+    for (link, from) in [(0, len), (1, 0), (9, 0)] {
+        let reply = ask(Request::Address { page: 0, link, from });
+        assert_eq!(reply, Reply::Failed { id: 0, why: Failure::BadRequest }, "{link} {from}");
+    }
+    let nowhere = Reply::Failed { id: 7, why: Failure::NoSuchPage };
+    assert_eq!(ask(Request::LinkAt { page: 7, x_milli: 0, y_milli: 0 }), nowhere);
+    assert_eq!(ask(Request::Address { page: 7, link: 0, from: 0 }), nowhere);
+}

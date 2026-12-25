@@ -2,10 +2,14 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, MAX_PASSWORD, Piece, Refusal, Reply, Request,
-    feature_bit, feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_PASSWORD, Piece, Refusal, Reply,
+    Request, feature_bit, feature_names,
 };
 use proptest::prelude::*;
+
+fn longest_address() -> u32 {
+    u32::try_from(MAX_ADDRESS).unwrap_or(0)
+}
 
 fn request() -> impl Strategy<Value = Request> {
     prop_oneof![
@@ -20,6 +24,12 @@ fn request() -> impl Strategy<Value = Request> {
             width,
             height
         }),
+        any::<[u32; 3]>().prop_map(|[page, x_milli, y_milli]| Request::LinkAt {
+            page,
+            x_milli,
+            y_milli
+        }),
+        any::<[u32; 3]>().prop_map(|[page, link, from]| Request::Address { page, link, from }),
         Just(Request::Quit),
     ]
 }
@@ -58,6 +68,18 @@ fn reply() -> impl Strategy<Value = Reply> {
             }
         ),
         (any::<u32>(), failure).prop_map(|(id, why)| Reply::Failed { id, why }),
+        any::<u32>().prop_map(|page| Reply::NoLink { page }),
+        any::<[u32; 4]>().prop_map(|[page, link, to, top_milli]| Reply::ToPage {
+            page,
+            link,
+            to,
+            top_milli
+        }),
+        (any::<[u32; 2]>(), 1..=longest_address())
+            .prop_map(|([page, link], len)| Reply::ToAddress { page, link, len }),
+        any::<[u32; 2]>().prop_map(|[page, link]| Reply::Elsewhere { page, link }),
+        proptest::collection::vec(any::<u8>(), 1..60)
+            .prop_filter_map("empty", |text| Piece::first(&text).map(Reply::Address)),
     ]
 }
 
@@ -202,4 +224,20 @@ fn a_piece_says_how_long_it_is_and_no_more() {
     assert_eq!(changed(5, 1), Err(Error::BadField), "257 bytes and more");
     assert_eq!(changed(4, 2), Err(Error::SpareNotZero), "a byte past its end");
     assert_eq!(changed(31, 1), Err(Error::SpareNotZero));
+}
+
+#[test]
+fn an_address_has_a_length_within_reason() {
+    for (len, good) in
+        [(0, false), (1, true), (longest_address(), true), (longest_address() + 1, false)]
+    {
+        let f = Reply::ToAddress { page: 1, link: 2, len }.encode();
+        let want = if good {
+            Ok(Reply::ToAddress { page: 1, link: 2, len })
+        } else {
+            Err(Error::BadField)
+        };
+        assert_eq!(Reply::decode(&f), want, "{len}");
+    }
+    assert_eq!(Piece::first(b""), None);
 }

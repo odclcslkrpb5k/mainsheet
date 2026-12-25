@@ -366,3 +366,57 @@ fn the_zoom_is_in_percent_of_the_printed_size() {
     // The largest page there is, in the smallest window: not nothing.
     assert_eq!(View::new(1, (1, 1)).percent((1e9, 1e9)), 1);
 }
+
+#[test]
+fn a_place_in_the_window_is_a_place_on_the_page() {
+    // Fitted: 984 px high, 8 px from the top, in the middle across.
+    let mut view = View::new(2, (800, 1000));
+    let Layout { viewport, dest, .. } = view.layout(LETTER);
+    let scale = 984.0 / 792.0;
+    let (left, top) = dest;
+    let (x, y) = view.point((left + 100, top + 200), LETTER).unwrap();
+    assert!((x - 100.5 / scale).abs() < 1e-9 && (y - 200.5 / scale).abs() < 1e-9, "{x}, {y}");
+    let right = left + i32::try_from(viewport.2).unwrap();
+    for beside in [(left - 1, 500), (right, 500), (400, top - 1), (400, 992), (-5, -5)] {
+        assert_eq!(view.point(beside, LETTER), None, "{beside:?}");
+    }
+    assert!(
+        view.point((left, top), LETTER).is_some() && view.point((right - 1, 991), LETTER).is_some()
+    );
+    // Zoomed and scrolled: counted from the viewport's corner.
+    for _ in 0..4 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let corner = view.layout(LETTER).viewport;
+    let (x, y) = view.point((0, 0), LETTER).unwrap();
+    let scale = scale * 1.25_f64.powi(4);
+    assert!((x - (f64::from(corner.0) + 0.5) / scale).abs() < 1e-9, "{x}");
+    assert!((y - (f64::from(corner.1) + 0.5) / scale).abs() < 1e-9, "{y}");
+}
+
+#[test]
+fn a_jump_puts_the_place_at_the_top_or_as_near_as_it_can_be() {
+    let mut view = View::new(3, (800, 600));
+    view.jump(2, 300.0, LETTER);
+    assert_eq!((view.page(), view.layout(LETTER).viewport.1), (2, 0), "all of a fitted page shows");
+    for _ in 0..4 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let scale = letter_fit() * 1.25_f64.powi(4);
+    view.jump(1, 300.0, LETTER);
+    let top = view.layout(LETTER).viewport.1;
+    assert_eq!(view.page(), 1);
+    assert!((f64::from(top) - 300.0 * scale).abs() <= 1.0, "{top}");
+    view.jump(0, 791.0, LETTER);
+    let l = view.layout(LETTER);
+    assert!((f64::from(l.viewport.1 + 600) - (792.0 * scale).ceil()).abs() <= 1.0, "{l:?}");
+    // Down from there turns the page, as at any page's end.
+    view.act(Action::Down, LETTER);
+    assert_eq!(view.page(), 1);
+    // No page, no number.
+    let before = view.clone();
+    view.jump(3, 0.0, LETTER);
+    assert_eq!(view, before);
+    view.jump(1, f64::NAN, LETTER);
+    assert_eq!(view.layout(LETTER).viewport.1, 0);
+}

@@ -8,7 +8,7 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Failure, Frame, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Refusal, Reply, Request};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys;
@@ -182,6 +182,29 @@ fn main() {
                 let n = usize::try_from(pixels).unwrap_or(usize::MAX).min(bytes.len());
                 bytes.iter_mut().take(n).for_each(|b| *b = 0x80);
                 send(&Reply::Rendered { id, width, height, features: 0, work: 1 });
+            }
+            // Six links side by side, each its own lie, 100 points wide; the last is honest.
+            Request::LinkAt { page, x_milli, .. } => send(&match x_milli / 100_000 {
+                0 => Reply::ToAddress { page: page + 1, link: 0, len: 5 },
+                1 => Reply::ToPage { page, link: 1, to: PAGES, top_milli: 0 },
+                2 => Reply::ToAddress { page, link: 2, len: 30 },
+                3 => Reply::ToAddress { page, link: 3, len: 10 },
+                4 => Reply::ToAddress { page, link: 4, len: 18 },
+                _ => Reply::ToAddress { page, link: 5, len: 9 },
+            }),
+            Request::Address { page, link, from } => {
+                let text: &[u8] = match link {
+                    // Runs out before the length it gave; longer than that; not one to follow.
+                    2 => b"https://a.example/",
+                    3 => b"https://a.example/x",
+                    4 => b"file:///etc/passwd",
+                    _ => b"http://a/",
+                };
+                let rest = usize::try_from(from).ok().and_then(|from| text.get(from..));
+                match rest.and_then(Piece::first) {
+                    Some(piece) => send(&Reply::Address(piece)),
+                    None => send(&Reply::Failed { id: page, why: Failure::BadRequest }),
+                }
             }
             Request::Password(_) | Request::Go | Request::Quit => {}
         }
