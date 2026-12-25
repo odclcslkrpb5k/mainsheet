@@ -58,6 +58,13 @@ pub struct Layout {
     pub dest: (i32, i32),
 }
 
+/// The page as it lay under the pointer when it was taken hold of: what a drag is measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hold {
+    /// The viewport's top left then, in page pixels.
+    start: (u32, u32),
+}
+
 /// The navigation state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
@@ -138,11 +145,59 @@ impl View {
         fit * ZOOM_STEP.powi(self.zoom)
     }
 
+    /// The zoom in percent of the page's printed size (96 pixels an inch), at least 1.
+    #[must_use]
+    pub fn percent(&self, page: (f64, f64)) -> u32 {
+        pixels((self.scale(page) / OPENING_PIXELS_PER_POINT * 100.0).round())
+    }
+
+    /// The page's size in whole pixels at the present scale.
+    fn full(&self, page: (f64, f64)) -> (u32, u32) {
+        let scale = self.scale(page);
+        (pixels(sane(page.0) * scale), pixels(sane(page.1) * scale))
+    }
+
+    /// Whether `page` is larger than the window, so that there is something to drag into it.
+    #[must_use]
+    pub fn can_pan(&self, page: (f64, f64)) -> bool {
+        let full = self.full(page);
+        let room = |window: u32| window.saturating_sub(2 * MARGIN);
+        full.0 > room(self.window.0) || full.1 > room(self.window.1)
+    }
+
+    /// Takes hold of the page, to [`View::drag`] it.
+    #[must_use]
+    pub fn hold(&self, page: (f64, f64)) -> Hold {
+        let (x, y, _, _) = self.layout(page).viewport;
+        Hold { start: (x, y) }
+    }
+
+    /// Moves the page held at `hold` by `by` pixels from where it was then, and no further than its
+    /// edges: always counted from there, so that the page stays under the pointer however many steps
+    /// the way has. A side that fits the window stays in the middle.
+    pub fn drag(&mut self, hold: Hold, by: (i32, i32), page: (f64, f64)) {
+        let full = self.full(page);
+        let side = |full: u32, window: u32, start: u32, by: i32, scroll: f64| {
+            if full <= window.saturating_sub(2 * MARGIN) {
+                return scroll;
+            }
+            let last = full.saturating_sub(window.clamp(1, FRAMEBUFFER_SIDE));
+            let to = i64::from(start).saturating_sub(i64::from(by)).clamp(0, i64::from(last));
+            // The middle of the pixel, so that `layout` finds this one again.
+            let to = f64::from(u32::try_from(to).unwrap_or(0));
+            if to > 0.0 { (to + 0.5) / f64::from(full) } else { 0.0 }
+        };
+        self.scroll = (
+            side(full.0, self.window.0, hold.start.0, by.0, self.scroll.0),
+            side(full.1, self.window.1, hold.start.1, by.1, self.scroll.1),
+        );
+    }
+
     /// Where page `page` (its size in points) goes in the window, now.
     #[must_use]
     pub fn layout(&self, page: (f64, f64)) -> Layout {
         let scale = self.scale(page);
-        let full = (pixels(sane(page.0) * scale), pixels(sane(page.1) * scale));
+        let full = self.full(page);
         let axis = |full: u32, window: u32, scroll: f64| -> (u32, u32, i32) {
             let room = window.saturating_sub(2 * MARGIN);
             if full <= room {

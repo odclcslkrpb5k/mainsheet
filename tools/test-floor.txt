@@ -48,4 +48,4 @@ mainsheet-raster::raster 51
 mainsheet-red-helper::supervision 12
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
-mainsheet-viewer::view 16
+mainsheet-viewer::view 20

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Gate step: the window under a hand, with the release programs, under Xvfb:
+#   ./dev tools/window-check
+# 1. the title says the page and the zoom, and follows `+` and `0`;
+# 2. a zoomed page dragged with the first button follows the pointer exactly: what was at a place is
+#    then as far from it as the pointer went;
+# 3. and stays where it was let go of, however the pointer moves after.
+# What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+target_dir=${CARGO_TARGET_DIR:-target}
+viewer=$target_dir/release/mainsheet-pdf
+helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+probe=$target_dir/release/mainsheet-probe
+doc=corpus/raster/many-shapes.pdf
+fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
+if [[ "${1:-}" != --inside ]]; then
+  [[ -x $viewer && -x $helper && -x $probe ]] || fail "build the release first (the gate's release build step)"
+  exec timeout 170 tools/xrun "$0" --inside
+fi
+
+# Until COMMAND succeeds, for 10 s.
+await() {
+  local end=$((SECONDS + 10))
+  until "$@"; do ((SECONDS < end)) || return 1; done
+}
+said=$(mktemp)
+"$viewer" --helper "$helper" "$doc" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^many-shapes.pdf' | tail -n1)
+[[ -n $window ]] || fail "no window: $(cat "$said")"
+title() { xdotool getwindowname "$window"; }
+zoom() { title | sed -nE 's/^many-shapes\.pdf .* 1\/1 .* ([0-9]+)%$/\1/p'; }
+timeout 10 xdotool windowfocus --sync "$window"
+
+fitted=$(zoom)
+[[ $fitted =~ ^[0-9]+$ ]] || fail "the title does not say the page and the zoom: $(title)"
+for _ in 1 2 3 4; do xdotool key plus; done
+# Four steps of a quarter more each; the fitted one was rounded too.
+zoomed=$((fitted * 625 / 256))
+near() { local now; now=$(zoom); ((now >= zoomed - 3 && now <= zoomed + 3)); }
+await near || fail "four times + took the zoom from $fitted% to $(zoom)%, not about $zoomed%"
+
+# A grid of places about the window's middle, and the same as far on as the pointer will go.
+# (The window is some 280 pixels a side.)
+eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(X|Y|WIDTH|HEIGHT)=[0-9]+$')"
+mx=$((X + WIDTH / 2)) my=$((Y + HEIGHT / 2)) dx=-70 dy=45
+here=() there=()
+for ((i = -4; i <= 4; i++)); do
+  for ((j = -4; j <= 4; j++)); do
+    here+=("$((mx + 12 * i)),$((my + 11 * j))")
+    there+=("$((mx + 12 * i + dx)),$((my + 11 * j + dy))")
+  done
+done
+before=$("$probe" pixels "${here[@]}")
+(($(tr ' ' '\n' <<<"$before" | sort -u | wc -l) >= 3)) || fail "the page is too plain there to see it move"
+unmoved=$("$probe" pixels "${there[@]}")
+[[ $unmoved != "$before" ]] || fail "the page looks the same where it is going"
+xdotool mousemove "$mx" "$my" mousedown 1
+for ((s = 1; s <= 10; s++)); do xdotool mousemove $((mx + dx * s / 10)) $((my + dy * s / 10)); done
+followed() { [[ $("$probe" pixels "${there[@]}") == "$before" ]]; }
+await followed || fail "the page did not follow the pointer"
+xdotool mouseup 1 mousemove $((mx + 60)) $((my + 60)) mousemove "$mx" "$my"
+xdotool sync 2>/dev/null || true
+timeout 0.5 tail -f /dev/null || true
+followed || fail "the page moved after it was let go of"
+
+xdotool key 0
+back() { [[ $(zoom) == "$fitted" ]]; }
+await back || fail "0 did not fit the page again: $(title)"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+printf 'window-check: zoom %s%% to %s%%, a drag of %s,%s, and back\n' "$fitted" "$zoomed" "$dx" "$dy"

@@ -298,3 +298,71 @@ fn a_page_note_separates_what_is_missing_from_what_was_drawn_differently() {
         Some("not drawn yet: font-missing; damaged, drawn as far as it could be read")
     );
 }
+
+#[test]
+fn a_dragged_page_stays_under_the_pointer_to_the_pixel() {
+    let mut view = View::new(1, (800, 600));
+    for _ in 0..6 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let corner = |v: &View| (v.layout(LETTER).viewport.0, v.layout(LETTER).viewport.1);
+    let start = corner(&view);
+    let hold = view.hold(LETTER);
+    // There by many steps, whole pixels each: up and to the left shows more of the right and bottom.
+    for step in 0..=100 {
+        view.drag(hold, (-step, -2 * step), LETTER);
+        let step = u32::try_from(step).unwrap();
+        assert_eq!(corner(&view), (start.0 + step, start.1 + 2 * step), "after {step}");
+    }
+    view.drag(hold, (0, 0), LETTER);
+    assert_eq!(corner(&view), start, "and back");
+}
+
+#[test]
+fn a_drag_ends_at_the_pages_edges_and_never_turns_it() {
+    let mut view = View::new(3, (800, 600));
+    view.act(Action::NextPage, LETTER);
+    for _ in 0..6 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let hold = view.hold(LETTER);
+    view.drag(hold, (i32::MAX, i32::MAX), LETTER);
+    assert_eq!((view.layout(LETTER).viewport.0, view.layout(LETTER).viewport.1), (0, 0));
+    view.drag(hold, (i32::MIN, i32::MIN), LETTER);
+    let end = view.layout(LETTER).viewport;
+    let scale = letter_fit() * 1.25_f64.powi(6);
+    assert_eq!(f64::from(end.0 + end.2), (612.0 * scale).ceil());
+    assert_eq!(f64::from(end.1 + end.3), (792.0 * scale).ceil());
+    assert_eq!(view.page(), 1);
+}
+
+#[test]
+fn a_side_that_fits_is_not_dragged() {
+    let mut view = View::new(1, (800, 600));
+    assert!(!view.can_pan(LETTER));
+    let before = view.layout(LETTER);
+    view.drag(view.hold(LETTER), (50, 50), LETTER);
+    assert_eq!(view.layout(LETTER), before);
+    // One step in, only the height is too much for the window.
+    view.act(Action::ZoomIn, LETTER);
+    assert!(view.can_pan(LETTER));
+    let before = view.layout(LETTER);
+    view.drag(view.hold(LETTER), (-50, -50), LETTER);
+    let after = view.layout(LETTER);
+    assert_eq!((after.viewport.0, after.dest), (before.viewport.0, before.dest));
+    assert_eq!(after.viewport.1, before.viewport.1 + 50);
+}
+
+#[test]
+fn the_zoom_is_in_percent_of_the_printed_size() {
+    // A Letter page at 96 pixels an inch is 1056 high; so much window, and the margins, is 100%.
+    let mut view = View::new(1, (2000, 1056 + 2 * MARGIN));
+    assert_eq!(view.percent(LETTER), 100);
+    view.act(Action::ZoomIn, LETTER);
+    assert_eq!(view.percent(LETTER), 125);
+    view.act(Action::ZoomOut, LETTER);
+    view.act(Action::ZoomOut, LETTER);
+    assert_eq!(view.percent(LETTER), 80);
+    // The largest page there is, in the smallest window: not nothing.
+    assert_eq!(View::new(1, (1, 1)).percent((1e9, 1e9)), 1);
+}

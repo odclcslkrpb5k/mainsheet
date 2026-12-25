@@ -183,7 +183,8 @@ mainsheet --check -- document.pdf                             # render every pag
 
 Keys: Page Down / Space and Page Up / Backspace turn pages, Home and End go to the first and
 last, the arrows and the mouse wheel scroll (and turn pages at the ends), `+` and `-` zoom, `0`
-fits the page, `q` or Escape quits. `--render` writes PNG unless the output ends in `.ppm` or
+fits the page, `q` or Escape quits. While a page is larger than the window, drag it with the mouse. The
+title says the page and the zoom, in percent of the printed size. `--render` writes PNG unless the output ends in `.ppm` or
 `--format ppm` is given; `--output -` writes to stdout (never to a terminal).
 
 The thumbnailer follows the freedesktop thumbnailer convention (tumbler, KDE, GNOME). It is not

@@ -258,6 +258,14 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_drag_forgotten_by_the_window() {
+  # The window does not ask to hear of the pointer while the button is down.
+  sed -i '/^            | EventMask::BUTTON1_MOTION$/d' crates/display/src/lib.rs
+}
+plant_drag_from_the_last_place() {
+  # Each step counts from where the page was taken hold of, to a page already moved.
+  sed -i 's/^                    view\.drag(held\.hold, by, size);$/&\n                    held.hold = view.hold(size);/' crates/viewer/src/run.rs
+}
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
 }

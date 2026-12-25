@@ -156,6 +156,7 @@ step "tests" tests
 step "release build" release_build
 step "dispatcher" tools/test-dispatcher
 step "time to first frame (counters, under Xvfb)" tools/ttff-check
+step "keys and mouse (under Xvfb)" tools/window-check
 step "asking for a password (under Xvfb)" tools/ask-check
 step "panic and overflow behaviour (CP-3)" tools/cp3
 step "sandbox proof (glibc and static musl)" tools/sandbox-proof

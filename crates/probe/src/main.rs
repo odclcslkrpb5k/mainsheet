@@ -1,6 +1,7 @@
 //! The screen probe (docs/plan.md §7), after Cartouche's: run it under Xvfb (`tools/xrun`).
 //!
 //!   mainsheet-probe grab FILE.png                  the screen as it is now
+//!   mainsheet-probe pixels X,Y...                  the colour at each place, rrggbb, on a line
 //!   mainsheet-probe launch N -- PROGRAM ARGS...    time PROGRAM, N times, from spawn to its
 //!                                                  final frame on screen
 //!
@@ -153,6 +154,26 @@ fn grab(file: &str) -> Result<(), String> {
     std::fs::write(file, png::encode(w, h, &rgb)).map_err(|e| e.to_string())
 }
 
+fn pixels(places: &[&str]) -> Result<(), String> {
+    let screen = Screen::open()?;
+    let rows = screen.rows(screen.whole, 1)?;
+    let colours: Result<Vec<String>, String> = places
+        .iter()
+        .map(|place| {
+            let (across, down) =
+                place.split_once(',').ok_or_else(|| format!("not X,Y: {place}"))?;
+            let number = |v: &str| v.parse::<usize>().map_err(|e| format!("{place}: {e}"));
+            let (across, down) = (number(across)?, number(down)?);
+            let row = rows.get(down).map(|r| r.as_chunks::<4>().0);
+            let [b, g, r, _] =
+                row.and_then(|r| r.get(across)).ok_or_else(|| format!("no {place}"))?;
+            Ok(format!("{r:02x}{g:02x}{b:02x}"))
+        })
+        .collect();
+    say(&colours?.join(" "));
+    Ok(())
+}
+
 fn launch(n: usize, program: &[String]) -> Result<(), String> {
     let screen = Screen::open()?;
     let blank = screen.rows(screen.whole, 1)?;
@@ -199,11 +220,15 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["grab", file] => grab(file),
+        ["pixels", places @ ..] if !places.is_empty() => pixels(places),
         ["launch", n, "--", ..] => match n.parse() {
             Ok(n) => launch(n, args.get(3..).unwrap_or_default()),
             Err(e) => Err(e.to_string()),
         },
-        _ => Err("usage: mainsheet-probe grab FILE.png | launch N -- PROGRAM ARGS...".to_owned()),
+        _ => Err(
+            "usage: mainsheet-probe grab FILE.png | pixels X,Y... | launch N -- PROGRAM ARGS..."
+                .to_owned(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

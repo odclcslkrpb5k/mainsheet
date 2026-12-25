@@ -42,7 +42,7 @@ use std::process::ExitCode;
 
 pub use document::{Document, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
-pub use view::{Action, FRAMEBUFFER_SIDE, Layout, MARGIN, View, opening_window};
+pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, View, opening_window};
 
 /// Renders page `page` (from 0) of `bytes` at `dpi` through `spec`'s helper, as a PNG file.
 ///

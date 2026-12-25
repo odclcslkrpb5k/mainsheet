@@ -2,13 +2,13 @@
 //! itself down, the window opened at its final size, and the first page rendered and shown
 //! once (docs/plan.md §7). Then events, each burst handled with at most one render.
 
-use mainsheet_display::{BACKGROUND, Display, Event, Key};
+use mainsheet_display::{BACKGROUND, Display, Event, Key, Pointer};
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::Instant;
 use crate::document::{self, Document, OpenError, Outcome};
 use crate::helper::Spec;
-use crate::view::{Action, Layout, View, opening_window};
+use crate::view::{Action, Hold, Layout, View, opening_window};
 
 /// The placeholder for a page that cannot be shown, and its border: the viewer's own chrome,
 /// never pixels from the helper.
@@ -32,6 +32,21 @@ pub(crate) struct Options {
 enum Shown {
     Page { width: u32, height: u32, at: (i32, i32) },
     Placeholder { width: u32, height: u32, at: (i32, i32) },
+}
+
+/// The first button, held down: where it took hold of the page, how the page lay then, and where the
+/// pointer is now.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    at: (i32, i32),
+    hold: Hold,
+    now: (i32, i32),
+}
+
+impl Held {
+    fn new(at: (i32, i32), view: &View, size: (f64, f64)) -> Self {
+        Self { at, hold: view.hold(size), now: at }
+    }
 }
 
 fn microseconds(since: Instant) -> u128 {
@@ -78,24 +93,13 @@ pub(crate) fn run(
     let mut shown = render(&mut display, &mut doc, &view, name)?;
     let rendered = microseconds(started);
     let mut exposed = false;
+    let mut held: Option<Held> = None;
     loop {
-        let (mut rerender, mut represent, mut quit) = (false, false, false);
+        let mut todo = Todo::default();
         while let Some(event) = display.next_event().map_err(|e| e.to_string())? {
-            match event {
-                Event::Close | Event::Key(Key::Quit) => quit = true,
-                Event::Expose => represent = true,
-                Event::Resized { width, height } => {
-                    view.resize((u32::from(width), u32::from(height)));
-                    rerender = true;
-                }
-                Event::Key(key) => {
-                    let before = view.clone();
-                    let size = doc.size(view.page());
-                    view.act(action(key), size);
-                    rerender |= view != before;
-                }
-            }
+            handle(event, &mut display, &mut doc, &mut view, &mut held, &mut todo)?;
         }
+        let Todo { rerender, mut represent, quit } = todo;
         if quit {
             doc.close();
             return Ok(());
@@ -133,6 +137,59 @@ pub(crate) fn run(
     }
 }
 
+/// What a burst of events leaves to be done, once for all of them.
+#[derive(Debug, Clone, Copy, Default)]
+struct Todo {
+    rerender: bool,
+    represent: bool,
+    quit: bool,
+}
+
+/// Applies one event to the view.
+fn handle(
+    event: Event,
+    display: &mut Display,
+    doc: &mut Document,
+    view: &mut View,
+    held: &mut Option<Held>,
+    todo: &mut Todo,
+) -> Result<(), String> {
+    let before = view.clone();
+    match event {
+        Event::Close | Event::Key(Key::Quit) => todo.quit = true,
+        Event::Expose => todo.represent = true,
+        Event::Resized { width, height } => {
+            view.resize((u32::from(width), u32::from(height)));
+            *held = held.map(|h| Held::new(h.now, view, doc.size(view.page())));
+        }
+        Event::Key(key) => {
+            view.act(action(key), doc.size(view.page()));
+            // What moved under the pointer is taken hold of anew, as it lies now.
+            *held = held.map(|h| Held::new(h.now, view, doc.size(view.page())));
+        }
+        Event::Press { x, y } => {
+            *held = Some(Held::new((x, y), view, doc.size(view.page())));
+        }
+        Event::Drag { x, y } => {
+            let size = doc.size(view.page());
+            if let Some(held) = held {
+                held.now = (x, y);
+                if view.can_pan(size) {
+                    let by = (x.saturating_sub(held.at.0), y.saturating_sub(held.at.1));
+                    view.drag(held.hold, by, size);
+                    display.set_pointer(Pointer::Dragging).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        Event::Release { .. } => {
+            *held = None;
+            display.set_pointer(Pointer::Usual).map_err(|e| e.to_string())?;
+        }
+    }
+    todo.rerender |= *view != before;
+    Ok(())
+}
+
 fn action(key: Key) -> Action {
     match key {
         Key::NextPage => Action::NextPage,
@@ -160,7 +217,8 @@ fn render(
     let page = view.page();
     let size = doc.size(page);
     let Layout { dpi_milli, viewport, dest } = view.layout(size);
-    let position = format!("{name} — {}/{}", page.saturating_add(1), view.pages());
+    let position =
+        format!("{name} — {}/{} — {}%", page.saturating_add(1), view.pages(), view.percent(size));
     let (shown, title) = match doc.render(page, dpi_milli, viewport) {
         Outcome::Rendered { width, height, features } => {
             let note = crate::describe(&features).map_or_else(String::new, |n| format!(" ({n})"));

@@ -27,8 +27,8 @@ use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
 use x11rb::protocol::Event as XEvent;
 use x11rb::protocol::shm::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ChangeGCAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
-    ImageFormat, PropMode, Rectangle, Window, WindowClass,
+    Atom, AtomEnum, ChangeGCAux, ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux,
+    CreateWindowAux, EventMask, ImageFormat, PropMode, Rectangle, Window, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -109,7 +109,35 @@ pub enum Event {
     },
     /// The window manager asked the window to close.
     Close,
+    /// The first button went down here, in pixels from the window's top left.
+    Press {
+        x: i32,
+        y: i32,
+    },
+    /// The pointer is here, with the first button down; outside the window too.
+    Drag {
+        x: i32,
+        y: i32,
+    },
+    /// The first button went up here.
+    Release {
+        x: i32,
+        y: i32,
+    },
 }
+
+/// What the pointer looks like over the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pointer {
+    /// The desktop's usual one.
+    Usual,
+    /// The page is being dragged: the arrows to every side.
+    Dragging,
+}
+
+/// The glyph of the arrows to every side in X's cursor font (`XC_fleur`, X11 `cursorfont.h`); its mask is
+/// the glyph after it, as for all of them.
+const FLEUR: u16 = 52;
 
 /// The keys the viewer acts on; everything else is ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +249,7 @@ pub struct Display {
     width: u16,
     height: u16,
     mapped: bool,
+    pointer: Pointer,
     counters: Counters,
 }
 
@@ -271,6 +300,7 @@ impl Display {
             width: 0,
             height: 0,
             mapped: false,
+            pointer: Pointer::Usual,
             counters: Counters { round_trips_before_map: 1, ..Counters::default() },
         })
     }
@@ -284,6 +314,8 @@ impl Display {
         let events = EventMask::EXPOSURE
             | EventMask::KEY_PRESS
             | EventMask::BUTTON_PRESS
+            | EventMask::BUTTON_RELEASE
+            | EventMask::BUTTON1_MOTION
             | EventMask::STRUCTURE_NOTIFY;
         self.conn.create_window(
             DEPTH,
@@ -320,6 +352,50 @@ impl Display {
         self.height = height;
         self.mapped = true;
         Ok(())
+    }
+
+    /// Changes what the pointer looks like over the window.
+    ///
+    /// # Errors
+    /// [`Error`] if the connection fails.
+    pub fn set_pointer(&mut self, pointer: Pointer) -> Result<(), Error> {
+        if pointer == self.pointer {
+            return Ok(());
+        }
+        let cursor = match pointer {
+            Pointer::Usual => x11rb::NONE,
+            Pointer::Dragging => self.glyph_cursor(FLEUR)?,
+        };
+        let change = ChangeWindowAttributesAux::new().cursor(cursor);
+        self.conn.change_window_attributes(self.window, &change)?;
+        if cursor != x11rb::NONE {
+            // The window keeps it.
+            self.conn.free_cursor(cursor)?;
+        }
+        self.pointer = pointer;
+        Ok(())
+    }
+
+    /// A cursor from the server's own font, black with a white edge.
+    fn glyph_cursor(&self, glyph: u16) -> Result<u32, Error> {
+        let (font, cursor) = (self.conn.generate_id()?, self.conn.generate_id()?);
+        let (black, white) = (0, u16::MAX);
+        self.conn.open_font(font, b"cursor")?;
+        self.conn.create_glyph_cursor(
+            cursor,
+            font,
+            font,
+            glyph,
+            glyph.saturating_add(1),
+            black,
+            black,
+            black,
+            white,
+            white,
+            white,
+        )?;
+        self.conn.close_font(font)?;
+        Ok(cursor)
     }
 
     /// Shares the framebuffer memfd with the server (it maps it read-only).
@@ -489,11 +565,18 @@ impl Display {
                 Some(Event::Close)
             }
             XEvent::ButtonPress(e) => match e.detail {
+                1 => Some(Event::Press { x: e.event_x.into(), y: e.event_y.into() }),
                 // Buttons 4 and 5 are the wheel's up and down.
                 4 => Some(Event::Key(Key::Up)),
                 5 => Some(Event::Key(Key::Down)),
                 _ => None,
             },
+            XEvent::ButtonRelease(e) if e.detail == 1 => {
+                Some(Event::Release { x: e.event_x.into(), y: e.event_y.into() })
+            }
+            XEvent::MotionNotify(e) => {
+                Some(Event::Drag { x: e.event_x.into(), y: e.event_y.into() })
+            }
             XEvent::KeyPress(e) => {
                 let shifted =
                     u16::from(e.state) & u16::from(x11rb::protocol::xproto::KeyButMask::SHIFT) != 0;
