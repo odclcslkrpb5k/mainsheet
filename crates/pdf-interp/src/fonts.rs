@@ -94,7 +94,14 @@ enum Kind {
         resources: Option<Object>,
     },
     /// Codes from a `CMap`, through CIDs.
-    Composite { cmap: CMap, to_glyph: CidToGlyph, widths: Vec<(u32, u32, f64)>, default_width: f64 },
+    Composite {
+        cmap: CMap,
+        to_glyph: CidToGlyph,
+        widths: Vec<Metrics<1>>,
+        default_width: f64,
+        /// Only of a font whose `CMap` writes downwards.
+        vertical: Option<Vertical>,
+    },
 }
 
 /// How a CID becomes a glyph index.
@@ -115,10 +122,22 @@ enum CidToGlyph {
 /// thousand at most).
 const MAX_WIDTH_ENTRIES: usize = 65_536;
 
-/// A CID font's widths (§9.7.4.3): ranges of CIDs and their width, sorted by first CID.
-fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> {
+/// What the CIDs from the first to the second measure, in thousandths: `N` numbers.
+type Metrics<const N: usize> = (u32, u32, [f64; N]);
+
+/// Where the middle top of a glyph lies and how far it goes along, in vertical writing, where a font does
+/// not say (§9.7.4.3, `/DW2`).
+const USUAL_VERTICAL: [f64; 2] = [880.0, -1000.0];
+
+/// A CID font's measures (§9.7.4.3), sorted by first CID: `/W`, a width for each, or `/W2`, the three
+/// numbers of vertical writing.
+fn read_cid_metrics<const N: usize>(
+    doc: &Document<'_>,
+    cid_font: &Dict,
+    key: &[u8],
+) -> Vec<Metrics<N>> {
     let mut out = Vec::new();
-    let Some(Object::Array(items)) = cid_font.get(b"W").and_then(|w| doc.resolve(w).ok()) else {
+    let Some(Object::Array(items)) = cid_font.get(key).and_then(|w| doc.resolve(w).ok()) else {
         return out;
     };
     let mut i = 0usize;
@@ -127,15 +146,20 @@ fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> 
     let int = |o: Option<&Object>| {
         resolved(o).and_then(|v| v.as_int()).and_then(|v| u32::try_from(v).ok())
     };
-    let number = |o: Option<&Object>| resolved(o).and_then(|v| v.as_number());
+    // `N` numbers from `at` on, if all are there.
+    let numbers = |of: &[Object], at: usize| -> Option<[f64; N]> {
+        let own = of.get(at..at.checked_add(N)?)?;
+        let read: Option<Vec<f64>> = own.iter().map(|o| resolved(Some(o))?.as_number()).collect();
+        read?.try_into().ok()
+    };
     while let Some(first) = int(items.get(i)) {
         match items.get(i.saturating_add(1)).map(|o| doc.resolve(o).unwrap_or(Object::Null)) {
             Some(Object::Array(ws)) => {
                 // No more than the entries still allowed, however long the array.
                 let room = MAX_WIDTH_ENTRIES.saturating_add(1).saturating_sub(out.len());
-                for (k, w) in ws.iter().take(room).enumerate() {
+                for (k, one) in ws.as_chunks::<N>().0.iter().take(room).enumerate() {
                     let cid = first.saturating_add(u32::try_from(k).unwrap_or(u32::MAX));
-                    if let Some(w) = number(Some(w)) {
+                    if let Some(w) = numbers(one, 0) {
                         out.push((cid, cid, w));
                     }
                 }
@@ -143,12 +167,12 @@ fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> 
             }
             Some(_) => {
                 let (Some(last), Some(w)) =
-                    (int(items.get(i.saturating_add(1))), number(items.get(i.saturating_add(2))))
+                    (int(items.get(i.saturating_add(1))), numbers(&items, i.saturating_add(2)))
                 else {
                     break;
                 };
                 out.push((first, last, w));
-                i = i.saturating_add(3);
+                i = i.saturating_add(2).saturating_add(N);
             }
             None => break,
         }
@@ -158,6 +182,29 @@ fn read_cid_widths(doc: &Document<'_>, cid_font: &Dict) -> Vec<(u32, u32, f64)> 
     }
     out.sort_by_key(|e| e.0);
     out
+}
+
+/// What `metrics` has for `cid`.
+fn metrics_of<const N: usize>(metrics: &[Metrics<N>], cid: u32) -> Option<[f64; N]> {
+    let i = metrics.partition_point(|m| m.0 <= cid);
+    metrics.get(i.checked_sub(1)?).filter(|m| cid <= m.1).map(|m| m.2)
+}
+
+/// How a font is written from the top down (§9.7.4.3): for ranges of CIDs, how far each goes along (up, so
+/// a negative number) and where its middle top lies from its origin, and the same for all others.
+#[derive(Debug)]
+struct Vertical {
+    metrics: Vec<Metrics<3>>,
+    /// The height of the middle top, and how far along.
+    usual: [f64; 2],
+}
+
+/// What a glyph written downwards measures, in thousandths: how far it goes along, and where the point that
+/// stands on the line lies from its origin.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Downwards {
+    pub(crate) along: f64,
+    pub(crate) from: (f64, f64),
 }
 
 /// A font program, parsed once.
@@ -468,10 +515,6 @@ impl LoadedFont {
         } else {
             return None;
         };
-        if cmap.vertical {
-            // Vertical writing is drawn horizontally for now.
-            features.add(Feature::Text);
-        }
         let descendants = font.get(b"DescendantFonts").and_then(|d| doc.resolve(d).ok())?;
         let cid_font = descendants.as_array()?.first().and_then(|d| doc.resolve(d).ok())?;
         let cid_font = cid_font.as_dict()?;
@@ -510,10 +553,19 @@ impl LoadedFont {
             .and_then(|w| doc.resolve(w).ok())
             .and_then(|w| w.as_number())
             .unwrap_or(1000.0);
-        let widths = read_cid_widths(doc, cid_font);
+        let widths = read_cid_metrics(doc, cid_font, b"W");
+        let vertical = cmap.vertical.then(|| {
+            let usual = cid_font.get(b"DW2").and_then(|w| doc.resolve(w).ok());
+            let usual = usual.as_ref().and_then(Object::as_array).unwrap_or_default();
+            let usual: Vec<f64> = usual.iter().filter_map(Object::as_number).collect();
+            Vertical {
+                metrics: read_cid_metrics(doc, cid_font, b"W2"),
+                usual: <[f64; 2]>::try_from(usual).unwrap_or(USUAL_VERTICAL),
+            }
+        });
         Some(Self {
             program,
-            kind: Kind::Composite { cmap, to_glyph, widths, default_width },
+            kind: Kind::Composite { cmap, to_glyph, widths, default_width, vertical },
             outlines: RefCell::new(BTreeMap::new()),
             meaning: None,
             features,
@@ -596,14 +648,23 @@ impl LoadedFont {
                     * 1000.0
             }
             Kind::Composite { cmap, widths, default_width, .. } => {
-                let cid = cmap.cid(code);
-                let i = widths.partition_point(|w| w.0 <= cid);
-                i.checked_sub(1)
-                    .and_then(|i| widths.get(i))
-                    .filter(|w| cid <= w.1)
-                    .map_or(*default_width, |w| w.2)
+                metrics_of(widths, cmap.cid(code)).map_or(*default_width, |[width]| width)
             }
         }
+    }
+
+    /// What `code` measures if the font is written downwards.
+    pub(crate) fn downwards(&self, code: u32) -> Option<Downwards> {
+        let Kind::Composite { cmap, vertical: Some(vertical), .. } = &self.kind else {
+            return None;
+        };
+        let [height, along] = vertical.usual;
+        let [along, x, y] = metrics_of(&vertical.metrics, cmap.cid(code)).unwrap_or([
+            along,
+            self.width(code) / 2.0,
+            height,
+        ]);
+        Some(Downwards { along, from: (x, y) })
     }
 
     /// This font with what its codes say, read from its dictionary `font`.

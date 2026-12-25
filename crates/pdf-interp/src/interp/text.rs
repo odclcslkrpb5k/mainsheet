@@ -14,7 +14,7 @@ use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 
 use super::{Interp, MAX_PATH_SEGMENTS, numbers};
 use crate::features::Feature;
-use crate::fonts::LoadedFont;
+use crate::fonts::{Downwards, LoadedFont};
 use crate::reading::Letter;
 use crate::resources::Resources;
 
@@ -233,8 +233,15 @@ impl Interp<'_, '_, '_> {
                             self.show(s, resources)?;
                         } else if let Some(n) = item.as_number().and_then(finite) {
                             let t = &self.gs.text;
-                            let tx = -n / 1000.0 * t.size * t.scale;
-                            self.text.matrix = translation(tx, 0.0).then(&self.text.matrix);
+                            let by = -n / 1000.0 * t.size;
+                            // Code 0 stands for any: all of a font's are written the same way.
+                            let down = t.font.as_ref().is_some_and(|f| f.downwards(0).is_some());
+                            let by = if down {
+                                translation(0.0, by)
+                            } else {
+                                translation(by * t.scale, 0.0)
+                            };
+                            self.text.matrix = by.then(&self.text.matrix);
                         }
                     }
                 }
@@ -324,8 +331,13 @@ impl Interp<'_, '_, '_> {
             rest = rest.get(len..).unwrap_or_default();
             self.budget.spend(if self.reading.is_some() { READ_COST } else { GLYPH_COST })?;
             let hidden = self.marks.hidden_from.is_some();
+            let downwards = font.downwards(code);
             if t.render != 3 && self.reading.is_none() && !hidden {
-                let at = glyph.then(&self.text.matrix);
+                let mut at = glyph.then(&self.text.matrix);
+                if let Some(Downwards { from: (x, y), .. }) = downwards {
+                    let (x, y) = (-x / 1000.0 * t.size * t.scale, -y / 1000.0 * t.size);
+                    at = glyph.then(&translation(x, y)).then(&self.text.matrix);
+                }
                 if let Some((proc, font_resources)) = font.type3(code) {
                     self.draw_type3(proc, font_resources, &at, resources)?;
                 } else {
@@ -335,15 +347,30 @@ impl Interp<'_, '_, '_> {
             let w0 = font.width(code) / 1000.0;
             // Word spacing applies to the one-byte code 32 only (§9.3.3).
             let word = if code == 32 && len == 1 { t.word_spacing } else { 0.0 };
-            let tx = (w0 * t.size + t.char_spacing + word) * t.scale;
+            let spacing = t.char_spacing + word;
+            // How far the glyph itself goes, and to where the next begins (§9.4.4).
+            let (own, whole) = if let Some(Downwards { along, .. }) = downwards {
+                let along = along / 1000.0 * t.size;
+                (Point::new(0.0, along), Point::new(0.0, along + spacing))
+            } else {
+                let along = w0 * t.size;
+                let across = |along: f64| Point::new(along * t.scale, 0.0);
+                (across(along), across(along + spacing))
+            };
             if let (Some(reader), Some(meaning), false) = (&mut self.reading, &font.meaning, hidden)
             {
                 let place = self.text.matrix.then(&self.gs.ctm);
-                let (low, high) = meaning.reach;
-                let above = |part: f64| place.apply(Point::new(0.0, t.rise + part * t.size));
+                // Written downwards, a letter reaches to both sides of the line.
+                let (low, high) = if downwards.is_some() { (-0.5, 0.5) } else { meaning.reach };
+                let above = |part: f64| {
+                    let part = part * t.size;
+                    place.apply(match downwards {
+                        Some(_) => Point::new(part * t.scale, t.rise),
+                        None => Point::new(0.0, t.rise + part),
+                    })
+                };
                 let at = above(0.0);
-                let end = place.apply(Point::new(w0 * t.size * t.scale, t.rise));
-                let along = end - at;
+                let along = place.apply(Point::new(own.x, t.rise + own.y)) - at;
                 let (low, high) = (above(low), above(high));
                 let size = (above(meaning.scale) - at).length();
                 reader.glyph(
@@ -351,7 +378,7 @@ impl Interp<'_, '_, '_> {
                     Letter { says: ' ', at, along, low, high, size },
                 );
             }
-            let next = translation(tx, 0.0).then(&self.text.matrix);
+            let next = translation(whole.x, whole.y).then(&self.text.matrix);
             if next.is_finite() {
                 self.text.matrix = next;
             }

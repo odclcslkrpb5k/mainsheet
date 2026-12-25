@@ -700,6 +700,31 @@ fn cid_fixtures(v: &mut Vec<Fixture>) {
             file.clone(),
         ],
     });
+    // Downwards: by the usual measures, by /W2, with spacing, a scale and numbers between, and turned.
+    v.push(Fixture {
+        name: "text-vertical.pdf",
+        page: "/MediaBox [0 0 252 252] /Resources << /Font << /F1 5 0 R /F2 9 0 R >> >>".to_owned(),
+        content: {
+            let (_, word) = sans_glyphs("Downward");
+            let (_, one) = sans_glyphs("o");
+            let (word, one) = (hex(&word), hex(&one));
+            format!(
+                "0.8 g 40 0 0.5 252 re 90 0 0.5 252 re 140 0 0.5 252 re f 0 g BT /F1 20 Tf 40 240 Td {word} Tj 50 0 Td 2 Tc 60 Tz {word} Tj 0 Tc 100 Tz 50 0 Td [{one} -500 {one} 500 {one} 1000 {one}] TJ /F2 20 Tf 40 0 Td {word} Tj 0.7 0.7 -0.7 0.7 190 200 Tm {word} Tj ET"
+            )
+        },
+        objects: {
+            let below = |more: &str| format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSHEET+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 600 /W [{w}] /CIDToGIDMap /Identity {more} >>");
+            let font = |below: u32| format!("<< /Type /Font /Subtype /Type0 /BaseFont /MSHEET+LiberationSans /Encoding /Identity-V /DescendantFonts [{below} 0 R] >>");
+            vec![
+                font(6),
+                below(""),
+                descriptor.clone(),
+                file.clone(),
+                font(10),
+                below("/DW2 [700 -900] /W2 [0 [-700 0 800] 60 90 -800 300 700]"),
+            ]
+        },
+    });
     // An embedded CMap: one-byte codes 0x20–0x7E to CIDs 1000 on, and a CIDToGIDMap stream
     // taking those CIDs to the glyphs of the same characters.
     let printable: String = (0x20u8..=0x7e).map(char::from).collect();

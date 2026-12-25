@@ -314,6 +314,10 @@ plant_mark_ended_by_the_one_within() {
   # The first end of a mark shows what is hidden again, whichever mark it ends.
   sed -i 's/if self\.marks\.hidden_from == Some(self\.marks\.open) {/if self.marks.hidden_from.is_some() {/' crates/pdf-interp/src/interp.rs
 }
+plant_vertical_numbers_move_across() {
+  # A number between strings moves vertical writing to the side.
+  sed -i 's/^                            let down = t\.font\.as_ref()\.is_some_and(|f| f\.downwards(0)\.is_some());$/                            let down = false;/; /^                            \/\/ Code 0 stands for any: all of a font.s are written the same way\.$/d' crates/pdf-interp/src/interp/text.rs
+}
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
 }

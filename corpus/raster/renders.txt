@@ -85,6 +85,8 @@ save-depth.pdf 72 8361ac011e687765
 save-depth.pdf 150 610e3e71c20903d2
 text-cid.pdf 72 f7e415fee538ecd4
 text-cid.pdf 150 c09e86f434bd015e
+text-vertical.pdf 72 20bda2e6d2808f2b
+text-vertical.pdf 150 81cf9b13790470e8
 text-cmap.pdf 72 3d9fa0f29270c070
 text-cmap.pdf 150 107dda4323b23ec7
 text-truetype.pdf 72 78b362bc6ff0d83b

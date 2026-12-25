@@ -518,12 +518,44 @@ fn overlapping_cid_ranges_resolve_as_defined_later_wins() {
 }
 
 #[test]
-fn unknown_cmaps_and_vertical_writing_are_reported() {
+fn unknown_cmaps_are_reported() {
     let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "/UniJIS-UCS2-H", "", b"");
     assert!(r.features.contains(Feature::Text), "a CMap that is not shipped: {}", r.features);
     assert_eq!(ink(&r, 0, ROWS.0, 200, ROWS.1), 0);
-    let r = composite("BT /F2 20 Tf 0 100 Td <0024> Tj ET", "/Identity-V", "", b"");
-    assert!(r.features.contains(Feature::Text), "vertical writing: {}", r.features);
+}
+
+/// The first column and row with ink, and the last row, of `show` written downwards from (100, 700) with
+/// letters of 20 points and `measures` in the font.
+fn downwards(show: &str, measures: &str) -> (u32, u32, u32) {
+    let content = format!("BT /F2 20 Tf 100 700 Td {show} ET");
+    let r = composite(&content, "/Identity-V", &format!("/DW 1000 {measures}"), b"");
+    assert!(r.features.is_empty(), "{}", r.features);
+    let row = |y: &u32| ink(&r, 0, *y, 612, y + 1) > 0;
+    (left_edge(&r, 0, 792).unwrap(), (0..792).find(row).unwrap(), (0..792).rfind(row).unwrap())
+}
+
+#[test]
+fn vertical_writing_runs_down_from_the_middle_top_of_each_letter() {
+    let x = hex2(&[gid('x')]);
+    let one = |measures: &str| downwards(&format!("{x} Tj"), measures);
+    let (left, top, bottom) = one("");
+    // By half the width to the left (10 points), and 880 thousandths (17.6 points) down from row 92.
+    let plain = composite(&format!("BT /F2 20 Tf 100 700 Td {x} Tj ET"), "/Identity-H", "", b"");
+    assert_eq!(left + 10, left_edge(&plain, 0, 792).unwrap());
+    assert!(bottom == 109 || bottom == 110, "the line of the letter is at row 109.6: {bottom}");
+    // /DW2, then /W2 in both its forms: along, and where the middle top is.
+    assert_eq!(one("/DW2 [480 -1000]"), (left, top - 8, bottom - 8));
+    let of = gid('x');
+    assert_eq!(one(&format!("/W2 [{of} [-500 0 880]]")), (left + 10, top, bottom));
+    assert_eq!(one(&format!("/W2 [{of} {of} -500 0 480]")), (left + 10, top - 8, bottom - 8));
+    // The second letter: 20 points below the first, more with spacing or a number between them, which
+    // the scale across does not change; less far by the font's own measure.
+    let second = |show: &str, measures: &str| downwards(show, measures).2 - bottom;
+    let pair = format!("{x} Tj {x} Tj");
+    assert_eq!(second(&pair, ""), 20);
+    assert_eq!(second(&format!("3 Tc 50 Tz {pair}"), ""), 17);
+    assert_eq!(second(&format!("50 Tz [{x} 500 {x}] TJ"), ""), 30);
+    assert_eq!(second(&pair, "/DW2 [880 -500]"), 10);
 }
 
 #[test]

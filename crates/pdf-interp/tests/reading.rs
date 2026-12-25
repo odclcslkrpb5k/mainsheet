@@ -102,6 +102,20 @@ fn what_is_written_from_the_right_is_read_from_the_right() {
 }
 
 #[test]
+fn vertical_writing_is_read_down_its_lines() {
+    let font = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-V /DescendantFonts [6 0 R] /ToUnicode /Identity-H >>";
+    let below = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>";
+    let content = "BT /F2 10 Tf 200 150 Td <0061006200630064> Tj -20 0 Td <00650066> Tj ET";
+    let text = page_with(content, font, &[below.as_bytes().to_vec()]);
+    assert_eq!(all(&text), "abcd\nef");
+    // From 50 down, 10 a letter, and 5 to each side of the line.
+    let [line] = *text.bounds(0..4).as_slice() else { panic!("not one box") };
+    let want = [195.0, 50.0, 205.0, 90.0];
+    assert!(line.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01), "{line:?}");
+    assert_eq!(text.text(text.between((200.0, 61.0), (200.0, 79.0), Unit::Letters)), "bc");
+}
+
+#[test]
 fn a_selection_runs_between_two_places_in_reading_order() {
     let text = page("BT /F1 10 Tf 10 100 Td (one, two) Tj 0 -12 Td (three four) Tj ET");
     let of = |from, to, unit| text.text(text.between(from, to, unit));

@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-25, vertical writing (6 sites for 3): the sort of a font's widths by CID, an integer, is
+# compiled once for /W and once for /W2.
+#
 # Reviewed 2026-12-25, layers (10 sites): Layers fills and drops a BTreeMap and BTreeSets of references; std's
 # own checks on their nodes, as above.
 #
@@ -479,9 +482,12 @@ mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::note -> core::panicking::panic
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::note -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::note -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::note -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::panicking::panic_fmt (through <[(u32, u32, f64)]>::sort_by_key)
-mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::slice::index::slice_index_fail (through <[(u32, u32, f64)]>::sort_by_key)
-mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_widths -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, u32, f64)]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<1> -> core::panicking::panic_fmt (through <[(u32, u32, [f64; 1])]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<1> -> core::slice::index::slice_index_fail (through <[(u32, u32, [f64; 1])]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<1> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, u32, [f64; 1])]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<3> -> core::panicking::panic_fmt (through <[(u32, u32, [f64; 3])]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<3> -> core::slice::index::slice_index_fail (through <[(u32, u32, [f64; 3])]>::sort_by_key)
+mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_cid_metrics::<3> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, u32, [f64; 3])]>::sort_by_key)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)

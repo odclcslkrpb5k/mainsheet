@@ -33,11 +33,11 @@ mainsheet-pdf-interp::jpeg 15
 mainsheet-pdf-interp::layers 4
 mainsheet-pdf-interp::links 8
 mainsheet-pdf-interp::outline 5
-mainsheet-pdf-interp::reading 7
+mainsheet-pdf-interp::reading 8
 mainsheet-pdf-interp::scaling 2
 mainsheet-pdf-interp::shading 11
 mainsheet-pdf-interp::standin 6
-mainsheet-pdf-interp::text 26
+mainsheet-pdf-interp::text 27
 mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-interp::transparency 16
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
