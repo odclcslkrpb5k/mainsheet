@@ -264,7 +264,7 @@ plant_drag_forgotten_by_the_window() {
 }
 plant_drag_from_the_last_place() {
   # Each step counts from where the page was taken hold of, to a page already moved.
-  sed -i 's/^            view\.drag(held\.hold, by, size);$/&\n            held.hold = view.hold(size);/' crates/viewer/src/hand.rs
+  sed -i 's/^                view\.drag(lay, by, size);$/&\n                held.grip = Grip::Page(view.hold(size));/' crates/viewer/src/hand.rs
 }
 plant_address_not_judged() {
   # The viewer takes the helper's word for an address.
@@ -276,7 +276,7 @@ plant_address_with_a_name_before_the_host() {
 }
 plant_link_followed_after_a_drag() {
   # Letting go after a drag counts as a click on what the drag began on.
-  sed -i 's/^        self\.held\.take()\.filter(|held| !held\.dragged)?\.link$/        self.held.take()?.link/' crates/viewer/src/hand.rs
+  sed -i 's/^            Some(Held { dragged: false, link, \.\. }) => {$/            Some(Held { link, .. }) => {/' crates/viewer/src/hand.rs
 }
 plant_outline_goes_round_in_circles() {
   # An entry that was met before is met again: the outline fills up with one circle.
@@ -288,7 +288,23 @@ plant_outline_shown_as_written() {
 }
 plant_outline_outlives_the_viewer() {
   # Nobody ends the window when the viewer lets go of it.
-  sed -i '/^impl Drop for Contents {$/,/^}$/s/^        let _ignored = self\.child\.kill();$/        let _ignored = self.child.id();/; /^impl Drop for Contents {$/,/^}$/s/^        let _ignored = self\.child\.wait();$/        let _ignored = self.child.try_wait();/' crates/viewer/src/contents.rs
+  sed -i '/^impl Drop for Companion {$/,/^}$/s/^        let _ignored = self\.child\.kill();$/        let _ignored = self.child.id();/; /^impl Drop for Companion {$/,/^}$/s/^        let _ignored = self\.child\.wait();$/        let _ignored = self.child.try_wait();/' crates/viewer/src/companion.rs
+}
+plant_words_run_together() {
+  # The gap that makes a space is half a letter's size: words set close become one.
+  sed -i 's/^const SPACE: f64 = 0\.15;$/const SPACE: f64 = 0.5;/' crates/pdf-interp/src/reading.rs
+}
+plant_selection_copied_as_written() {
+  # What the helper says is selected goes to other programs with its control characters.
+  sed -i 's/text\.split(.\\n.)\.map(|line| sanitize(line, usize::MAX))\.collect()/text.split(\x27\\n\x27).map(str::to_owned).collect()/' crates/viewer/src/document.rs
+}
+plant_zoomed_page_selects_instead_of_moving() {
+  # A drag selects text on any page: a zoomed one cannot be moved by hand.
+  sed -i 's/^        let grip = if clicks > 1 || shift || !view\.can_pan(size) {$/        let grip = if clicks > 0 {/' crates/viewer/src/hand.rs
+}
+plant_search_stops_at_the_last_page() {
+  # The page after the last is the last, not the first.
+  sed -i '/^fn beside(/,/^}$/s/^        0$/        last/' crates/viewer/src/finder.rs
 }
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
@@ -642,7 +658,7 @@ plant_helper_lockdown_reordered() {
   sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/pdf-render/src/main.rs
 }
 plant_frame_before_expose() {
-  sed -i 's/^    let (mut shown, mut title) = render(&mut doc, &view, name);$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
+  sed -i 's/^    let (mut shown, mut title) = desk\.render();$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
 }
 plant_dispatcher_reads_past_a_kib() {
   sed -i 's/-N1024 \/dev\/fd\/3/-N2048 \/dev\/fd\/3/' bin/mainsheet

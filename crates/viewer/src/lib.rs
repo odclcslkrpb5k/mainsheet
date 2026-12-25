@@ -30,8 +30,11 @@ mod address;
 mod ask;
 mod check;
 mod clock;
+mod companion;
 mod contents;
+mod desk;
 mod document;
+mod finder;
 mod hand;
 mod helper;
 mod image;
@@ -44,7 +47,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub use address::address;
-pub use document::{Document, Entry, Link, OpenError, Outcome};
+pub use document::{Bounds, Document, Entry, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
 pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, View, opening_window};
 
@@ -84,6 +87,38 @@ pub fn links(
     let opened = document::start(spec, bytes).and_then(document::Pending::finish);
     let mut doc = opened.map_err(|e| e.to_string())?;
     let found = places.iter().map(|at| doc.link_at(page, *at)).collect();
+    doc.close();
+    Ok(found)
+}
+
+/// What is selected on page `page` between two places, in points from its top left as shown, as the window
+/// marks it and hands it on, through `spec`'s helper; `None` if that is nothing.
+///
+/// # Errors
+/// Why the document cannot be opened.
+pub fn select(
+    spec: Spec,
+    bytes: &[u8],
+    page: u32,
+    from: (f64, f64),
+    to: (f64, f64),
+) -> Result<Option<(Vec<Bounds>, String)>, String> {
+    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| e.to_string())?;
+    let part = doc.select(page, from, to, mainsheet_ipc::Unit::Letters);
+    let text = part.as_ref().and_then(|part| doc.selected(page, part));
+    doc.close();
+    Ok(part.zip(text).map(|(part, text)| (part.boxes, text)))
+}
+
+/// How often each page of `bytes` says `wanted`, through `spec`'s helper.
+///
+/// # Errors
+/// Why the document cannot be opened.
+pub fn find(spec: Spec, bytes: &[u8], wanted: &str) -> Result<Vec<u32>, String> {
+    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| e.to_string())?;
+    let found = (0..doc.pages()).map(|page| doc.find(page, wanted)).collect();
     doc.close();
     Ok(found)
 }

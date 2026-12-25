@@ -20,6 +20,7 @@ use crate::colour::{Functions, Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
+use crate::reading::{Letter, Reader};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
@@ -54,6 +55,12 @@ const MAX_FORM_DEPTH: usize = 16;
 const MAX_DASH: usize = 32;
 /// Most segments in one path: a path is held whole until it is painted.
 const MAX_PATH_SEGMENTS: usize = 1 << 20;
+
+/// The operators that matter to a page that is read and not drawn.
+const READ: [&[u8]; 21] = [
+    b"q", b"Q", b"cm", b"Do", b"BT", b"ET", b"Tc", b"Tw", b"Tz", b"TL", b"Tf", b"Tr", b"Ts", b"Td",
+    b"TD", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"\"",
+];
 
 /// How to render a page, and how much it may cost.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -256,7 +263,38 @@ fn draw_page(
     budget: Budget,
     meter: &ContentMeter,
 ) -> Drawn {
-    let mut interp = Interp {
+    let mut interp = interpreter(doc, ctm, origin, pixmap, budget, meter);
+    if interp.page(page).is_err() {
+        interp.features.add(Feature::Exhausted);
+    }
+    let Interp { pixmap, features, budget, paper_matters, .. } = interp;
+    Drawn { pixmap, features, budget, paper_matters }
+}
+
+/// The letters of `page`, as far as the default allowance reaches.
+pub(crate) fn read_page(doc: &Document<'_>, page: &Page) -> Vec<Letter> {
+    let options = Options::default();
+    // Nothing is painted, so a pixel is enough to paint on.
+    let page_device = device(page, options.dpi).zip(Pixmap::new(1, 1, Rgb::WHITE));
+    let Some(((ctm, _, _), pixmap)) = page_device else { return Vec::new() };
+    doc.begin_render();
+    let meter = ContentMeter::new(options.content_work);
+    let mut interp = interpreter(doc, ctm, (0, 0), pixmap, Budget::new(options.budget), &meter);
+    interp.reading = Some(Reader::default());
+    // Where it stops early, what was read is still what the page says.
+    let _enough = interp.page(page);
+    interp.reading.map_or_default(Reader::finish)
+}
+
+fn interpreter<'d, 'a, 'm>(
+    doc: &'d Document<'a>,
+    ctm: Transform,
+    origin: (i32, i32),
+    pixmap: Pixmap,
+    budget: Budget,
+    meter: &'m ContentMeter,
+) -> Interp<'d, 'a, 'm> {
+    Interp {
         doc,
         limits: doc.limits(),
         pixmap,
@@ -281,12 +319,8 @@ fn draw_page(
         image_room: MAX_CACHED_IMAGE_BYTES,
         origin,
         paper_matters: false,
-    };
-    if interp.page(page).is_err() {
-        interp.features.add(Feature::Exhausted);
+        reading: None,
     }
-    let Interp { pixmap, features, budget, paper_matters, .. } = interp;
-    Drawn { pixmap, features, budget, paper_matters }
 }
 
 /// A colour: its space, and its components converted once when it is set (a tint
@@ -521,6 +555,8 @@ struct Interp<'d, 'a, 'm> {
     /// group of its own, laid on the paper last (§11.4.7), so what is bare does not blend. The page
     /// has to be drawn on a clear sheet instead, and this drawing of it ends.
     paper_matters: bool,
+    /// The page is read, not drawn: what its text says goes here, and nothing is painted.
+    reading: Option<Reader>,
 }
 
 /// The last `N` operands as numbers, if there are that many and they are numbers.
@@ -630,6 +666,9 @@ impl Interp<'_, '_, '_> {
 
     fn operator(&mut self, op: &Operation<'_>, resources: &Rc<Resources>) -> Result<(), Exhausted> {
         let o = op.operands.as_slice();
+        if self.reading.is_some() && !READ.contains(&op.operator) {
+            return Ok(());
+        }
         match op.operator {
             b"q" | b"Q" | b"cm" | b"w" | b"J" | b"j" | b"M" | b"d" | b"gs" => {
                 self.state(op.operator, o, resources)?;
@@ -1273,6 +1312,8 @@ impl Interp<'_, '_, '_> {
             if let Object::Ref(r) = object { r } else { Ref { num: 0, generation: u16::MAX } };
         let kind = if let Some(kind) = self.xobjects.get(&key) {
             kind.clone()
+        } else if self.reading.is_some() && !self.is_form(&object) {
+            XObject::Other
         } else {
             let kind = self.read_xobject(&object)?;
             if key.generation != u16::MAX {
@@ -1291,6 +1332,11 @@ impl Interp<'_, '_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether `object` is a form, without decoding anything.
+    fn is_form(&self, object: &Object) -> bool {
+        matches!(self.doc.resolve(object), Ok(Object::Stream(s)) if s.dict.name(b"Subtype") == Some(b"Form"))
     }
 
     /// Draws the form `key`, as a group if it is one and that shows.
@@ -1312,11 +1358,12 @@ impl Interp<'_, '_, '_> {
         // (§11.6.6), and when objects knock out others, in it or where it is drawn.
         match form.group {
             Some(group)
-                if group != Group::default()
-                    || self.pixmap.knocks_out()
-                    || self.gs.mask.is_some()
-                    || self.gs.fill_alpha < 1.0
-                    || self.gs.blend != Blend::Normal =>
+                if self.reading.is_none()
+                    && (group != Group::default()
+                        || self.pixmap.knocks_out()
+                        || self.gs.mask.is_some()
+                        || self.gs.fill_alpha < 1.0
+                        || self.gs.blend != Blend::Normal) =>
             {
                 self.draw_group(key, form, group, resources)
             }
@@ -1788,7 +1835,7 @@ impl Interp<'_, '_, '_> {
         let pending = self.pending_clip.take();
         self.gs.ctm = form.matrix.then(&self.gs.ctm);
         self.gs.base = self.gs.ctm;
-        if let Some([x0, y0, x1, y1]) = form.bbox {
+        if let Some([x0, y0, x1, y1]) = form.bbox.filter(|_| self.reading.is_none()) {
             let mut bbox = Path::new();
             bbox.rect(x0, y0, x1 - x0, y1 - y0);
             let (w, h) = self.pixmap.reach();

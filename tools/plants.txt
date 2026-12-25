@@ -176,6 +176,10 @@ link_followed_after_a_drag|keys and mouse (under Xvfb)|opened without a click on
 outline_goes_round_in_circles|tests|circles_end_and_broken_entries_are_passed_over
 outline_shown_as_written|tests|a_lie_about_the_outline_is_an_error_or_harmless
 outline_outlives_the_viewer|keys and mouse (under Xvfb)|a second o left the outline open
+words_run_together|tests|words_and_lines_are_told_by_where_letters_stand
+selection_copied_as_written|tests|a_lie_about_the_text_is_nothing_selected_and_the_rest_is_made_safe
+zoomed_page_selects_instead_of_moving|keys and mouse (under Xvfb)|dragging a zoomed page selected
+search_stops_at_the_last_page|keys and mouse (under Xvfb)|the next place is on
 password_in_a_message|tests|a_password_goes_in_pieces_and_comes_out_whole
 wrong_password_not_asked_again|asking for a password (under Xvfb)|does not say that the password was wrong
 window_outlives_the_viewer|asking for a password (under Xvfb)|the window outlived the viewer

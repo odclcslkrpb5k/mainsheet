@@ -10,6 +10,9 @@
 #    began on a link, does nothing.
 # 5. `o` shows the outline in a window of its own; choosing an entry there goes to its page, Escape or
 #    another `o` puts it away, and it goes when the viewer does.
+# 6. text dragged over is marked and handed to other programs; a press twice takes a word; a click lets go
+#    of it; on a zoomed page a drag moves the page, and one with Shift selects;
+# 7. `/` asks what to find, and Enter, `n` and `N` go from place to place, around the document's ends.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -20,6 +23,7 @@ helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 probe=$target_dir/release/mainsheet-probe
 doc=corpus/raster/many-shapes.pdf
 links=corpus/fixtures/links.pdf
+words=corpus/fixtures/words.pdf
 # The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
 dash='.*'
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
@@ -46,6 +50,19 @@ export PATH=$scratch:$PATH
 "$viewer" --helper "$helper" "$doc" >"$said" 2>&1 &
 window=$(timeout 30 xdotool search --sync --onlyvisible --name '^many-shapes.pdf' | tail -n1)
 [[ -n $window ]] || fail "no window: $(cat "$said")"
+# Where the window is, once the window manager has put its frame around it: X, Y, WIDTH and HEIGHT.
+placed() {
+  local was='' now
+  now=$(xdotool getwindowgeometry --shell "$window")
+  while [[ $now != "$was" ]]; do
+    timeout 0.3 tail -f /dev/null || true
+    was=$now now=$(xdotool getwindowgeometry --shell "$window")
+  done
+  eval "$(grep -E '^(WIDTH|HEIGHT)=[0-9]+$' <<<"$now")"
+  # Not the place it says there, which leaves out the frame, but where its corner is.
+  xdotool mousemove --window "$window" 0 0
+  eval "$(xdotool getmouselocation --shell | grep -E '^(X|Y)=[0-9]+$')"
+}
 title() { xdotool getwindowname "$window"; }
 zoom() { title | sed -nE "s/^many-shapes\.pdf $dash 1\/1 $dash ([0-9]+)%$/\1/p"; }
 timeout 10 xdotool windowfocus --sync "$window"
@@ -60,7 +77,7 @@ await near || fail "four times + took the zoom from $fitted% to $(zoom)%, not ab
 
 # A grid of places about the window's middle, and the same as far on as the pointer will go.
 # (The window is some 280 pixels a side.)
-eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(X|Y|WIDTH|HEIGHT)=[0-9]+$')"
+placed
 mx=$((X + WIDTH / 2)) my=$((Y + HEIGHT / 2)) dx=-70 dy=45
 here=() there=()
 for ((i = -4; i <= 4; i++)); do
@@ -94,7 +111,7 @@ wait $! || fail "the viewer failed: $(cat "$said")"
 window=$(timeout 30 xdotool search --sync --onlyvisible --name '^links.pdf' | tail -n1)
 [[ -n $window ]] || fail "no window for the links: $(cat "$said")"
 timeout 10 xdotool windowfocus --sync "$window"
-eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(X|Y|WIDTH|HEIGHT)=[0-9]+$')"
+placed
 over() { xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT * $1 / 6)); }
 titled() { [[ $(title) == "$1" ]]; }
 address="https://example.org/a%20b?c=\$(id)&d='e;f'"
@@ -150,6 +167,77 @@ timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
 await put_away || fail "the outline outlived the viewer"
+
+# Text: "The quick brown fox" on a line 100 points down, "jumps over it." 30 below; at 100% a point is 4/3 of
+# a pixel, the page begins 8 pixels in, and a letter is 16 wide, the first of a line 48 in.
+"$viewer" --helper "$helper" "$words" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^words.pdf' | tail -n1)
+[[ -n $window ]] || fail "no window for the words: $(cat "$said")"
+timeout 10 xdotool windowfocus --sync "$window"
+placed
+letter() { xdotool mousemove $((X + 48 + 16 * $1)) $((Y + 134 + 40 * $2)); }  # number, line
+owned() { timeout 5 "$probe" selection "$1" 2>/dev/null; }
+primary() { [[ $(owned PRIMARY) == "$1" ]]; }
+# The paper at the top left of the q of quick: past the letter, within the mark.
+plain() { [[ $("$probe" pixels "$((X + 48 + 16 * 4 + 2)),$((Y + 123))") == ffffff ]]; }
+marked() { ! plain; }
+await plain || fail "the paper is not white where it should be"
+letter 4 0
+xdotool mousedown 1
+letter 7 0
+letter 5 1
+xdotool mouseup 1
+await primary $'quick brown fox\njumps' || fail "a drag selected: $(owned PRIMARY)"
+await marked || fail "what is selected is not marked"
+xdotool key ctrl+c
+clipped() { [[ $(owned CLIPBOARD) == $'quick brown fox\njumps' ]]; }
+await clipped || fail "Ctrl+C copied: $(owned CLIPBOARD)"
+timeout 0.5 tail -f /dev/null || true # or the next press is the third of three
+letter 12 0
+xdotool click --repeat 2 --delay 50 1
+await primary brown || fail "two presses selected: $(owned PRIMARY)"
+await plain || fail "the mark stayed where nothing is selected any more"
+clipped || fail "the clipboard follows the selection: $(owned CLIPBOARD)"
+for _ in 1 2 3 4; do xdotool key plus; done
+bigger() { [[ $(title) == *244%* ]]; }
+await bigger || fail "four times + led to: $(title)"
+timeout 0.5 tail -f /dev/null || true
+xdotool mousemove $((X + 200)) $((Y + 200)) mousedown 1 mousemove $((X + 100)) $((Y + 220)) mouseup 1
+primary brown || fail "dragging a zoomed page selected: $(owned PRIMARY)"
+xdotool keydown shift mousemove $((X + 10)) $((Y + 10)) mousedown 1 mousemove $((X + WIDTH - 10)) $((Y + HEIGHT - 10)) mouseup 1 keyup shift
+changed() { ! primary brown; }
+await changed || fail "dragging with Shift selected nothing"
+xdotool key 0
+
+on() { [[ $(title) == 'words.pdf'*" $1/2 "* ]]; }
+xdotool mousemove 1 1 key slash
+asked=$(timeout 20 xdotool search --sync --onlyvisible --name "^Find $dash words.pdf\$" | tail -n1)
+[[ -n $asked ]] || fail "/ asked nothing: $(title)"
+timeout 10 xdotool windowfocus --sync "$asked"
+xdotool type --delay 20 'FOX  is'
+xdotool key Return
+await on 2 || fail "the search led to: $(title)"
+xdotool key ctrl+a
+xdotool type --delay 20 'fox'
+xdotool key Return
+timeout 0.5 tail -f /dev/null || true
+on 2 || fail "a new search left the page it was on, which has it: $(title)"
+xdotool key Return
+await on 1 || fail "the next place is on: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key n
+await on 2 || fail "n led to: $(title)"
+xdotool key shift+n
+await on 1 || fail "N led to: $(title)"
+timeout 10 xdotool windowfocus --sync "$asked"
+xdotool key Escape
+seeker() { pgrep -f 'mainsheet-ask --find'; }
+sought() { ! seeker >/dev/null; }
+await sought || fail "Escape left the search open"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
 rm -r "$scratch"
+printf 'window-check: text is selected, copied and found\n'
 printf 'window-check: links and the outline say where they lead, and lead there\n'
 printf 'window-check: zoom %s%% to %s%%, a drag of %s,%s, and back\n' "$fitted" "$zoomed" "$dx" "$dy"

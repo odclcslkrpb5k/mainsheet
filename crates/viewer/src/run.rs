@@ -2,15 +2,14 @@
 //! itself down, the window opened at its final size, and the first page rendered and shown
 //! once (docs/plan.md §7). Then events, each burst handled with at most one render.
 
-use mainsheet_display::{BACKGROUND, Display, Event, Key};
-use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
+use mainsheet_display::{BACKGROUND, Display};
 
 use crate::clock::Instant;
-use crate::contents::{Contents, Said};
-use crate::document::{self, Document, Link, OpenError, Outcome};
+use crate::desk::{Desk, Todo};
+use crate::document::{self, OpenError};
 use crate::hand::Hand;
 use crate::helper::Spec;
-use crate::view::{Action, Layout, View, opening_window};
+use crate::view::{View, opening_window};
 
 /// The placeholder for a page that cannot be shown, and its border: the viewer's own chrome,
 /// never pixels from the helper.
@@ -31,7 +30,7 @@ pub(crate) struct Options {
 
 /// What is on screen now, to show again on an expose without rendering again.
 #[derive(Debug, Clone, Copy)]
-enum Shown {
+pub(crate) enum Shown {
     Page { width: u32, height: u32, at: (i32, i32) },
     Placeholder { width: u32, height: u32, at: (i32, i32) },
 }
@@ -74,52 +73,41 @@ pub(crate) fn run(
     display.open_window(w16, h16, name).map_err(|e| e.to_string())?;
     let framebuffer = doc.framebuffer().map_err(|e| e.to_string())?;
     display.attach_framebuffer(framebuffer).map_err(|e| e.to_string())?;
-    let mut view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
+    let view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
+    let mut desk =
+        Desk { doc, view, hand: Hand::default(), contents: None, finder: None, asker, name };
     // The helper renders while the window manager maps the window; the frame is shown on the
     // first expose, when it can be seen. Pixels sent to a window not yet mapped are lost.
-    let (mut shown, mut title) = render(&mut doc, &view, name);
+    let (mut shown, mut title) = desk.render();
     set_title(&mut display, &title)?;
     let rendered = microseconds(started);
     let mut exposed = false;
-    let mut hand = Hand::default();
-    let mut contents: Option<Contents> = None;
-    let mut chosen = None;
+    let mut todo = Todo::default();
     loop {
-        let mut todo = Todo::default();
-        if let Some(place) = chosen.take() {
-            jump(place, &mut doc, &mut view, &mut todo);
-        }
         while let Some(event) = display.next_event().map_err(|e| e.to_string())? {
-            handle(event, &mut doc, &mut view, &mut hand, &mut todo);
+            desk.handle(event, &mut todo);
         }
-        if todo.outline {
-            contents = match contents.take() {
-                Some(_open) => None,
-                None => match outline(&mut doc, asker, name) {
-                    Ok(window) => Some(window),
-                    Err(why) => {
-                        todo.trouble = Some(why);
-                        None
-                    }
-                },
-            };
-        }
-        let Todo { rerender, mut represent, quit, trouble, .. } = todo;
+        desk.search(&mut todo);
+        let Todo { rerender, exposed: expose, represent, quit, copy, trouble } =
+            std::mem::take(&mut todo);
         if quit {
-            doc.close();
+            desk.doc.close();
             return Ok(());
         }
+        let trouble = trouble.or_else(|| desk.copy(copy?, &mut display).err());
         if rerender {
-            (shown, title) = render(&mut doc, &view, name);
-            represent |= exposed;
+            (shown, title) = desk.render();
         }
-        if hand.look(&view, &mut doc) || rerender || trouble.is_some() {
-            set_title(&mut display, &trouble.or_else(|| hand.leads_to()).unwrap_or(title.clone()))?;
+        if desk.hand.look(&desk.view, &mut desk.doc) || rerender || trouble.is_some() {
+            let leads = || desk.hand.leads_to();
+            set_title(&mut display, &trouble.or_else(leads).unwrap_or(title.clone()))?;
         }
-        let pointer = hand.pointer(&view, &mut doc);
+        let pointer = desk.hand.pointer(&desk.view, &mut desk.doc);
         display.set_pointer(pointer).map_err(|e| e.to_string())?;
-        if represent {
+        // Before the first expose there is nothing to show it on.
+        if expose || (exposed && (represent || rerender)) {
             show(&mut display, shown)?;
+            desk.mark(&mut display)?;
             if !exposed {
                 exposed = true;
                 if options.trace {
@@ -133,105 +121,13 @@ pub(crate) fn run(
                     ));
                 }
                 if options.exit_after_first_frame {
-                    doc.close();
+                    desk.doc.close();
                     return Ok(());
                 }
             }
         }
         display.flush().map_err(|e| e.to_string())?;
-        chosen = wait(&display, &mut contents)?;
-    }
-}
-
-/// What a burst of events leaves to be done, once for all of them.
-#[derive(Debug, Default)]
-#[expect(clippy::struct_excessive_bools, reason = "separate things to do, any of them together")]
-struct Todo {
-    rerender: bool,
-    represent: bool,
-    quit: bool,
-    /// The outline is wanted, or no longer.
-    outline: bool,
-    /// What the user should know went wrong.
-    trouble: Option<String>,
-}
-
-/// Applies one event to the view.
-fn handle(event: Event, doc: &mut Document, view: &mut View, hand: &mut Hand, todo: &mut Todo) {
-    let before = view.clone();
-    match event {
-        Event::Close | Event::Key(Key::Quit) => todo.quit = true,
-        Event::Expose => todo.represent = true,
-        Event::Resized { width, height } => {
-            view.resize((u32::from(width), u32::from(height)));
-            hand.regrip(view, doc);
-        }
-        Event::Key(Key::Outline) => todo.outline = !todo.outline,
-        Event::Key(key) => {
-            view.act(action(key), doc.size(view.page()));
-            hand.regrip(view, doc);
-        }
-        Event::Press { x, y } => hand.press((x, y), view, doc),
-        Event::Drag { x, y } => hand.drag((x, y), view, doc),
-        Event::Move { x, y } => hand.moved(Some((x, y))),
-        Event::Leave => hand.moved(None),
-        Event::Release { .. } => match hand.release() {
-            Some(Link::Page { page, top }) => jump((page, top), doc, view, todo),
-            Some(Link::Address(address)) => todo.trouble = crate::address::open(&address).err(),
-            Some(Link::Elsewhere) | None => {}
-        },
-    }
-    todo.rerender |= *view != before;
-}
-
-fn jump((page, top): (u32, f64), doc: &mut Document, view: &mut View, todo: &mut Todo) {
-    let before = view.clone();
-    let size = doc.size(page);
-    view.jump(page, top, size);
-    todo.rerender |= *view != before;
-}
-
-/// Opens the window with the document's outline.
-fn outline(doc: &mut Document, asker: &std::path::Path, name: &str) -> Result<Contents, String> {
-    let entries = doc.outline().map_err(|e| format!("cannot read the outline: {e}"))?;
-    if entries.is_empty() {
-        return Err("this document has no outline".to_owned());
-    }
-    Contents::open(asker, name, &entries).map_err(|e| format!("cannot show the outline: {e}"))
-}
-
-/// Waits for the display or the outline's window: the place that was chosen there, if one was.
-fn wait(display: &Display, contents: &mut Option<Contents>) -> Result<Option<(u32, f64)>, String> {
-    // The kernel passes over a negative descriptor.
-    let theirs = contents.as_ref().map_or(-1, Contents::fd);
-    let mut fds = [display.fd(), theirs].map(|fd| PollFd { fd, events: POLLIN, revents: 0 });
-    match sys::poll(&mut fds, -1) {
-        Ok(_) | Err(sys::Errno::EINTR) => {}
-        Err(e) => return Err(e.to_string()),
-    }
-    let [_, heard] = fds;
-    if let Some(window) = contents.as_mut().filter(|_| heard.revents != 0) {
-        match window.hear() {
-            Said::Place(place) => return Ok(place),
-            Said::Closed => *contents = None,
-        }
-    }
-    Ok(None)
-}
-
-fn action(key: Key) -> Action {
-    match key {
-        Key::NextPage => Action::NextPage,
-        Key::PreviousPage => Action::PreviousPage,
-        Key::FirstPage => Action::FirstPage,
-        Key::LastPage => Action::LastPage,
-        Key::Up => Action::Up,
-        Key::Down => Action::Down,
-        Key::Left => Action::Left,
-        Key::Right | Key::Outline | Key::Quit => Action::Right,
-        Key::ZoomIn => Action::ZoomIn,
-        Key::ZoomOut => Action::ZoomOut,
-        Key::ZoomFit => Action::ZoomFit,
+        desk.wait(&display, &mut todo)?;
     }
 }
 
@@ -240,30 +136,6 @@ const MAX_TITLE: usize = 300;
 
 fn set_title(display: &mut Display, title: &str) -> Result<(), String> {
     display.set_title(&crate::helper::sanitize(title, MAX_TITLE)).map_err(|e| e.to_string())
-}
-
-/// Renders the current page into the framebuffer (or decides on a placeholder), for [`show`] to put on
-/// screen; and the title that goes with it.
-fn render(doc: &mut Document, view: &View, name: &str) -> (Shown, String) {
-    let page = view.page();
-    let size = doc.size(page);
-    let Layout { dpi_milli, viewport, dest } = view.layout(size);
-    let position =
-        format!("{name} — {}/{} — {}%", page.saturating_add(1), view.pages(), view.percent(size));
-    match doc.render(page, dpi_milli, viewport) {
-        Outcome::Rendered { width, height, features } => {
-            let note = crate::describe(&features).map_or_else(String::new, |n| format!(" ({n})"));
-            (Shown::Page { width, height, at: dest }, format!("{position}{note}"))
-        }
-        Outcome::Failed(why) => (
-            Shown::Placeholder { width: viewport.2, height: viewport.3, at: dest },
-            format!("{position} — this page cannot be drawn ({why:?})"),
-        ),
-        Outcome::Poisoned(why) => (
-            Shown::Placeholder { width: viewport.2, height: viewport.3, at: dest },
-            format!("{position} — this page could not be drawn: {why}"),
-        ),
-    }
 }
 
 /// Draws `shown` and the background around it.

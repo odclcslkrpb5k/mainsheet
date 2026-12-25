@@ -420,3 +420,60 @@ fn a_jump_puts_the_place_at_the_top_or_as_near_as_it_can_be() {
     view.jump(1, f64::NAN, LETTER);
     assert_eq!(view.layout(LETTER).viewport.1, 0);
 }
+
+#[test]
+fn a_part_of_the_page_is_where_it_shows() {
+    // Fitted at 100%: a Letter page with 8 px around it, 4/3 px a point.
+    let mut view = View::new(2, (816 + 2 * MARGIN, 1056 + 2 * MARGIN));
+    let part = [72.0, 72.0, 144.0, 90.0];
+    assert_eq!(view.area(part, LETTER), Some((8 + 96, 8 + 96, 96, 24)));
+    // Rounded outwards, cut at the page's edges, and nothing past them.
+    assert_eq!(view.area([0.5, 0.5, 1.0, 1.0], LETTER), Some((8, 8, 2, 2)));
+    assert_eq!(view.area([600.0, 780.0, 700.0, 800.0], LETTER), Some((808, 1048, 16, 16)));
+    for nothing in [[700.0, 0.0, 800.0, 10.0], [10.0, 10.0, 10.0, 20.0], [f64::NAN; 4]] {
+        assert_eq!(view.area(nothing, LETTER), None, "{nothing:?}");
+    }
+    // Zoomed: counted from the viewport's corner, and cut to it.
+    for _ in 0..4 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let whole = view.area([0.0, 0.0, 612.0, 792.0], LETTER);
+    assert_eq!(whole, Some((0, 0, 816 + 2 * MARGIN, 1056 + 2 * MARGIN)));
+}
+
+#[test]
+fn a_place_beside_the_page_is_its_nearest_edge() {
+    let view = View::new(1, (816 + 2 * MARGIN, 1056 + 2 * MARGIN));
+    let near = |at, want: (f64, f64)| {
+        let got = view.nearest(at, LETTER);
+        assert!((got.0 - want.0).abs() < 0.01 && (got.1 - want.1).abs() < 0.01, "{at:?}: {got:?}");
+    };
+    near((-50, 5000), (0.0, 792.0));
+    near((5000, -5), (612.0, 0.0));
+    near((8 + 96, 8 + 96), (72.375, 72.375));
+}
+
+#[test]
+fn what_was_found_is_brought_into_sight_and_not_moved_if_it_is() {
+    let mut view = View::new(3, (800, 600));
+    let place = [300.0, 400.0, 340.0, 412.0];
+    view.reveal(1, place, LETTER);
+    assert_eq!((view.page(), view.layout(LETTER).viewport.1), (1, 0), "a fitted page shows all");
+    for _ in 0..6 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    view.reveal(2, place, LETTER);
+    let scale = letter_fit() * 1.25_f64.powi(6);
+    let l = view.layout(LETTER);
+    // In the middle: 320 and 406 points.
+    assert!((f64::from(l.viewport.0) + 400.0 - 320.0 * scale).abs() <= 1.0, "{l:?}");
+    assert!((f64::from(l.viewport.1) + 300.0 - 406.0 * scale).abs() <= 1.0, "{l:?}");
+    let before = view.clone();
+    view.reveal(2, [310.0, 420.0, 350.0, 432.0], LETTER);
+    assert_eq!(view, before, "in sight already");
+    view.reveal(2, [0.0, 0.0, 10.0, 10.0], LETTER);
+    assert_eq!((view.layout(LETTER).viewport.0, view.layout(LETTER).viewport.1), (0, 0));
+    let before = view.clone();
+    view.reveal(3, place, LETTER);
+    assert_eq!(view, before, "no such page");
+}

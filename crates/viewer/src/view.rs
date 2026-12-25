@@ -179,6 +179,66 @@ impl View {
         Some((axis(at.0, dest.0, x, width)?, axis(at.1, dest.1, y, height)?))
     }
 
+    /// The place on the page nearest to `at` (window pixels), in points from its top left as shown.
+    #[must_use]
+    pub fn nearest(&self, at: (i32, i32), page: (f64, f64)) -> (f64, f64) {
+        let Layout { viewport: (x, y, width, height), dest, .. } = self.layout(page);
+        let scale = self.scale(page);
+        let axis = |at: i32, dest: i32, start: u32, length: u32| {
+            let inside = (f64::from(at) + 0.5 - f64::from(dest)).clamp(0.0, f64::from(length));
+            (f64::from(start) + inside) / scale
+        };
+        (axis(at.0, dest.0, x, width), axis(at.1, dest.1, y, height))
+    }
+
+    /// Where the part `[x0, y0, x1, y1]` of the page (in points from its top left as shown) is in the
+    /// window: x, y, width and height; `None` if none of it shows.
+    #[must_use]
+    pub fn area(&self, part: [f64; 4], page: (f64, f64)) -> Option<(i32, i32, u32, u32)> {
+        let Layout { viewport: (x, y, width, height), dest, .. } = self.layout(page);
+        let scale = self.scale(page);
+        let [x0, y0, x1, y1] = part;
+        if !(x1 > x0 && y1 > y0) {
+            return None;
+        }
+        let axis = |from: f64, to: f64, dest: i32, start: u32, length: u32| {
+            let within =
+                |v: f64| floor_pixels((v - f64::from(start)).clamp(0.0, f64::from(length)));
+            let (from, to) = (within(from * scale), within((to * scale).ceil()));
+            let at = dest.saturating_add(i32::try_from(from).ok()?);
+            Some((at, to.checked_sub(from).filter(|length| *length > 0)?))
+        };
+        let (left, width) = axis(x0, x1, dest.0, x, width)?;
+        let (top, height) = axis(y0, y1, dest.1, y, height)?;
+        Some((left, top, width, height))
+    }
+
+    /// Goes to page `to`, whose size is `page`, so that `part` of it shows: not at all if it does already,
+    /// else with it in the middle of the window, or as near as it can be.
+    pub fn reveal(&mut self, to: u32, part: [f64; 4], page: (f64, f64)) {
+        if to >= self.pages {
+            return;
+        }
+        let [x0, y0, x1, y1] = part;
+        let scale = self.scale(page);
+        let (x, y, width, height) = self.layout(page).viewport;
+        let inside = |from: f64, to: f64, start: u32, length: u32| {
+            let (start, length) = (f64::from(start), f64::from(length));
+            from * scale >= start && to * scale <= start + length
+        };
+        if to == self.page && inside(x0, x1, x, width) && inside(y0, y1, y, height) {
+            return;
+        }
+        let start = |from: f64, to: f64, window: u32, points: f64| {
+            let share = f64::from(window) / (sane(points) * scale);
+            let start = f64::midpoint(from, to) / sane(points) - share / 2.0;
+            let end = (1.0 - share).max(0.0);
+            if start.is_finite() { start.clamp(0.0, end) } else { 0.0 }
+        };
+        let (wide, high) = self.window;
+        self.go(to, (start(x0, x1, wide, page.0), start(y0, y1, high, page.1)));
+    }
+
     /// Goes to page `to`, whose size is `page`, with the place `top` points down it at the window's
     /// top, or as near as it can be. A page that is not there is not gone to.
     pub fn jump(&mut self, to: u32, top: f64, page: (f64, f64)) {

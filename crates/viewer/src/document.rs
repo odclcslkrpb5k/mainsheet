@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
 
-use mainsheet_ipc::{Failure, MAX_ADDRESS, Refusal, Reply, Request, feature_names};
+use mainsheet_ipc::{
+    Failure, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit, feature_names,
+};
 use mainsheet_sandbox::memfd;
 
 use crate::ask::Password;
@@ -95,6 +97,20 @@ pub struct Entry {
     pub title: String,
     /// The page it leads to, and how far down that as shown, in points.
     pub place: Option<(u32, f64)>,
+}
+
+/// A part of a page: its least x and y, then its greatest, in points from the top left as shown.
+pub type Bounds = [f64; 4];
+
+/// A part of a page's text: where it is, and how many bytes it says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub boxes: Vec<Bounds>,
+    pub len: u32,
+    /// What was selected, to be asked about again.
+    from: (f64, f64),
+    to: (f64, f64),
+    unit: Unit,
 }
 
 /// A helper on its way up, while the viewer connects to the display.
@@ -302,7 +318,7 @@ impl Document {
 
     /// Fetches the `len` bytes of a text, a piece at a time, each by the request `piece` makes.
     fn text(&mut self, len: u32, piece: impl Fn(u32) -> Request) -> Result<Vec<u8>, String> {
-        let len = usize::try_from(len).unwrap_or(0).min(MAX_ADDRESS);
+        let len = usize::try_from(len).unwrap_or(0).min(MAX_SELECTED);
         let mut text = Vec::new();
         while text.len() < len {
             let request = piece(u32::try_from(text.len()).unwrap_or(u32::MAX));
@@ -409,6 +425,97 @@ impl Document {
         let link_to = crate::address::address(&written).map_or(Link::Elsewhere, Link::Address);
         self.address = Some(((page, link), link_to.clone()));
         Some(link_to)
+    }
+
+    /// The text of `page` between two places, in points from its top left as shown.
+    pub fn select(
+        &mut self,
+        page: u32,
+        from: (f64, f64),
+        to: (f64, f64),
+        unit: Unit,
+    ) -> Option<Part> {
+        let spot = |(x, y)| Spot { x_milli: milli(x), y_milli: milli(y) };
+        let request = Request::Select { page, from: spot(from), to: spot(to), unit };
+        let (boxes, len) = self.part(page, request)?;
+        Some(Part { boxes, len, from, to, unit })
+    }
+
+    /// What `part` of `page` says, as it may be handed to other programs: no control characters but line
+    /// ends, and nothing that turns the order of letters around.
+    pub fn selected(&mut self, page: u32, part: &Part) -> Option<String> {
+        // Asked for again: something else may have been since, a search or another selection.
+        let Part { from, to, unit, .. } = *part;
+        let len = self.select(page, from, to, unit)?.len;
+        let text = self.text(len, |from| Request::Selected { from });
+        let text = text.map_err(|why| self.poison(page, why)).ok()?;
+        let text = String::from_utf8_lossy(&text);
+        let lines: Vec<String> = text.split('\n').map(|line| sanitize(line, usize::MAX)).collect();
+        Some(lines.join("\n"))
+    }
+
+    /// In how many places `page` says `wanted`; none if it cannot be read.
+    pub fn find(&mut self, page: u32, wanted: &str) -> u32 {
+        if self.poisoned.contains_key(&page) {
+            return 0;
+        }
+        for piece in Piece::all(wanted.as_bytes(), MAX_NEEDLE) {
+            let told = self
+                .helper()
+                .and_then(|h| h.tell(Request::Needle(piece)).map_err(|f| f.to_string()));
+            if told.is_err() {
+                // Found out, and said, by the question below.
+                break;
+            }
+        }
+        match self.ask(page, Request::Find { page }, self.spec.deadlines.render) {
+            Ok(Reply::Found { page: p, count }) if p == page => count,
+            Ok(Reply::Failed { id, .. }) if id == page => 0,
+            Ok(other) => {
+                self.protocol_fault(page, &format!("{other:?} for a search"));
+                0
+            }
+            Err(_) => 0,
+        }
+    }
+
+    /// Where the place `index` is that was found on `page`.
+    pub fn found(&mut self, page: u32, index: u32) -> Vec<Bounds> {
+        self.part(page, Request::Match { page, index }).map_or_default(|(boxes, _)| boxes)
+    }
+
+    /// Asks about a part of `page`'s text: its boxes, and how many bytes it says.
+    fn part(&mut self, page: u32, request: Request) -> Option<(Vec<Bounds>, u32)> {
+        if self.poisoned.contains_key(&page) {
+            return None;
+        }
+        let (count, len) = match self.ask(page, request, self.spec.deadlines.render) {
+            Ok(Reply::Part { page: p, boxes, len }) if p == page => (boxes, len),
+            Ok(Reply::Failed { id, .. }) if id == page => return None,
+            Ok(other) => {
+                self.protocol_fault(page, &format!("{other:?} for a part of the text"));
+                return None;
+            }
+            Err(_) => return None,
+        };
+        let points = |v: u32| f64::from(v) / 1000.0;
+        let mut boxes = Vec::new();
+        for index in 0..count {
+            match self.ask(page, Request::Box { index }, self.spec.deadlines.geometry) {
+                Ok(Reply::Box { index: i, from, to }) if i == index => boxes.push([
+                    points(from.x_milli),
+                    points(from.y_milli),
+                    points(to.x_milli),
+                    points(to.y_milli),
+                ]),
+                Ok(other) => {
+                    self.protocol_fault(page, &format!("{other:?} for a box"));
+                    return None;
+                }
+                Err(_) => return None,
+            }
+        }
+        Some((boxes, len))
     }
 
     fn protocol_fault(&mut self, page: u32, what: &str) {

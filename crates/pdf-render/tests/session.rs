@@ -1,7 +1,9 @@
 //! The helper's request handling, without the lockdown: what it answers for each request, and
 //! what it writes into the framebuffer.
 
-use mainsheet_ipc::{FEATURES, Failure, Place, Refusal, Reply, Request, feature_names};
+use mainsheet_ipc::{
+    FEATURES, Failure, Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_names,
+};
 use mainsheet_pdf_interp::{Feature, Features};
 use mainsheet_pdf_render::{feature_bits, looks_like_pdf, open};
 
@@ -187,4 +189,61 @@ fn the_outline_is_told_entry_by_entry() {
         assert_eq!(ask(Request::Title { entry, from }), failed, "{entry} {from}");
     }
     assert_eq!(ask(Request::Entry { entry: 3 }), Reply::NoEntry { entry: 3 });
+}
+
+#[test]
+fn text_is_selected_and_found_and_told_in_pieces() {
+    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>";
+    let page = format!("/MediaBox [0 0 400 200] /Resources << /Font << /F {font} >> >>");
+    // Letters 6 points wide, from (10, 100) on; the second line 12 lower.
+    let bytes =
+        pdf(&page, "BT /F 10 Tf 10 100 Td (Here and there, again) Tj 0 -12 Td (and again.) Tj ET");
+    let session = open(&bytes, b"").unwrap();
+    let ask = |request| session.handle(request, &mut []).unwrap();
+    let spot = |x: u32, y: u32| Spot { x_milli: x * 1000, y_milli: y * 1000 };
+    let select = |unit| Request::Select { page: 0, from: spot(42, 98), to: spot(27, 110), unit };
+    let part = |boxes, len| Reply::Part { page: 0, boxes, len };
+    let told = |len: usize| {
+        let mut told = Vec::new();
+        while told.len() < len {
+            let from = u32::try_from(told.len()).unwrap();
+            let reply = ask(Request::Selected { from });
+            let Reply::Text(piece) = reply else { panic!("{reply:?}") };
+            told.extend_from_slice(piece.bytes());
+        }
+        String::from_utf8(told).unwrap()
+    };
+    assert_eq!(ask(select(Unit::Lines)), part(2, 32));
+    assert_eq!(told(32), "Here and there, again\nand again.");
+    assert_eq!(ask(select(Unit::Words)), part(2, 20));
+    assert_eq!(told(20), "and there, again\nand");
+    let first = Reply::Box { index: 0, from: spot(40, 92), to: spot(136, 102) };
+    assert_eq!(ask(Request::Box { index: 0 }), first);
+    let bad = |id| Reply::Failed { id, why: Failure::BadRequest };
+    assert_eq!(
+        [ask(Request::Box { index: 2 }), ask(Request::Selected { from: 20 })],
+        [bad(2), bad(0)]
+    );
+    // What is to be found comes in pieces, which have no answer, and is forgotten once it was looked for.
+    for piece in
+        Piece::all(b"AND AGAIN, or here and there, agai", 29).chain(Piece::first(b", AGAIN"))
+    {
+        assert_eq!(session.handle(Request::Needle(piece), &mut []), None);
+    }
+    assert_eq!(ask(Request::Find { page: 0 }), Reply::Found { page: 0, count: 0 });
+    assert_eq!(session.handle(Request::Needle(Piece::first(b"AGAIN").unwrap()), &mut []), None);
+    assert_eq!(ask(Request::Find { page: 0 }), Reply::Found { page: 0, count: 2 });
+    assert_eq!(ask(Request::Match { page: 0, index: 1 }), part(1, 5));
+    assert_eq!(
+        ask(Request::Box { index: 0 }),
+        Reply::Box { index: 0, from: spot(34, 104), to: spot(64, 114) }
+    );
+    assert_eq!(told(5), "again");
+    assert_eq!(ask(Request::Match { page: 0, index: 2 }), bad(0));
+    assert_eq!(
+        ask(Request::Find { page: 0 }),
+        Reply::Found { page: 0, count: 0 },
+        "nothing is nowhere"
+    );
+    assert_eq!(ask(Request::Find { page: 7 }), Reply::Failed { id: 7, why: Failure::NoSuchPage });
 }

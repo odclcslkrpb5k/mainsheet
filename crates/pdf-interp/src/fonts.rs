@@ -16,6 +16,7 @@ use mainsheet_pdf_syntax::{Dict, Document, Object, Ref};
 
 use crate::cmap::{CMap, ToUnicode};
 use crate::features::{Feature, Features};
+use crate::reading::Meaning;
 use crate::standin::{Choice, Face, StandIn, Wanted, usual_order};
 
 // Font descriptor flags (§9.8.2): symbolic, non-symbolic.
@@ -42,6 +43,8 @@ pub(crate) struct LoadedFont {
     kind: Kind,
     /// Outlines read, and glyphs that failed (`None`), so neither is read twice.
     outlines: RefCell<BTreeMap<Drawn, Option<Rc<Outline>>>>,
+    /// What its codes say, where a page is read and not drawn.
+    pub(crate) meaning: Option<Meaning>,
     /// What drawing with this font means for the page's fidelity.
     pub(crate) features: Features,
 }
@@ -444,6 +447,7 @@ impl LoadedFont {
             program,
             kind: Kind::Simple { glyphs, widths },
             outlines: RefCell::new(BTreeMap::new()),
+            meaning: None,
             features,
         }
     }
@@ -511,6 +515,7 @@ impl LoadedFont {
             program,
             kind: Kind::Composite { cmap, to_glyph, widths, default_width },
             outlines: RefCell::new(BTreeMap::new()),
+            meaning: None,
             features,
         })
     }
@@ -554,6 +559,7 @@ impl LoadedFont {
             program: None,
             kind: Kind::Type3 { procs, widths, matrix, resources: font.get(b"Resources").cloned() },
             outlines: RefCell::new(BTreeMap::new()),
+            meaning: None,
             features: Features::default(),
         })
     }
@@ -598,6 +604,36 @@ impl LoadedFont {
                     .map_or(*default_width, |w| w.2)
             }
         }
+    }
+
+    /// This font with what its codes say, read from its dictionary `font`.
+    pub(crate) fn meaning_read(mut self, doc: &Document<'_>, font: &Dict) -> Self {
+        let mut own = BTreeMap::new();
+        if let Kind::Simple { .. } = self.kind {
+            let names: Box<dyn Iterator<Item = (&[u8], u16)>> = match self.program.as_deref() {
+                Some(Program::Cff(c)) => Box::new(c.names()),
+                Some(Program::Type1(t)) => Box::new(t.names()),
+                Some(Program::TrueType(_) | Program::StandIn(_)) | None => Box::new([].into_iter()),
+            };
+            for (name, glyph) in names {
+                own.insert(glyph, name.to_vec());
+            }
+        }
+        let own = |code| own.get(&self.glyph(u32::from(code))?).cloned();
+        self.meaning = Some(Meaning::of(doc, font, &read_encoding(doc, font), own));
+        self
+    }
+
+    /// The letters `code` stands for, by what the font says (`meaning`), or by the usual order of glyphs
+    /// if it is not in the document.
+    pub(crate) fn letters(&self, meaning: &Meaning, code: u32) -> Vec<char> {
+        meaning.letters(code, |code| {
+            let Kind::Composite { cmap, to_glyph: CidToGlyph::Character(_), .. } = &self.kind
+            else {
+                return None;
+            };
+            usual_order(cmap.cid(code))
+        })
     }
 
     /// The glyph `code` selects.

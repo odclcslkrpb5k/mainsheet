@@ -2,6 +2,7 @@
 //!
 //!   mainsheet-probe grab FILE.png                  the screen as it is now
 //!   mainsheet-probe pixels X,Y...                  the colour at each place, rrggbb, on a line
+//!   mainsheet-probe selection NAME                 the text of a selection: PRIMARY or CLIPBOARD
 //!   mainsheet-probe launch N -- PROGRAM ARGS...    time PROGRAM, N times, from spawn to its
 //!                                                  final frame on screen
 //!
@@ -19,7 +20,10 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, Window};
+use x11rb::protocol::Event;
+use x11rb::protocol::xproto::{
+    ConnectionExt as _, CreateWindowAux, ImageFormat, Window, WindowClass,
+};
 use x11rb::rust_connection::RustConnection;
 
 #[expect(clippy::disallowed_types, reason = "the probe measures time; it renders nothing")]
@@ -154,6 +158,37 @@ fn grab(file: &str) -> Result<(), String> {
     std::fs::write(file, png::encode(w, h, &rgb)).map_err(|e| e.to_string())
 }
 
+/// Asks for the text of the selection `name` as any program does, and prints it.
+fn selection(name: &str) -> Result<(), String> {
+    let screen = Screen::open()?;
+    let conn = &screen.conn;
+    let failed = |e: x11rb::errors::ReplyOrIdError| e.to_string();
+    let ask = || -> Result<Option<String>, x11rb::errors::ReplyOrIdError> {
+        let atom = |name: &str| Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom);
+        let atom = |name| atom(name).map_err(|e: x11rb::errors::ReplyError| e);
+        let (selection, text) = (atom(name)?, atom("UTF8_STRING")?);
+        let window = conn.generate_id()?;
+        let (copy, only) = (x11rb::COPY_FROM_PARENT, WindowClass::INPUT_ONLY);
+        let none = CreateWindowAux::new();
+        conn.create_window(0, window, screen.root, 0, 0, 1, 1, 0, only, copy, &none)?;
+        conn.convert_selection(window, selection, text, text, x11rb::CURRENT_TIME)?;
+        conn.flush()?;
+        loop {
+            if let Event::SelectionNotify(answer) = conn.wait_for_event()? {
+                if answer.property == x11rb::NONE {
+                    return Ok(None);
+                }
+                let all = u32::MAX / 4;
+                let got = conn.get_property(false, window, text, text, 0, all)?.reply()?;
+                return Ok(Some(String::from_utf8_lossy(&got.value).into_owned()));
+            }
+        }
+    };
+    let text = ask().map_err(failed)?.ok_or_else(|| format!("nobody has text in {name}"))?;
+    say(&text);
+    Ok(())
+}
+
 fn pixels(places: &[&str]) -> Result<(), String> {
     let screen = Screen::open()?;
     let rows = screen.rows(screen.whole, 1)?;
@@ -220,13 +255,14 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["grab", file] => grab(file),
+        ["selection", name] => selection(name),
         ["pixels", places @ ..] if !places.is_empty() => pixels(places),
         ["launch", n, "--", ..] => match n.parse() {
             Ok(n) => launch(n, args.get(3..).unwrap_or_default()),
             Err(e) => Err(e.to_string()),
         },
         _ => Err(
-            "usage: mainsheet-probe grab FILE.png | pixels X,Y... | launch N -- PROGRAM ARGS..."
+            "usage: mainsheet-probe grab FILE.png | pixels X,Y... | selection NAME | launch N -- PROGRAM ARGS..."
                 .to_owned(),
         ),
     };

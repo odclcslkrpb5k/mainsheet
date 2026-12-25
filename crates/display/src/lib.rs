@@ -25,10 +25,13 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use x11rb::connection::Connection;
 use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
 use x11rb::protocol::Event as XEvent;
+use x11rb::protocol::render::{Color, ConnectionExt as _, CreatePictureAux, PictOp, Picture};
 use x11rb::protocol::shm::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeGCAux, ChangeWindowAttributesAux, ConnectionExt as _, CreateGCAux,
-    CreateWindowAux, EventMask, ImageFormat, KeyButMask, PropMode, Rectangle, Window, WindowClass,
+    CreateWindowAux, EventMask, ImageFormat, KeyButMask, PropMode, Rectangle,
+    SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent, Timestamp, Visualid,
+    Window, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -109,10 +112,13 @@ pub enum Event {
     },
     /// The window manager asked the window to close.
     Close,
-    /// The first button went down here, in pixels from the window's top left.
+    /// The first button went down here, in pixels from the window's top left, with Shift held or not, at
+    /// this time of the server's, in milliseconds.
     Press {
         x: i32,
         y: i32,
+        shift: bool,
+        time: u32,
     },
     /// The pointer is here, with the first button down; outside the window too.
     Drag {
@@ -142,6 +148,8 @@ pub enum Pointer {
     Dragging,
     /// Over a link: the hand.
     Hand,
+    /// Text is being selected: the bar.
+    Text,
 }
 
 /// The glyph of the arrows to every side in X's cursor font (`XC_fleur`, X11 `cursorfont.h`); its mask is
@@ -150,6 +158,18 @@ const FLEUR: u16 = 52;
 
 /// The pointing hand in the same font (`XC_hand2`).
 const HAND: u16 = 60;
+
+/// The bar for text (`XC_xterm`).
+const BAR: u16 = 152;
+
+/// Where other programs look for text (X's ICCCM §2.6.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owned {
+    /// What was selected last: the middle button puts it in.
+    Primary,
+    /// What was copied last.
+    Clipboard,
+}
 
 /// The keys the viewer acts on; everything else is ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +187,12 @@ pub enum Key {
     ZoomFit,
     /// The document's outline, shown or put away.
     Outline,
+    /// The selected text to the clipboard.
+    Copy,
+    /// A search, begun or ended; its next place, and the one before.
+    Find,
+    FindNext,
+    FindPrevious,
     Quit,
 }
 
@@ -187,6 +213,15 @@ struct Atoms {
     utf8_string: Atom,
 }
 
+/// What the ways to hand text to another program are called.
+#[derive(Debug, Clone, Copy)]
+struct TextAtoms {
+    clipboard: Atom,
+    targets: Atom,
+    /// `text/plain;charset=utf-8`, which newer programs ask for.
+    plain: Atom,
+}
+
 /// Keysyms (X11 `keysymdef.h`) of the keys the viewer uses.
 mod keysym {
     // Values from X11's keysymdef.h: Latin-1 keys are their code points, the rest 0xff__.
@@ -195,6 +230,11 @@ mod keysym {
     pub(super) const MINUS: u32 = 0x2d;
     pub(super) const ZERO: u32 = 0x30;
     pub(super) const EQUAL: u32 = 0x3d;
+    pub(super) const SLASH: u32 = 0x2f;
+    pub(super) const CAPITAL_N: u32 = 0x4e;
+    pub(super) const C: u32 = 0x63;
+    pub(super) const F: u32 = 0x66;
+    pub(super) const N: u32 = 0x6e;
     pub(super) const O: u32 = 0x6f;
     pub(super) const Q: u32 = 0x71;
     pub(super) const BACKSPACE: u32 = 0xff08;
@@ -211,10 +251,19 @@ mod keysym {
     pub(super) const KP_SUBTRACT: u32 = 0xffad;
 }
 
+/// The keys that mean something with Control held.
+fn control_key_of(sym: u32) -> Option<Key> {
+    match sym {
+        keysym::C => Some(Key::Copy),
+        keysym::F => Some(Key::Find),
+        _ => None,
+    }
+}
+
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
-        BACKSPACE, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, O, PAGE_DOWN,
-        PAGE_UP, PLUS, Q, RIGHT, SPACE, UP, ZERO,
+        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, N,
+        O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, UP, ZERO,
     };
     Some(match sym {
         PAGE_DOWN | SPACE => Key::NextPage,
@@ -229,6 +278,9 @@ fn key_of(sym: u32) -> Option<Key> {
         MINUS | KP_SUBTRACT => Key::ZoomOut,
         ZERO => Key::ZoomFit,
         O => Key::Outline,
+        SLASH => Key::Find,
+        N => Key::FindNext,
+        CAPITAL_N => Key::FindPrevious,
         Q | ESCAPE => Key::Quit,
         _ => return None,
     })
@@ -251,6 +303,26 @@ impl Keymap {
     }
 }
 
+/// `rects` (x, y, width, height) as X has them, each number the nearest it can say.
+fn rectangles(rects: &[(i32, i32, u32, u32)]) -> Vec<Rectangle> {
+    let place = |v: i32| i16::try_from(v).unwrap_or(if v < 0 { i16::MIN } else { i16::MAX });
+    let side = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
+    let one = |&(x, y, width, height): &(i32, i32, u32, u32)| Rectangle {
+        x: place(x),
+        y: place(y),
+        width: side(width),
+        height: side(height),
+    };
+    rects.iter().map(one).collect()
+}
+
+/// A colour (0xRRGGBB) that lets through what lies beneath: not at all at 255.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tint {
+    pub colour: u32,
+    pub opacity: u8,
+}
+
 /// An open window.
 #[derive(Debug)]
 pub struct Display {
@@ -266,6 +338,15 @@ pub struct Display {
     height: u16,
     mapped: bool,
     pointer: Pointer,
+    /// When the user last did something, by the server's clock.
+    time: Timestamp,
+    /// The text this window owns, by the selection's atom; and the atoms for it, once there was any.
+    texts: Vec<(Atom, String)>,
+    text_atoms: Option<TextAtoms>,
+    /// The colours the window has: the screen's own.
+    visual: Visualid,
+    /// The window as RENDER draws on it, once something was tinted.
+    picture: Option<Picture>,
     counters: Counters,
 }
 
@@ -278,7 +359,7 @@ impl Display {
     pub fn connect() -> Result<Self, Error> {
         let (conn, screen_num) = RustConnection::connect(None)?;
         let screen = conn.setup().roots.get(screen_num).ok_or(Error::Unsupported("a screen"))?;
-        let root = screen.root;
+        let (root, visual) = (screen.root, screen.root_visual);
         let screen_size = (screen.width_in_pixels, screen.height_in_pixels);
         let format_ok = conn
             .setup()
@@ -317,6 +398,11 @@ impl Display {
             height: 0,
             mapped: false,
             pointer: Pointer::Usual,
+            time: x11rb::CURRENT_TIME,
+            texts: Vec::new(),
+            text_atoms: None,
+            visual,
+            picture: None,
             counters: Counters { round_trips_before_map: 1, ..Counters::default() },
         })
     }
@@ -383,6 +469,7 @@ impl Display {
             Pointer::Usual => x11rb::NONE,
             Pointer::Dragging => self.glyph_cursor(FLEUR)?,
             Pointer::Hand => self.glyph_cursor(HAND)?,
+            Pointer::Text => self.glyph_cursor(BAR)?,
         };
         let change = ChangeWindowAttributesAux::new().cursor(cursor);
         self.conn.change_window_attributes(self.window, &change)?;
@@ -488,20 +575,125 @@ impl Display {
     /// # Errors
     /// [`Error::Connection`] if the connection fails.
     pub fn fill(&mut self, colour: u32, rects: &[(i32, i32, u32, u32)]) -> Result<(), Error> {
-        let clamp_pos =
-            |v: i32| i16::try_from(v).unwrap_or(if v < 0 { i16::MIN } else { i16::MAX });
-        let clamp_len = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
-        let rects: Vec<Rectangle> = rects
-            .iter()
-            .map(|&(x, y, w, h)| Rectangle {
-                x: clamp_pos(x),
-                y: clamp_pos(y),
-                width: clamp_len(w),
-                height: clamp_len(h),
-            })
-            .collect();
+        let rects = rectangles(rects);
         self.conn.change_gc(self.gc, &ChangeGCAux::new().foreground(colour))?;
         self.conn.poly_fill_rectangle(self.window, self.gc, &rects)?;
+        Ok(())
+    }
+
+    /// Lays `tint` over what is in the rectangles, once however many of them a pixel is in.
+    ///
+    /// # Errors
+    /// [`Error::Unsupported`] if the server has no RENDER, or [`Error`] if the connection fails.
+    pub fn tint(&mut self, tint: Tint, rects: &[(i32, i32, u32, u32)]) -> Result<(), Error> {
+        if rects.is_empty() {
+            return Ok(());
+        }
+        let picture = self.picture()?;
+        // One rectangle over all, seen through the others.
+        let clip = rectangles(rects);
+        self.conn.render_set_picture_clip_rectangles(picture, 0, 0, &clip)?;
+        // Colours are multiplied by their opacity (RENDER §8); 257 makes 255 the largest of 16 bits.
+        let alpha = u16::from(tint.opacity).saturating_mul(257);
+        let part = |shift: u32| {
+            let channel = tint.colour.checked_shr(shift).unwrap_or(0) & 0xff;
+            let product = channel.saturating_mul(u32::from(tint.opacity)).saturating_mul(257) / 255;
+            u16::try_from(product).unwrap_or(u16::MAX)
+        };
+        let colour = Color { red: part(16), green: part(8), blue: part(0), alpha };
+        let all = Rectangle { x: 0, y: 0, width: self.width, height: self.height };
+        self.conn.render_fill_rectangles(PictOp::OVER, picture, colour, &[all])?;
+        Ok(())
+    }
+
+    /// The window as RENDER draws on it, made when it is first needed.
+    fn picture(&mut self) -> Result<Picture, Error> {
+        if let Some(picture) = self.picture {
+            return Ok(picture);
+        }
+        let missing = |_e| Error::Unsupported("RENDER");
+        let formats = self.conn.render_query_pict_formats()?.reply().map_err(missing)?;
+        let visual = self.visual;
+        let mut visuals = formats.screens.iter().flat_map(|s| &s.depths).flat_map(|d| &d.visuals);
+        let format = visuals.find(|v| v.visual == visual).map(|v| v.format);
+        let format = format.ok_or(Error::Unsupported("RENDER for its own colours"))?;
+        let picture = self.conn.generate_id()?;
+        let none = CreatePictureAux::new();
+        self.conn.render_create_picture(picture, self.window, format, &none)?;
+        Ok(*self.picture.insert(picture))
+    }
+
+    /// Has `text` where other programs look for it, until one of them has something else there.
+    ///
+    /// # Errors
+    /// [`Error`] if the connection fails.
+    pub fn own(&mut self, which: Owned, text: String) -> Result<(), Error> {
+        let atoms = if let Some(atoms) = self.text_atoms {
+            atoms
+        } else {
+            let names: [&[u8]; 3] = [b"CLIPBOARD", b"TARGETS", b"text/plain;charset=utf-8"];
+            let mut got = [0; 3];
+            for (atom, cookie) in got.iter_mut().zip(names.map(|n| self.conn.intern_atom(false, n)))
+            {
+                *atom = cookie?.reply()?.atom;
+            }
+            let [clipboard, targets, plain] = got;
+            *self.text_atoms.insert(TextAtoms { clipboard, targets, plain })
+        };
+        let selection = match which {
+            Owned::Primary => AtomEnum::PRIMARY.into(),
+            Owned::Clipboard => atoms.clipboard,
+        };
+        self.conn.set_selection_owner(self.window, selection, self.time)?;
+        self.texts.retain(|(owned, _)| *owned != selection);
+        self.texts.push((selection, text));
+        Ok(())
+    }
+
+    /// Hands the text of a selection to the program that asks for it (ICCCM §2.2).
+    fn hand_over(&mut self, asked: &SelectionRequestEvent) -> Result<(), Error> {
+        let Some(atoms) = self.text_atoms else { return Ok(()) };
+        let text = self.texts.iter().find(|(owned, _)| *owned == asked.selection);
+        // Programs from before 1990 name no property.
+        let property = if asked.property == x11rb::NONE { asked.target } else { asked.property };
+        let utf_8 = [self.atoms.utf8_string, atoms.plain];
+        let window = asked.requestor;
+        let answered = match text {
+            Some(_) if asked.target == atoms.targets => {
+                let targets = [atoms.targets, self.atoms.utf8_string, atoms.plain];
+                self.conn.change_property32(
+                    PropMode::REPLACE,
+                    window,
+                    property,
+                    AtomEnum::ATOM,
+                    &targets,
+                )?;
+                true
+            }
+            Some((_, text)) if utf_8.contains(&asked.target) => {
+                let kind = asked.target;
+                self.conn.change_property8(
+                    PropMode::REPLACE,
+                    window,
+                    property,
+                    kind,
+                    text.as_bytes(),
+                )?;
+                true
+            }
+            _ => false,
+        };
+        let answer = SelectionNotifyEvent {
+            response_type: SELECTION_NOTIFY_EVENT,
+            sequence: 0,
+            time: asked.time,
+            requestor: window,
+            selection: asked.selection,
+            target: asked.target,
+            property: if answered { property } else { x11rb::NONE },
+        };
+        self.conn.send_event(false, window, EventMask::NO_EVENT, answer)?;
+        self.conn.flush()?;
         Ok(())
     }
 
@@ -583,13 +775,19 @@ impl Display {
                 Some(Event::Close)
             }
             XEvent::ButtonPress(e) => match e.detail {
-                1 => Some(Event::Press { x: e.event_x.into(), y: e.event_y.into() }),
+                1 => {
+                    self.time = e.time;
+                    let shift = u16::from(e.state) & u16::from(KeyButMask::SHIFT) != 0;
+                    let (x, y) = (e.event_x.into(), e.event_y.into());
+                    Some(Event::Press { x, y, shift, time: e.time })
+                }
                 // Buttons 4 and 5 are the wheel's up and down.
                 4 => Some(Event::Key(Key::Up)),
                 5 => Some(Event::Key(Key::Down)),
                 _ => None,
             },
             XEvent::ButtonRelease(e) if e.detail == 1 => {
+                self.time = e.time;
                 Some(Event::Release { x: e.event_x.into(), y: e.event_y.into() })
             }
             XEvent::MotionNotify(e) => {
@@ -600,7 +798,18 @@ impl Display {
             XEvent::LeaveNotify(_) => Some(Event::Leave),
             XEvent::KeyPress(e) => {
                 let shifted = u16::from(e.state) & u16::from(KeyButMask::SHIFT) != 0;
-                self.keysym(e.detail, shifted)?.and_then(key_of).map(Event::Key)
+                self.time = e.time;
+                let held = u16::from(e.state) & u16::from(KeyButMask::CONTROL) != 0;
+                let meaning = if held { control_key_of } else { key_of };
+                self.keysym(e.detail, shifted && !held)?.and_then(meaning).map(Event::Key)
+            }
+            XEvent::SelectionRequest(e) => {
+                self.hand_over(e)?;
+                None
+            }
+            XEvent::SelectionClear(e) => {
+                self.texts.retain(|(selection, _)| *selection != e.selection);
+                None
             }
             XEvent::MappingNotify(_) => {
                 self.keymap = None;

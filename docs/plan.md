@@ -335,6 +335,14 @@ access, no lasting effect, and no denial of service beyond the page being poison
   Its window is `mainsheet-ask --outline`, for the reason passwords have one: the viewer links no font
   reader and no toolkit. It gets the entries on stdin and answers with an entry's number, which the
   viewer looks up in its own copy.
+- **Text** (M7, `reading.rs` and `finding.rs` in `mainsheet-pdf-interp`): the helper runs a page's content as
+  it would to draw it, with nothing painted, and notes what each glyph says (`/ToUnicode`, else its name, else
+  the usual order of a font that is not in the document) and where it stands. Spaces and line ends come from the
+  distances; what is written from the right is put in the order it is read. The viewer asks what lies between
+  two places, or where words are, and gets boxes to mark, and the text only when it is handed on: cleaned of
+  control characters and of marks that turn letters around, 200 KB at most. It marks the page itself, with
+  RENDER, over the pixels the helper drew. Not read: text that is only a picture, and fonts that name a
+  predefined CJK `CMap`, which are not drawn either.
 - **Fuzzing.** Every decoder and the IPC decoder are fuzzed; the corpus is replayed as a stable
   test. Every parser has property tests (TS-16).
 

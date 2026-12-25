@@ -34,4 +34,4 @@ disallowed-methods = [
 
 # Point's operators are f64 arithmetic, which cannot overflow or panic; the lint still covers every
 # integer operation.
-arithmetic-side-effects-allowed = ["geom::Point"]
+arithmetic-side-effects-allowed = ["geom::Point", "mainsheet_raster::Point", "mainsheet_raster::geom::Point"]

@@ -15,6 +15,7 @@ use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 use super::{Interp, MAX_PATH_SEGMENTS, numbers};
 use crate::features::Feature;
 use crate::fonts::LoadedFont;
+use crate::reading::Letter;
 use crate::resources::Resources;
 
 /// What showing one glyph costs beyond what the raster core charges for its segments, cells
@@ -23,6 +24,9 @@ use crate::resources::Resources;
 /// the rest. Measured with the budget-honesty test (tests/scaling.rs, "text") in a release
 /// build: about 4 µs a glyph at 12 pt.
 const GLYPH_COST: u64 = 1024;
+
+/// What reading one glyph costs, where nothing is painted: looking up what it says, and placing it.
+const READ_COST: u64 = 128;
 
 /// What reading a font dictionary costs beyond decoding its program (which the document's meter
 /// charges): parsing the program's tables and choosing a glyph for each of 256 codes through
@@ -270,14 +274,18 @@ impl Interp<'_, '_, '_> {
         let before = (self.programs.decoded.get(), self.programs.worked.get());
         let font = match dict.name(b"Subtype") {
             Some(b"Type1" | b"TrueType" | b"MMType1") => {
-                Some(Rc::new(LoadedFont::load(self.doc, &self.programs, &dict)))
+                Some(LoadedFont::load(self.doc, &self.programs, &dict))
             }
-            Some(b"Type0") => {
-                LoadedFont::load_composite(self.doc, &self.programs, &dict).map(Rc::new)
-            }
-            Some(b"Type3") => LoadedFont::load_type3(self.doc, &dict).map(Rc::new),
+            Some(b"Type0") => LoadedFont::load_composite(self.doc, &self.programs, &dict),
+            Some(b"Type3") => LoadedFont::load_type3(self.doc, &dict),
             _ => None,
         };
+        let font = if self.reading.is_some() {
+            font.map(|f| f.meaning_read(self.doc, &dict))
+        } else {
+            font
+        };
+        let font = font.map(Rc::new);
         // Program bytes decoded for this font, charged as content is: a unit per 64 bytes.
         self.budget.spend_usize(self.programs.decoded.get().saturating_sub(before.0) / 64)?;
         self.budget.spend(self.programs.worked.get().saturating_sub(before.1))?;
@@ -314,8 +322,8 @@ impl Interp<'_, '_, '_> {
         while !rest.is_empty() {
             let (code, len) = font.next_code(rest);
             rest = rest.get(len..).unwrap_or_default();
-            self.budget.spend(GLYPH_COST)?;
-            if t.render != 3 {
+            self.budget.spend(if self.reading.is_some() { READ_COST } else { GLYPH_COST })?;
+            if t.render != 3 && self.reading.is_none() {
                 let at = glyph.then(&self.text.matrix);
                 if let Some((proc, font_resources)) = font.type3(code) {
                     self.draw_type3(proc, font_resources, &at, resources)?;
@@ -327,6 +335,20 @@ impl Interp<'_, '_, '_> {
             // Word spacing applies to the one-byte code 32 only (§9.3.3).
             let word = if code == 32 && len == 1 { t.word_spacing } else { 0.0 };
             let tx = (w0 * t.size + t.char_spacing + word) * t.scale;
+            if let (Some(reader), Some(meaning)) = (&mut self.reading, &font.meaning) {
+                let place = self.text.matrix.then(&self.gs.ctm);
+                let (low, high) = meaning.reach;
+                let above = |part: f64| place.apply(Point::new(0.0, t.rise + part * t.size));
+                let at = above(0.0);
+                let end = place.apply(Point::new(w0 * t.size * t.scale, t.rise));
+                let along = end - at;
+                let (low, high) = (above(low), above(high));
+                let size = (above(meaning.scale) - at).length();
+                reader.glyph(
+                    &font.letters(meaning, code),
+                    Letter { says: ' ', at, along, low, high, size },
+                );
+            }
             let next = translation(tx, 0.0).then(&self.text.matrix);
             if next.is_finite() {
                 self.text.matrix = next;

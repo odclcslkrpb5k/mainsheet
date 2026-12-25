@@ -135,7 +135,7 @@ What M0 established:
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
-| M7 | Encryption, annotations, links, outline, text selection and search | annotations, links, the outline, and encrypted files, with a password if need be; text selection and search to come |
+| M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
@@ -187,7 +187,12 @@ fits the page, `q` or Escape quits. While a page is larger than the window, drag
 title says the page and the zoom, in percent of the printed size. Over a link it says where that leads: a
 click goes there, or opens an `http`, `https` or `mailto` address with `xdg-open`, exactly as the title
 shows it. Nothing else a document may ask for is done. `o` shows the document's outline beside it, where
-a click or the arrow keys turn to an entry's page. `--render` writes PNG unless the output ends in `.ppm` or
+a click or the arrow keys turn to an entry's page.
+
+To select text, drag over it; on a page larger than the window hold Shift, since a drag alone moves the page.
+Two presses take a word, three a line. What is selected can be put in elsewhere with the middle button, and
+Ctrl+C copies it to the clipboard. `/` or Ctrl+F asks what to find: Enter goes to the next place, as do `n`
+and `N` (back) in the page's window. Case, line ends and hyphens at them do not matter. `--render` writes PNG unless the output ends in `.ppm` or
 `--format ppm` is given; `--output -` writes to stdout (never to a terminal).
 
 The thumbnailer follows the freedesktop thumbnailer convention (tumbler, KDE, GNOME). It is not

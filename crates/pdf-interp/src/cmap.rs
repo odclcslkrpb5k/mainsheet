@@ -4,6 +4,8 @@
 //! renderer needs (code space, CID ranges and single CIDs) and refuses more entries than
 //! [`MAX_ENTRIES`]. Predefined CJK `CMaps` are not shipped: a font naming one is not drawn.
 
+use std::collections::BTreeMap;
+
 /// Entries (code-space ranges, CID ranges, single CIDs) one `CMap` may hold: far more than any
 /// real `CMap` (Adobe's largest have a few tens of thousands), bounded against a hostile one.
 const MAX_ENTRIES: usize = 100_000;
@@ -281,6 +283,27 @@ impl CMap {
     }
 }
 
+/// Notes in `longer` what the codes `lo` to `hi` stand for, if `bytes` is more than a character: it is the
+/// first one's text, and the last character counts up (§9.10.3). The range is within one last byte.
+fn note(longer: &mut BTreeMap<u32, Vec<char>>, (lo, hi): (u32, u32), bytes: &[u8]) {
+    let units = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b));
+    let text: Option<Vec<char>> = char::decode_utf16(units).map(Result::ok).collect();
+    let Some(text) = text else { return };
+    for (step, code) in (0..256u32).zip(lo..=hi) {
+        if longer.len() >= MAX_ENTRIES {
+            return;
+        }
+        let [head @ .., last] = text.as_slice() else { return };
+        let last = u32::from(*last).checked_add(step).and_then(char::from_u32);
+        if head.is_empty() {
+            // Defined again, as one character.
+            longer.remove(&code);
+        } else if let Some(last) = last {
+            longer.insert(code, head.iter().copied().chain([last]).collect());
+        }
+    }
+}
+
 /// The first character of a `ToUnicode` entry: UTF-16, big-endian.
 fn first_character(bytes: &[u8]) -> Option<u32> {
     let units = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b));
@@ -290,11 +313,22 @@ fn first_character(bytes: &[u8]) -> Option<u32> {
 /// The characters a font's codes stand for, from its `/ToUnicode` stream (§9.10.3): the first of
 /// each code's text, by ranges as in [`CMap::ranges`].
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ToUnicode(Vec<(u32, u32, u32)>);
+pub(crate) struct ToUnicode {
+    ranges: Vec<(u32, u32, u32)>,
+    /// The whole text of the codes that stand for more than one character.
+    longer: BTreeMap<u32, Vec<char>>,
+}
 
 impl ToUnicode {
+    /// Every code is the character.
+    pub(crate) fn identity() -> Self {
+        // From 1: zero stands for no character.
+        Self { ranges: vec![(1, u32::from(u16::MAX), 1)], longer: BTreeMap::new() }
+    }
+
     pub(crate) fn parse(data: &[u8]) -> Self {
         let mut ranges = Vec::new();
+        let mut longer = BTreeMap::new();
         // Inside `bfchar` or `bfrange`: how many codes an entry starts with.
         let mut codes_wanted = None;
         let mut codes: Vec<u32> = Vec::new();
@@ -322,6 +356,7 @@ impl ToUnicode {
                         let within = codes.last().is_some_and(|last| code <= *last);
                         if let Some(u) = first_character(&bytes).filter(|_| within) {
                             ranges.push((code, code, u));
+                            note(&mut longer, (code, code), &bytes);
                         }
                         listed = Some(code.saturating_add(1));
                     } else if codes_wanted.is_some_and(|n| codes.len() < n) {
@@ -331,6 +366,7 @@ impl ToUnicode {
                             (codes.first(), codes.last(), first_character(&bytes))
                         {
                             ranges.push((lo, hi, u));
+                            note(&mut longer, (lo, hi), &bytes);
                         }
                         codes.clear();
                     }
@@ -338,15 +374,21 @@ impl ToUnicode {
                 Token::Hex(_) | Token::Int(_) | Token::Name(_) => {}
             }
         }
-        Self(flatten(&ranges))
+        Self { ranges: flatten(&ranges), longer }
     }
 
     /// The first character `code` stands for, if the font says.
     pub(crate) fn character(&self, code: u32) -> Option<u32> {
-        let i = self.0.partition_point(|r| r.0 <= code);
-        let &(lo, hi, first) = self.0.get(i.checked_sub(1)?)?;
+        let i = self.ranges.partition_point(|r| r.0 <= code);
+        let &(lo, hi, first) = self.ranges.get(i.checked_sub(1)?)?;
         // Zero is how some writers say they do not know.
         (code <= hi).then(|| first.saturating_add(code.saturating_sub(lo))).filter(|&u| u != 0)
+    }
+
+    /// All the characters `code` stands for, if the font says.
+    pub(crate) fn letters(&self, code: u32) -> Option<Vec<char>> {
+        let whole = self.longer.get(&code).cloned();
+        whole.or_else(|| Some(vec![char::from_u32(self.character(code)?)?]))
     }
 }
 
@@ -354,7 +396,6 @@ impl ToUnicode {
 /// overlap, the later definition wins, as reading the `CMap` in order would have it. Each range
 /// removes or trims the ones it covers and splits at most one, so this is O(n log n).
 fn flatten(ranges: &[(u32, u32, u32)]) -> Vec<(u32, u32, u32)> {
-    use std::collections::BTreeMap;
     // First code → (last code, CID of the first code).
     let mut map: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
     for &(lo, hi, cid) in ranges {

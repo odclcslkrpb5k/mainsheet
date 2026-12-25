@@ -14,13 +14,16 @@
 //! the viewer's requests one at a time, and render pages into the shared framebuffer. Nothing
 //! here makes a syscall; `main` does the lockdown and the reading and writing of frames.
 
+mod reading;
+
 use std::cell::{OnceCell, RefCell};
 
+use crate::reading::{Reading, points, unit_of};
 use mainsheet_ipc::{
     Failure, MAX_ADDRESS, MAX_TITLE, Piece, Place, Refusal, Reply, Request, feature_bit,
 };
 use mainsheet_pdf_interp::{
-    Entry, Features, Links, Options, RenderError, Target, Viewport, outline, page_extent,
+    Entry, Features, Links, Options, PageText, RenderError, Target, Viewport, outline, page_extent,
     render_page,
 };
 use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
@@ -47,6 +50,7 @@ pub struct Session<'a> {
     links: RefCell<Option<Known>>,
     /// Read when it is first asked for.
     outline: OnceCell<Vec<Entry>>,
+    reading: RefCell<Reading>,
 }
 
 /// What was last asked about links: a pointer that moves over a page asks again and again.
@@ -92,13 +96,24 @@ pub fn open<'a>(bytes: &'a [u8], password: &[u8]) -> Result<Session<'a>, Refusal
     if pages.is_empty() {
         return Err(Refusal::NoPages);
     }
-    Ok(Session { doc, pages, links: RefCell::new(None), outline: OnceCell::new() })
+    Ok(Session {
+        doc,
+        pages,
+        links: RefCell::new(None),
+        outline: OnceCell::new(),
+        reading: RefCell::default(),
+    })
 }
 
 /// The features' bits as the protocol numbers them.
 #[must_use]
 pub fn feature_bits(features: Features) -> u32 {
     features.iter().filter_map(|f| feature_bit(f.name())).fold(0, |all, bit| all | bit)
+}
+
+/// The answer to request `id` that makes no sense.
+fn bad(id: u32) -> Reply {
+    Reply::Failed { id, why: Failure::BadRequest }
 }
 
 /// A length in points as thousandths, saturating.
@@ -141,6 +156,25 @@ impl Session<'_> {
     pub fn handle(&self, request: Request, framebuffer: &mut [u8]) -> Option<Reply> {
         match request {
             Request::Password(_) | Request::Go | Request::Quit => None,
+            Request::Needle(piece) => {
+                self.reading.try_borrow_mut().ok()?.needle(piece.bytes());
+                None
+            }
+            Request::Select { page, from, to, unit } => Some(self.read(page, |reading| {
+                let part = reading.text.between(points(from), points(to), unit_of(unit));
+                reading.show(page, part)
+            })),
+            Request::Find { page } => Some(self.read(page, |reading| reading.find(page))),
+            Request::Match { page, index } => Some(self.read(page, |reading| {
+                let found = usize::try_from(index).ok().and_then(|i| reading.found.get(i)).cloned();
+                found.map_or(bad(page), |part| reading.show(page, part))
+            })),
+            Request::Box { index } => {
+                Some(self.reading.try_borrow().ok()?.shown(index).unwrap_or(bad(index)))
+            }
+            Request::Selected { from } => {
+                Some(self.reading.try_borrow().ok()?.said(from).map_or(bad(0), Reply::Text))
+            }
             Request::Geometry { page } => Some(match self.page(page) {
                 None => Reply::Failed { id: page, why: Failure::NoSuchPage },
                 Some(p) => match page_extent(p) {
@@ -186,6 +220,18 @@ impl Session<'_> {
             known.target = Some((link, target));
         }
         known.target.as_ref().map(|(_, target)| target)
+    }
+
+    /// The answer to a request about the text of `page`.
+    fn read(&self, page: u32, answer: impl FnOnce(&mut Reading) -> Reply) -> Reply {
+        let nowhere = Reply::Failed { id: page, why: Failure::NoSuchPage };
+        // Never busy: one request is answered at a time.
+        let (Some(place), Ok(mut reading)) = (self.page(page), self.reading.try_borrow_mut())
+        else {
+            return nowhere;
+        };
+        reading.turn_to(page, || PageText::of(&self.doc, place));
+        answer(&mut reading)
     }
 
     fn of_outline(&self, entry: u32) -> Option<&Entry> {

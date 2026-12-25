@@ -70,10 +70,23 @@ pub const MAX_ADDRESS: usize = 4096;
 /// The longest title of an entry of the outline, in bytes: 200 characters of four.
 pub const MAX_TITLE: usize = 800;
 
+/// The most of a search's words that is sent, in bytes.
+pub const MAX_NEEDLE: usize = 1024;
+
+/// The most text of one selection that is told, in bytes: some fifty dense pages, and what one request to
+/// an X server can hold.
+pub const MAX_SELECTED: usize = 200_000;
+
+/// Boxes that show one selection or one place found, at most.
+pub const MAX_BOXES: usize = 4096;
+
+/// Places found on one page, at most.
+pub const MAX_FOUND: usize = 1 << 14;
+
 /// Bytes of text in one frame, after the word that says how many of them count.
 const PIECE_BYTES: usize = FRAME - 8;
 
-/// A piece of a password or an address: at least one byte, at most [`PIECE_BYTES`].
+/// A piece of a password, an address or another text: at least one byte, at most [`PIECE_BYTES`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Piece {
     len: u8,
@@ -88,9 +101,9 @@ impl fmt::Debug for Piece {
 }
 
 impl Piece {
-    /// The pieces of the first [`MAX_PASSWORD`] bytes of `password`, in the order to send them.
-    pub fn all(password: &[u8]) -> impl Iterator<Item = Self> + '_ {
-        let counted = password.get(..MAX_PASSWORD).unwrap_or(password);
+    /// The pieces of the first `most` bytes of `text`, in the order to send them.
+    pub fn all(text: &[u8], most: usize) -> impl Iterator<Item = Self> + '_ {
+        let counted = text.get(..most).unwrap_or(text);
         counted.chunks(PIECE_BYTES).filter_map(Self::first)
     }
 
@@ -156,8 +169,55 @@ pub enum Request {
     Entry { entry: u32 },
     /// The title of entry `entry`, from byte `from` on.
     Title { entry: u32, from: u32 },
+    /// What the text says between two places of `page`, each in thousandths of a point from the top left
+    /// of the page as shown.
+    Select { page: u32, from: Spot, to: Spot, unit: Unit },
+    /// A piece of what is to be found, before `Find`: the pieces are one after another.
+    Needle(Piece),
+    /// Where on `page` that is.
+    Find { page: u32 },
+    /// The place found on `page` with this number, from 0.
+    Match { page: u32, index: u32 },
+    /// Box `index` of what the last `Select` or `Match` was answered with.
+    Box { index: u32 },
+    /// Its text, from byte `from` on.
+    Selected { from: u32 },
     /// Exit.
     Quit,
+}
+
+/// A place on a page, in thousandths of a point from its top left as shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    pub x_milli: u32,
+    pub y_milli: u32,
+}
+
+/// What a selection is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Letters,
+    Words,
+    Lines,
+}
+
+impl Unit {
+    fn code(self) -> u32 {
+        match self {
+            Self::Letters => 1,
+            Self::Words => 2,
+            Self::Lines => 3,
+        }
+    }
+
+    fn from_code(code: u32) -> Result<Self, Error> {
+        match code {
+            1 => Ok(Self::Letters),
+            2 => Ok(Self::Words),
+            3 => Ok(Self::Lines),
+            _ => Err(Error::BadField),
+        }
+    }
 }
 
 /// Why the helper could not do what was asked.
@@ -223,7 +283,14 @@ pub enum Reply {
     Entry { entry: u32, depth: u32, len: u32, place: Option<Place> },
     /// The outline has no entry `entry`, and none after it.
     NoEntry { entry: u32 },
-    /// A piece of an address or a title.
+    /// A part of `page`'s text: the boxes that show it (at most [`MAX_BOXES`]), and the bytes of its
+    /// text (at most [`MAX_SELECTED`]).
+    Part { page: u32, boxes: u32, len: u32 },
+    /// How many places were found on `page`: at most [`MAX_FOUND`].
+    Found { page: u32, count: u32 },
+    /// Box `index`: its top left and its bottom right.
+    Box { index: u32, from: Spot, to: Spot },
+    /// A piece of an address, a title or a selection.
     Text(Piece),
     /// Request `id` (a render) or the request about page `id` failed.
     Failed { id: u32, why: Failure },
@@ -309,6 +376,11 @@ fn spare_zero(words: &[u32; WORDS], used: usize) -> Result<(), Error> {
     if words.iter().skip(used).all(|w| *w == 0) { Ok(()) } else { Err(Error::SpareNotZero) }
 }
 
+/// `count` is no more than `most`.
+fn at_most(count: u32, most: usize) -> Result<(), Error> {
+    if usize::try_from(count).is_ok_and(|c| c <= most) { Ok(()) } else { Err(Error::BadField) }
+}
+
 // Kind bytes. Requests and replies have their own spaces; 0 is never a kind, so an all-zero
 // frame (a reader that got nothing) is refused.
 const GO: u8 = 1;
@@ -320,6 +392,12 @@ const LINK_AT: u8 = 6;
 const ADDRESS: u8 = 7;
 const ENTRY: u8 = 8;
 const TITLE: u8 = 9;
+const SELECT: u8 = 10;
+const NEEDLE: u8 = 11;
+const FIND: u8 = 12;
+const MATCH: u8 = 13;
+const BOX: u8 = 14;
+const SELECTED: u8 = 15;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -335,6 +413,9 @@ const ELSEWHERE: u8 = 10;
 const TEXT: u8 = 11;
 const ENTRY_REPLY: u8 = 12;
 const NO_ENTRY: u8 = 13;
+const PART: u8 = 14;
+const FOUND: u8 = 15;
+const BOX_REPLY: u8 = 16;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
@@ -354,6 +435,15 @@ impl Request {
                 frame(LINK_AT, [page, x_milli, y_milli, 0, 0, 0, 0])
             }
             Self::Address { page, link, from } => frame(ADDRESS, [page, link, from, 0, 0, 0, 0]),
+            Self::Select { page, from, to, unit } => frame(
+                SELECT,
+                [page, from.x_milli, from.y_milli, to.x_milli, to.y_milli, unit.code(), 0],
+            ),
+            Self::Needle(piece) => piece.encode(NEEDLE),
+            Self::Find { page } => frame(FIND, [page, 0, 0, 0, 0, 0, 0]),
+            Self::Match { page, index } => frame(MATCH, [page, index, 0, 0, 0, 0, 0]),
+            Self::Box { index } => frame(BOX, [index, 0, 0, 0, 0, 0, 0]),
+            Self::Selected { from } => frame(SELECTED, [from, 0, 0, 0, 0, 0, 0]),
             Self::Entry { entry } => frame(ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
             Self::Title { entry, from } => frame(TITLE, [entry, from, 0, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
@@ -379,6 +469,17 @@ impl Request {
             }),
             QUIT => spare_zero(&w, 0).map(|()| Self::Quit),
             PASSWORD => Piece::decode(f, w0).map(Self::Password),
+            SELECT => {
+                spare_zero(&w, 6)?;
+                let (from, to) =
+                    (Spot { x_milli: w1, y_milli: w2 }, Spot { x_milli: w3, y_milli: w4 });
+                Ok(Self::Select { page: w0, from, to, unit: Unit::from_code(w5)? })
+            }
+            NEEDLE => Piece::decode(f, w0).map(Self::Needle),
+            FIND => spare_zero(&w, 1).map(|()| Self::Find { page: w0 }),
+            MATCH => spare_zero(&w, 2).map(|()| Self::Match { page: w0, index: w1 }),
+            BOX => spare_zero(&w, 1).map(|()| Self::Box { index: w0 }),
+            SELECTED => spare_zero(&w, 1).map(|()| Self::Selected { from: w0 }),
             ENTRY => spare_zero(&w, 1).map(|()| Self::Entry { entry: w0 }),
             TITLE => spare_zero(&w, 2).map(|()| Self::Title { entry: w0, from: w1 }),
             LINK_AT => {
@@ -469,6 +570,11 @@ impl Reply {
                 };
                 frame(ENTRY_REPLY, [entry, depth, len, there, page, top_milli, 0])
             }
+            Self::Part { page, boxes, len } => frame(PART, [page, boxes, len, 0, 0, 0, 0]),
+            Self::Found { page, count } => frame(FOUND, [page, count, 0, 0, 0, 0, 0]),
+            Self::Box { index, from, to } => {
+                frame(BOX_REPLY, [index, from.x_milli, from.y_milli, to.x_milli, to.y_milli, 0, 0])
+            }
             Self::NoEntry { entry } => frame(NO_ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
             Self::Text(piece) => piece.encode(TEXT),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
@@ -534,10 +640,28 @@ impl Reply {
                     (1, page, top_milli) => Some(Place { page, top_milli }),
                     _ => return Err(Error::BadField),
                 };
-                if usize::try_from(w2).map_or(true, |len| len > MAX_TITLE) {
+                at_most(w2, MAX_TITLE)?;
+                Ok(Self::Entry { entry: w0, depth: w1, len: w2, place })
+            }
+            PART => {
+                spare_zero(&w, 3)?;
+                at_most(w1, MAX_BOXES)?;
+                at_most(w2, MAX_SELECTED)?;
+                Ok(Self::Part { page: w0, boxes: w1, len: w2 })
+            }
+            FOUND => {
+                spare_zero(&w, 2)?;
+                at_most(w1, MAX_FOUND)?;
+                Ok(Self::Found { page: w0, count: w1 })
+            }
+            BOX_REPLY => {
+                spare_zero(&w, 5)?;
+                let (from, to) =
+                    (Spot { x_milli: w1, y_milli: w2 }, Spot { x_milli: w3, y_milli: w4 });
+                if w1 > w3 || w2 > w4 {
                     return Err(Error::BadField);
                 }
-                Ok(Self::Entry { entry: w0, depth: w1, len: w2, place })
+                Ok(Self::Box { index: w0, from, to })
             }
             NO_ENTRY => spare_zero(&w, 1).map(|()| Self::NoEntry { entry: w0 }),
             TEXT => Piece::decode(f, w0).map(Self::Text),

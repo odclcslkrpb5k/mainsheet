@@ -23,11 +23,12 @@
 //! fonts, and links image decoders. The viewers stay free of both, and as fast to start as without.
 //!
 //! With `--outline` before the rest it shows the document's outline instead, and says what is chosen there
-//! (`outline.rs`).
+//! (`outline.rs`); with `--find` it asks what to find, again and again (`find.rs`).
 //!
-//! Exit status: 0 with a password, or once the outline is closed; 1 when the user closed the window without one; 2 for bad
+//! Exit status: 0 with a password, or once the outline or the search is closed; 1 when the user closed the window without one; 2 for bad
 //! arguments; 3 when there could be no window.
 
+mod find;
 mod outline;
 
 use std::process::ExitCode;
@@ -74,6 +75,7 @@ struct Args {
 enum Wanted {
     Password { again: bool },
     Outline,
+    Find,
 }
 
 fn arguments() -> Option<Args> {
@@ -87,6 +89,7 @@ fn arguments() -> Option<Args> {
                 (*parent, *name, Wanted::Password { again: true })
             }
             ["--outline", "--parent", parent, "--name", name] => (*parent, *name, Wanted::Outline),
+            ["--find", "--parent", parent, "--name", name] => (*parent, *name, Wanted::Find),
             _ => return None,
         };
     Some(Args { parent: parent.parse().ok()?, name: name.to_owned(), wanted })
@@ -134,7 +137,7 @@ impl App for Ask {
 
 fn main() -> ExitCode {
     let Some(Args { parent, name, wanted }) = arguments() else {
-        warn("usage: mainsheet-ask [--outline] --parent PID --name NAME [--again]");
+        warn("usage: mainsheet-ask [--outline|--find] --parent PID --name NAME [--again]");
         return ExitCode::from(EXIT_ARGUMENTS);
     };
     // It goes when the viewer does, even one that went before this line; and what is typed here stays
@@ -148,8 +151,10 @@ fn main() -> ExitCode {
     }
     let again = match wanted {
         Wanted::Password { again } => again,
-        Wanted::Outline => {
-            return outline::show(&name).map_or_else(
+        Wanted::Outline | Wanted::Find => {
+            let find = matches!(wanted, Wanted::Find);
+            let shown = if find { find::show(&name) } else { outline::show(&name) };
+            return shown.map_or_else(
                 |e| {
                     warn(&e);
                     ExitCode::from(EXIT_NO_WINDOW)

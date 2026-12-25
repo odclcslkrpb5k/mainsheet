@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use mainsheet_ipc::{FRAME, Frame, Piece, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Frame, MAX_PASSWORD, Piece, Refusal, Reply, Request};
 use mainsheet_sandbox::lockdown;
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
@@ -185,7 +185,9 @@ impl Helper {
             return Err(self.end(Fault::NotConfined("no seccomp filter of its own".to_owned())));
         }
         // Only a helper that proved its confinement hears it.
-        for request in Piece::all(password).map(Request::Password).chain([Request::Go]) {
+        for request in
+            Piece::all(password, MAX_PASSWORD).map(Request::Password).chain([Request::Go])
+        {
             if let Err(fault) = self.send(request) {
                 return Err(self.end(fault));
             }
@@ -213,8 +215,16 @@ impl Helper {
         answer.map_err(|fault| self.kill(fault))
     }
 
+    /// Sends `request`, which has no answer. A fault ends the helper.
+    ///
+    /// # Errors
+    /// The [`Fault`].
+    pub(crate) fn tell(&mut self, request: Request) -> Result<(), Fault> {
+        self.send(request).map_err(|fault| self.kill(fault))
+    }
+
     fn send(&mut self, request: Request) -> Result<(), Fault> {
-        // One frame at a time, each answered before the next but a password's few pieces: the
+        // One frame at a time, each answered before the next but the few pieces of a password or a search: the
         // socket's buffer always has room, so a non-blocking write of one frame is whole or the helper is gone.
         match self.socket.write(&request.encode()) {
             Ok(FRAME) => Ok(()),

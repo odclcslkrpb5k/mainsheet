@@ -8,7 +8,7 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Place, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Place, Refusal, Reply, Request, Spot};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys;
@@ -31,6 +31,13 @@ fn read_frame() -> Option<Frame> {
         }
     }
     Some(frame)
+}
+
+/// What its text says: with an escape, and a mark that turns the order of letters around.
+const SAID: &str = "plain\u{202e}\u{1b}[31m\nnext";
+
+fn number(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(0)
 }
 
 fn send(reply: &Reply) {
@@ -117,6 +124,7 @@ fn main() {
         }
         _ => send(&Reply::Opened { pages, repaired: false, encrypted: false }),
     }
+    let mut selection = 0;
     while let Some(frame) = read_frame() {
         let request = match Request::decode(&frame) {
             Ok(Request::Quit) | Err(_) => sys::exit(0),
@@ -232,7 +240,37 @@ fn main() {
                     None => Reply::Failed { id: entry, why: Failure::BadRequest },
                 });
             }
-            Request::Password(_) | Request::Go | Request::Quit => {}
+            // Selections by where they begin, 100 points apart, each its own lie; the last is honest.
+            Request::Select { page, from, .. } => {
+                selection = from.x_milli / 100_000;
+                send(&match selection {
+                    0 => Reply::Part { page: page + 1, boxes: 0, len: 5 },
+                    1 => Reply::Part { page, boxes: 2, len: 5 },
+                    2 => Reply::Part { page, boxes: 0, len: 90 },
+                    _ => Reply::Part { page, boxes: 1, len: number(SAID.len()) },
+                });
+            }
+            Request::Box { index } => {
+                let index = if selection == 1 { index + 1 } else { index };
+                let (from, to) =
+                    (Spot { x_milli: 0, y_milli: 0 }, Spot { x_milli: 1000, y_milli: 1000 });
+                send(&Reply::Box { index, from, to });
+            }
+            Request::Selected { from } => {
+                let rest = usize::try_from(from).ok().and_then(|from| SAID.as_bytes().get(from..));
+                send(&match rest.and_then(Piece::first) {
+                    Some(piece) => Reply::Text(piece),
+                    None => Reply::Failed { id: 0, why: Failure::BadRequest },
+                });
+            }
+            // On the first page honest, on the second about another, and none on the third.
+            Request::Find { page } => send(&match page {
+                0 => Reply::Found { page, count: 2 },
+                1 => Reply::Found { page: 0, count: 2 },
+                _ => Reply::Found { page, count: 0 },
+            }),
+            Request::Match { page, .. } => send(&Reply::Part { page, boxes: 0, len: 0 }),
+            Request::Needle(_) | Request::Password(_) | Request::Go | Request::Quit => {}
         }
     }
     sys::exit(0)

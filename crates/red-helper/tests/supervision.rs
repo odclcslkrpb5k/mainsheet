@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use mainsheet_viewer::{Deadlines, Entry, Link, Spec, check, links, outline};
+use mainsheet_viewer::{Deadlines, Entry, Link, Spec, check, find, links, outline, select};
 
 #[expect(clippy::disallowed_types, reason = "a test bounds its own duration")]
 type Clock = std::time::Instant;
@@ -213,4 +213,19 @@ fn a_lie_about_the_outline_is_an_error_or_harmless() {
         assert_eq!(entries.len(), 1 << 14);
     }
     assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
+}
+
+#[test]
+fn a_lie_about_the_text_is_nothing_selected_and_the_rest_is_made_safe() {
+    let at = |x: f64| select(spec(), b"%PDF-red:good", 0, (x, 0.0), (0.0, 0.0)).unwrap();
+    for (x, lie) in [
+        (50.0, "about another page"),
+        (150.0, "boxes out of order"),
+        (250.0, "a text that ends early"),
+    ] {
+        assert_eq!(at(x), None, "{lie}");
+    }
+    let honest = (vec![[0.0, 0.0, 1.0, 1.0]], "plain[31m\nnext".to_owned());
+    assert_eq!(at(350.0), Some(honest));
+    assert_eq!(find(spec(), b"%PDF-red:good", "x"), Ok(vec![2, 0, 0]));
 }

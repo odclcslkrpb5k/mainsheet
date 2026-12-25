@@ -7,6 +7,8 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
 - `vector-shapes.pdf`: one 200×100 pt page, a red filled rectangle and a blue 4 pt stroke.
 - `links.pdf`: three links on the first of two pages, for `tools/window-check`: an address, a named place on
   the second page, and a program to start; and an outline that leads to the same.
+- `words.pdf`: two pages with a few words in Courier, whose letters are 12 points wide there, for
+  `tools/window-check` to select and to find.
 - `two-page-sizes.pdf`: a Letter page with a stroked frame, then a 300×200 pt green page.
 
 The accuracy corpus itself is not committed: `corpus/manifest.tsv` names each file by sha256 and

@@ -2,8 +2,9 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_PASSWORD, MAX_TITLE, Piece, Place,
-    Refusal, Reply, Request, feature_bit, feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_BOXES, MAX_FOUND, MAX_PASSWORD,
+    MAX_SELECTED, MAX_TITLE, Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_bit,
+    feature_names,
 };
 use proptest::prelude::*;
 
@@ -11,8 +12,20 @@ fn longest_address() -> u32 {
     u32::try_from(MAX_ADDRESS).unwrap_or(0)
 }
 
+fn number(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(0)
+}
+
 fn longest_title() -> u32 {
-    u32::try_from(MAX_TITLE).unwrap_or(0)
+    number(MAX_TITLE)
+}
+
+fn spot() -> impl Strategy<Value = Spot> {
+    any::<[u32; 2]>().prop_map(|[x_milli, y_milli]| Spot { x_milli, y_milli })
+}
+
+fn unit() -> impl Strategy<Value = Unit> {
+    prop_oneof![Just(Unit::Letters), Just(Unit::Words), Just(Unit::Lines)]
 }
 
 fn request() -> impl Strategy<Value = Request> {
@@ -35,6 +48,16 @@ fn request() -> impl Strategy<Value = Request> {
         }),
         any::<[u32; 3]>().prop_map(|[page, link, from]| Request::Address { page, link, from }),
         any::<u32>().prop_map(|entry| Request::Entry { entry }),
+        (any::<u32>(), spot(), spot(), unit()).prop_map(|(page, from, to, unit)| Request::Select {
+            page,
+            from,
+            to,
+            unit
+        }),
+        any::<u32>().prop_map(|page| Request::Find { page }),
+        any::<[u32; 2]>().prop_map(|[page, index]| Request::Match { page, index }),
+        any::<u32>().prop_map(|index| Request::Box { index }),
+        any::<u32>().prop_map(|from| Request::Selected { from }),
         any::<[u32; 2]>().prop_map(|[entry, from]| Request::Title { entry, from }),
         Just(Request::Quit),
     ]
@@ -93,6 +116,16 @@ fn reply() -> impl Strategy<Value = Reply> {
             }
         ),
         any::<u32>().prop_map(|entry| Reply::NoEntry { entry }),
+        (any::<u32>(), 0..=number(MAX_BOXES), 0..=number(MAX_SELECTED))
+            .prop_map(|(page, boxes, len)| Reply::Part { page, boxes, len }),
+        (any::<u32>(), 0..=number(MAX_FOUND))
+            .prop_map(|(page, count)| Reply::Found { page, count }),
+        (any::<u32>(), spot(), spot()).prop_map(|(index, a, b)| {
+            let from =
+                Spot { x_milli: a.x_milli.min(b.x_milli), y_milli: a.y_milli.min(b.y_milli) };
+            let to = Spot { x_milli: a.x_milli.max(b.x_milli), y_milli: a.y_milli.max(b.y_milli) };
+            Reply::Box { index, from, to }
+        }),
         proptest::collection::vec(any::<u8>(), 1..60)
             .prop_filter_map("empty", |text| Piece::first(&text).map(Reply::Text)),
     ]
@@ -211,7 +244,7 @@ fn a_password_goes_in_pieces_and_comes_out_whole() {
     let password: Vec<u8> = (1..=200).collect();
     for length in [0, 1, 23, 24, 25, 48, 127, 128, 129, 200] {
         let password = &password[..length];
-        let heard: Vec<u8> = Piece::all(password)
+        let heard: Vec<u8> = Piece::all(password, MAX_PASSWORD)
             .map(|piece| Request::Password(piece).encode())
             .flat_map(|frame| match Request::decode(&frame) {
                 Ok(Request::Password(piece)) => piece.bytes().to_vec(),
@@ -221,13 +254,15 @@ fn a_password_goes_in_pieces_and_comes_out_whole() {
         assert_eq!(heard, password[..length.min(MAX_PASSWORD)], "{length} bytes");
     }
     // Nothing of it in what a fault would print.
-    let piece = Piece::all(b"secret").next().map(Request::Password);
+    let piece = Piece::all(b"secret", MAX_PASSWORD).next().map(Request::Password);
     assert_eq!(format!("{piece:?}"), "Some(Password(Piece(6 bytes)))");
 }
 
 #[test]
 fn a_piece_says_how_long_it_is_and_no_more() {
-    let good = Piece::all(b"abc").next().map_or([0; FRAME], |p| Request::Password(p).encode());
+    let good = Piece::all(b"abc", MAX_PASSWORD)
+        .next()
+        .map_or([0; FRAME], |p| Request::Password(p).encode());
     assert!(Request::decode(&good).is_ok());
     let changed = |at: usize, to: u8| {
         let mut frame = good;
@@ -270,4 +305,23 @@ fn an_entry_has_a_title_within_reason_and_one_way_to_lead_nowhere() {
         }
         assert_eq!(Reply::decode(&f), Err(Error::BadField), "word {word}");
     }
+}
+
+#[test]
+fn a_part_a_count_and_a_box_are_within_reason() {
+    let part = |boxes, len| Reply::Part { page: 1, boxes, len };
+    let refused = |reply: Reply| {
+        assert_eq!(Reply::decode(&reply.encode()), Err(Error::BadField), "{reply:?}");
+    };
+    refused(part(number(MAX_BOXES) + 1, 0));
+    refused(part(0, number(MAX_SELECTED) + 1));
+    refused(Reply::Found { page: 1, count: number(MAX_FOUND) + 1 });
+    let (near, far) = (Spot { x_milli: 1, y_milli: 1 }, Spot { x_milli: 2, y_milli: 1 });
+    refused(Reply::Box { index: 0, from: far, to: near });
+    // A unit nobody knows.
+    let mut f = Request::Select { page: 1, from: near, to: far, unit: Unit::Lines }.encode();
+    if let Some(byte) = f.get_mut(4 * 6) {
+        *byte = 4;
+    }
+    assert_eq!(Request::decode(&f), Err(Error::BadField));
 }

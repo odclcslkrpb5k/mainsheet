@@ -1,4 +1,4 @@
-//! The outline and every page's links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
+//! The outline and every page's text and links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
 //!
 //! The budget is the renderer's only defence against time, so it is set small (about 4 M units,
 //! tens of milliseconds) and the soak gives this target a 2 s timeout: an input that still runs
@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use mainsheet_pdf_interp::{Links, Options, Viewport, outline, render_page};
+use mainsheet_pdf_interp::{Links, Options, PageText, Unit, Viewport, outline, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 fuzz_target!(|data: &[u8]| {
@@ -38,6 +38,15 @@ fuzz_target!(|data: &[u8]| {
     let zoomed =
         Viewport { x: tail(1) * 7, y: tail(2) * 7, width: tail(3) + 1, height: tail(4) + 1 };
     for (i, page) in pages.iter().take(4).enumerate() {
+        let text = PageText::of(&doc, page);
+        let corner = (f64::from(tail(1)), f64::from(tail(2)));
+        let part = text.between(corner, (f64::from(tail(3)), f64::from(tail(4))), Unit::Words);
+        let _boxes = text.bounds(part.clone());
+        // What is selected is found again, unless it is nothing but blanks.
+        let words = text.text(part);
+        if !words.trim().is_empty() && words.len() < 256 {
+            assert!(!text.find(&words).is_empty(), "{words:?}");
+        }
         let links = Links::of(&doc, page);
         let _place = links.at(f64::from(tail(1)), f64::from(tail(2)));
         // Where the first few lead: an answer is asked for one link at a time.
