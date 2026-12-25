@@ -204,14 +204,6 @@ fn features_print_by_name() {
     assert_eq!(features.to_string(), "text,annotations");
 }
 
-#[test]
-fn optional_content_is_reported_only_for_optional_content() {
-    let marked = page("/OC /L0 BDC 0 0 1 1 re f EMC", "<< >>", &[]);
-    assert!(marked.features.contains(Feature::OptionalContent));
-    let span = page("/Span << /ActualText (x) >> BDC EMC", "<< >>", &[]);
-    assert!(span.features.is_empty(), "{}", span.features);
-}
-
 /// The features a graphics state dictionary holding `entries` raises.
 fn state_features(entries: &str) -> Features {
     page("/G0 gs", &format!("<< /ExtGState << /G0 << {entries} >> >> >>"), &[]).features

@@ -26,10 +26,11 @@ mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 7
 mainsheet-pdf-interp::annotations 10
 mainsheet-pdf-interp::encrypted 11
-mainsheet-pdf-interp::features 31
+mainsheet-pdf-interp::features 30
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 44
 mainsheet-pdf-interp::jpeg 15
+mainsheet-pdf-interp::layers 4
 mainsheet-pdf-interp::links 8
 mainsheet-pdf-interp::outline 5
 mainsheet-pdf-interp::reading 7

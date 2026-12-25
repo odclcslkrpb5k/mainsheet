@@ -323,7 +323,8 @@ impl Interp<'_, '_, '_> {
             let (code, len) = font.next_code(rest);
             rest = rest.get(len..).unwrap_or_default();
             self.budget.spend(if self.reading.is_some() { READ_COST } else { GLYPH_COST })?;
-            if t.render != 3 && self.reading.is_none() {
+            let hidden = self.marks.hidden_from.is_some();
+            if t.render != 3 && self.reading.is_none() && !hidden {
                 let at = glyph.then(&self.text.matrix);
                 if let Some((proc, font_resources)) = font.type3(code) {
                     self.draw_type3(proc, font_resources, &at, resources)?;
@@ -335,7 +336,8 @@ impl Interp<'_, '_, '_> {
             // Word spacing applies to the one-byte code 32 only (§9.3.3).
             let word = if code == 32 && len == 1 { t.word_spacing } else { 0.0 };
             let tx = (w0 * t.size + t.char_spacing + word) * t.scale;
-            if let (Some(reader), Some(meaning)) = (&mut self.reading, &font.meaning) {
+            if let (Some(reader), Some(meaning), false) = (&mut self.reading, &font.meaning, hidden)
+            {
                 let place = self.text.matrix.then(&self.gs.ctm);
                 let (low, high) = meaning.reach;
                 let above = |part: f64| place.apply(Point::new(0.0, t.rise + part * t.size));

@@ -35,6 +35,7 @@ mod interp;
 mod jbig2;
 mod jpeg;
 mod jpx;
+mod layers;
 mod links;
 mod outline;
 mod reading;

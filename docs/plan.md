@@ -241,6 +241,10 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   rectangle and painted over the page, form fields last. Hidden ones and popups are left out; links show
   nothing, as in both oracles. No script runs and no form is filled in: one that carries no appearance,
   or a form that wants its fields made anew (`/NeedAppearances`), is named in the title.
+- Layers (M8, `layers.rs`; optional content, §8.11) show or not as the document's default configuration says
+  and as a layer says of itself, where the configuration asks for that; `/AllOn`, `/AnyOff`, `/AllOff` and
+  `/VE` are kept. What is hidden is not drawn, not read and no link, but still clips and moves what follows
+  it. There is no way yet to switch one on or off.
 - Transfer functions (`/TR`, `/TR2`, §10.5) change red, green and blue last, before painting, as in
   PDFium (MuPDF ignores them): one for all, or an array's first three. Overprint is not simulated, as in
   PDFium: it has no effect to give on an RGB device.
@@ -483,7 +487,7 @@ listed for review, and the gate diffs that list against what is actually linked.
   so nothing is masked in a second comparison (since 2026-12-24): the page is cut into boxes 8
   pixels a side, and at most 1% of those with any ink may differ in mean colour by more than 40
   of 255 (an edge moved by a pixel makes 32). A page that uses something
-  not drawn yet (text and images of some kinds, optional content,
+  not drawn yet (text and images of some kinds,
   annotations without an appearance) is `skip`, named with
   what it used. The other verdicts are as for the structure check; `--record` commits them to
   `docs/accuracy/raster.txt`, and a strip image is left beside each page that matches neither.

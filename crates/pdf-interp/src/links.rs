@@ -8,6 +8,7 @@ use mainsheet_pdf_syntax::{Dict, Document, Object, Page, Ref};
 use mainsheet_raster::{Point, Transform};
 
 use crate::interp::{annots, device, page_extent};
+use crate::layers::Layers;
 
 /// Links of a page that are looked at: far more than fit on one, and a bound on what is kept.
 const MAX_LINKS: usize = 1 << 16;
@@ -48,11 +49,13 @@ impl Links {
     pub fn of(doc: &Document<'_>, page: &Page) -> Self {
         let annotations = page.dict.get(b"Annots").and_then(|a| doc.resolve(a).ok());
         let Some(Object::Array(annotations)) = annotations else { return Self::default() };
+        let mut layers = Layers::of(doc);
         let links = annotations
             .iter()
             .filter_map(|annotation| {
                 let Ok(Object::Dict(dict)) = doc.resolve(annotation) else { return None };
-                if dict.name(b"Subtype") != Some(b"Link") || annots::unseen(doc, &dict) {
+                if dict.name(b"Subtype") != Some(b"Link") || annots::unseen(doc, &mut layers, &dict)
+                {
                     return None;
                 }
                 Some((annots::rectangle(doc, &dict)?, dict))

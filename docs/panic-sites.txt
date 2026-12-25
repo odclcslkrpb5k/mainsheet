@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-25, layers (10 sites): Layers fills and drops a BTreeMap and BTreeSets of references; std's
+# own checks on their nodes, as above.
+#
 # Reviewed 2026-12-25, reading text (21 sites): std's own checks on the nodes of a BTreeMap, in cmap::note,
 # meaning_read and the walk of a font's glyph names, all keyed by integers or bytes in a total order, and in
 # dropping them; PageText::nearest counts through a list in memory; Reading::needle grows to MAX_NEEDLE, 1 KB,
@@ -427,6 +430,15 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::o
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::hide -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::hide -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::hide -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::of -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::of::{closure#3} -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::of::{closure#3} -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::of::{closure#3} -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::layers::Layers>::of::{closure#4} -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Links>::of -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Links>::target -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::links::Places>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -475,6 +487,7 @@ mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::option
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::read_encoding -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::interp::draw_page -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: mainsheet_pdf_interp::interp::interpreter -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: mainsheet_pdf_interp::interp::read_page -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::unwrap_failed (through <alloc::collections::btree::set::BTreeSet>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::unwrap_failed (through core::ptr::drop_glue)

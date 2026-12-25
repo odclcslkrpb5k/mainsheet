@@ -20,6 +20,7 @@ use crate::colour::{Functions, Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
+use crate::layers::Layers;
 use crate::reading::{Letter, Reader};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
@@ -57,9 +58,9 @@ const MAX_DASH: usize = 32;
 const MAX_PATH_SEGMENTS: usize = 1 << 20;
 
 /// The operators that matter to a page that is read and not drawn.
-const READ: [&[u8]; 21] = [
-    b"q", b"Q", b"cm", b"Do", b"BT", b"ET", b"Tc", b"Tw", b"Tz", b"TL", b"Tf", b"Tr", b"Ts", b"Td",
-    b"TD", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"\"",
+const READ: [&[u8]; 24] = [
+    b"BMC", b"BDC", b"EMC", b"q", b"Q", b"cm", b"Do", b"BT", b"ET", b"Tc", b"Tw", b"Tz", b"TL",
+    b"Tf", b"Tr", b"Ts", b"Td", b"TD", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"\"",
 ];
 
 /// How to render a page, and how much it may cost.
@@ -319,6 +320,8 @@ fn interpreter<'d, 'a, 'm>(
         image_room: MAX_CACHED_IMAGE_BYTES,
         origin,
         paper_matters: false,
+        layers: Layers::of(doc),
+        marks: Marks::default(),
         reading: None,
     }
 }
@@ -451,8 +454,6 @@ struct Form {
     resources: Option<Rc<Resources>>,
     /// What a transparency group says of itself; `None` for a form that is no group.
     group: Option<Group>,
-    /// Whether it is optional content.
-    optional: bool,
 }
 
 /// What an `XObject` turned out to be, kept by reference so it is read once.
@@ -516,6 +517,14 @@ pub(crate) struct StateParams {
 #[derive(Debug)]
 struct TransferSetting(Option<Rc<Transfer>>);
 
+/// Marked content (§14.6) that is open where a stream is read.
+#[derive(Debug, Default)]
+struct Marks {
+    open: u32,
+    /// How many were open when one began whose layer is hidden: until it ends, nothing shows.
+    hidden_from: Option<u32>,
+}
+
 struct Interp<'d, 'a, 'm> {
     doc: &'d Document<'a>,
     limits: Limits,
@@ -555,6 +564,8 @@ struct Interp<'d, 'a, 'm> {
     /// group of its own, laid on the paper last (§11.4.7), so what is bare does not blend. The page
     /// has to be drawn on a clear sheet instead, and this drawing of it ends.
     paper_matters: bool,
+    layers: Layers,
+    marks: Marks,
     /// The page is read, not drawn: what its text says goes here, and nothing is painted.
     reading: Option<Reader>,
 }
@@ -633,6 +644,14 @@ impl Interp<'_, '_, '_> {
 
     /// Runs one content stream with `resources`.
     fn run(&mut self, data: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
+        // Marks end with the stream they are in.
+        let marks = std::mem::take(&mut self.marks);
+        let result = self.run_operators(data, resources);
+        self.marks = marks;
+        result
+    }
+
+    fn run_operators(&mut self, data: &[u8], resources: &Rc<Resources>) -> Result<(), Exhausted> {
         let mut content = Content::new(data, self.limits, self.meter);
         let mut read = 0usize;
         while let Some(op) = content.next() {
@@ -682,8 +701,11 @@ impl Interp<'_, '_, '_> {
                 }
                 self.construct(op.operator, o);
             }
+            // What is hidden still clips, and moves what comes after it.
+            b"Do" | b"sh" | b"BI" if self.marks.hidden_from.is_some() => {}
             b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
-                self.painting(op.operator)?;
+                let hidden = self.marks.hidden_from.is_some();
+                self.painting(if hidden { b"n" } else { op.operator })?;
             }
             // Clipping (§8.5.4): applies when the path is next painted or ended.
             b"W" => self.pending_clip = Some(FillRule::NonZero),
@@ -715,9 +737,21 @@ impl Interp<'_, '_, '_> {
             | b"TD" | b"Tm" | b"T*" | b"Tj" | b"TJ" | b"'" | b"\"" => {
                 self.text_operator(op.operator, o, resources)?;
             }
-            // Marked content (§14.6): only optional content changes what is drawn.
-            b"BDC" if o.first().and_then(Object::as_name) == Some(b"OC") => {
-                self.features.add(Feature::OptionalContent);
+            // Marked content (§14.6): only a layer's changes what is drawn.
+            b"BMC" | b"BDC" => {
+                self.marks.open = self.marks.open.saturating_add(1);
+                let of_layer = o.first().and_then(Object::as_name) == Some(b"OC");
+                let layer = o.get(1).filter(|_| of_layer && self.marks.hidden_from.is_none());
+                let layer = layer.and_then(Object::as_name).and_then(|n| resources.property(n));
+                if layer.is_some_and(|layer| self.layers.hide(self.doc, layer)) {
+                    self.marks.hidden_from = Some(self.marks.open);
+                }
+            }
+            b"EMC" => {
+                if self.marks.hidden_from == Some(self.marks.open) {
+                    self.marks.hidden_from = None;
+                }
+                self.marks.open = self.marks.open.saturating_sub(1);
             }
             // Everything else either changes nothing drawn in M2 (text state, marked content,
             // compatibility sections, rendering intent, flatness, Type 3 metrics) or is unknown,
@@ -1312,7 +1346,7 @@ impl Interp<'_, '_, '_> {
             if let Object::Ref(r) = object { r } else { Ref { num: 0, generation: u16::MAX } };
         let kind = if let Some(kind) = self.xobjects.get(&key) {
             kind.clone()
-        } else if self.reading.is_some() && !self.is_form(&object) {
+        } else if self.is_left_out(&object) {
             XObject::Other
         } else {
             let kind = self.read_xobject(&object)?;
@@ -1334,9 +1368,14 @@ impl Interp<'_, '_, '_> {
         Ok(())
     }
 
-    /// Whether `object` is a form, without decoding anything.
-    fn is_form(&self, object: &Object) -> bool {
-        matches!(self.doc.resolve(object), Ok(Object::Stream(s)) if s.dict.name(b"Subtype") == Some(b"Form"))
+    /// Whether the `XObject` `object` shows nothing, without decoding it: one of a hidden layer, or an image
+    /// on a page that is read and not drawn.
+    fn is_left_out(&mut self, object: &Object) -> bool {
+        let Ok(Object::Stream(stream)) = self.doc.resolve(object) else { return false };
+        let is_form = stream.dict.name(b"Subtype") == Some(b"Form");
+        let layer = stream.dict.get(b"OC");
+        (self.reading.is_some() && !is_form)
+            || layer.is_some_and(|layer| self.layers.hide(self.doc, layer))
     }
 
     /// Draws the form `key`, as a group if it is one and that shows.
@@ -1346,9 +1385,6 @@ impl Interp<'_, '_, '_> {
         form: &Form,
         resources: &Rc<Resources>,
     ) -> Result<(), Exhausted> {
-        if form.optional {
-            self.features.add(Feature::OptionalContent);
-        }
         if self.forms.len() >= MAX_FORM_DEPTH || self.forms.contains(&key) {
             self.features.add(Feature::Damaged);
             return Ok(());
@@ -1721,12 +1757,11 @@ impl Interp<'_, '_, '_> {
             }
             _ => None,
         };
-        let optional = dict.get(b"OC").is_some();
         let resources = match dict.get(b"Resources") {
             Some(r) => Some(Rc::new(Resources::new(self.doc, Some(r), &mut self.budget)?)),
             None => None,
         };
-        Ok(Rc::new(Form { data: decoded.data, matrix, bbox, resources, group, optional }))
+        Ok(Rc::new(Form { data: decoded.data, matrix, bbox, resources, group }))
     }
 
     /// Lays a clear layer over `area`, paid for, to paint into until [`Interp::lift`].

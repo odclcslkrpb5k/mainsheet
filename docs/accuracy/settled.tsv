@@ -11,3 +11,4 @@ issue15977_reduced.pdf	1	Arial, not embedded, shown by glyph number alone: ours 
 issue20065.pdf	1	Minion Pro, not embedded: the same words in each reader's own serif; ours takes each letter's width from the document, PDFium does not for a composite font
 issue2840.pdf	1	Arial Bold, not embedded, in Cyrillic: ours and MuPDF's read the same, in different bold sans fonts; PDFium's fonts have no Cyrillic and it draws nothing
 issue5244.pdf	1	Times New Roman Bold, not embedded, in Polish: ours in a bold serif, MuPDF's in a bold sans; PDFium draws two of the letters
+layers.pdf	1	layers as ISO 32000-2 8.11 has them: a layer's own ViewState ON counts only where the configuration's /AS asks for it (PDFium always takes it), one for Design hides nothing (MuPDF hides it), AllOn, AnyOff and /VE are kept (MuPDF is wrong on each), and an annotation of a hidden layer is hidden (PDFium shows it)

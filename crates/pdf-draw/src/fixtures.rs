@@ -11,10 +11,14 @@ pub(crate) struct Fixture {
     pub(crate) objects: Vec<String>,
 }
 
+/// The one fixture whose catalog says more than where its page is: which of its layers show.
+const LAYERS: &str = "layers.pdf";
+const CONFIG: &str = " /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 22 0 R] /D << /ON [5 0 R] /OFF [6 0 R 9 0 R 10 0 R 22 0 R] /AS [<< /Event /View /Category [/View] /OCGs [22 0 R] >>] >> >>";
+
 /// A PDF with one page.
 pub(crate) fn pdf(f: &Fixture) -> Vec<u8> {
     let mut objects = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!("<< /Type /Catalog /Pages 2 0 R{} >>", if f.name == LAYERS { CONFIG } else { "" }),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
         format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {} >>", f.page),
         stream("", &f.content),
@@ -310,6 +314,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     soft_masks(&mut v);
     transfer_functions(&mut v);
     annotations(&mut v);
+    layers(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1365,6 +1370,94 @@ fn annotations(v: &mut Vec<Fixture>) {
             ),
             form("", "1 g 0 0 40 20 re f 0 g 10 5 20 10 re f"),
         ],
+    });
+}
+
+/// Layers (optional content): on, off and unlisted ones, ones that say so themselves, rules about several,
+/// a form, an image and an annotation of one, marks in marks, and a clip in what is hidden. Each square
+/// lies on one that always shows.
+fn layers(v: &mut Vec<Fixture>) {
+    let layer = |more: &str| format!("<< /Type /OCG /Name (layer) {more} >>");
+    let rule = |rule: &str| format!("<< /Type /OCMD {rule} >>");
+    let form = |of: &str| {
+        let dict = format!("/Type /XObject /Subtype /Form /BBox [0 0 30 30] {of}");
+        stream(&dict, "0 0.4 0.8 rg 5 5 20 20 re f")
+    };
+    let objects = vec![
+        layer(""),
+        layer(""),
+        layer(""),
+        layer("/Usage << /View << /ViewState /OFF >> >>"),
+        layer("/Usage << /View << /ViewState /ON >> >>"),
+        layer("/Intent /Design"),
+        rule("/OCGs [5 0 R 6 0 R]"),
+        rule("/OCGs [5 0 R 6 0 R] /P /AllOn"),
+        rule("/OCGs [5 0 R 6 0 R] /P /AnyOff"),
+        rule("/OCGs [5 0 R 6 0 R] /P /AllOff"),
+        rule("/OCGs 6 0 R"),
+        rule("/OCGs []"),
+        rule("/VE [/And 5 0 R [/Not 6 0 R]] /OCGs 6 0 R"),
+        rule("/VE [/Or 6 0 R [/Not 5 0 R]]"),
+        form("/OC 5 0 R"),
+        form("/OC 6 0 R"),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /OC 6 0 R /Filter /ASCIIHexDecode",
+            "007755>",
+        ),
+        layer("/Usage << /View << /ViewState /ON >> >>"),
+    ];
+    let mut c = String::new();
+    let place = |n: u32| (10 + n % 6 * 40, 210 - n / 6 * 40);
+    let square = "0.8 0.1 0.1 rg 5 5 20 20 re f";
+    let shown = [
+        "/L5 BDC S EMC",
+        "/L6 BDC S EMC",
+        "/L7 BDC S EMC",
+        "/L8 BDC S EMC",
+        "/L9 BDC S EMC",
+        "/L10 BDC S EMC",
+        "/L11 BDC S EMC",
+        "/L12 BDC S EMC",
+        "/L13 BDC S EMC",
+        "/L14 BDC S EMC",
+        "/L15 BDC S EMC",
+        "/L16 BDC S EMC",
+        "/L17 BDC S EMC",
+        "/L18 BDC S EMC",
+    ];
+    for (n, part) in (0u32..).zip(shown) {
+        let (x, y) = place(n);
+        let part = part.replace(" S ", &format!(" {square} "));
+        put(&mut c, format_args!("q 1 0 0 1 {x} {y} cm 0.85 g 0 0 30 30 re f /OC {part} Q "));
+    }
+    for (n, part) in (14u32..).zip([
+        "/F19 Do",
+        "/F20 Do",
+        "q 20 0 0 20 5 5 cm /F21 Do Q",
+        "/OC /L6 BDC /OC /L5 BDC 0 g 0 0 9 9 re f EMC 0 0 30 30 re f EMC 0 0.6 0 rg 9 9 12 12 re f",
+        "/OC /L6 BDC 0 0 15 30 re W n EMC 0.6 0 0.6 rg 0 0 30 15 re f",
+        "/OC /L5 BDC /Span BMC EMC 0 0.6 0.6 rg 5 5 20 20 re f EMC",
+    ]) {
+        let (x, y) = place(n);
+        put(&mut c, format_args!("q 1 0 0 1 {x} {y} cm 0.85 g 0 0 30 30 re f {part} Q "));
+    }
+    // The squares 20 and 21 are the annotations'.
+    let (x, y) = place(22);
+    put(
+        &mut c,
+        format_args!("q 1 0 0 1 {x} {y} cm 0.85 g 0 0 30 30 re f /OC /L22 BDC {square} EMC Q "),
+    );
+    let mut names = String::new();
+    for n in (5..=18).chain([22]) {
+        put(&mut names, format_args!("/L{n} {n} 0 R "));
+    }
+    v.push(Fixture {
+        name: LAYERS,
+        page: format!(
+            "/MediaBox [0 0 252 252] /Resources << /Properties << {names} >> /XObject << /F19 19 0 R /F20 20 0 R /F21 21 0 R >> >> /Annots [<< /Type /Annot /Subtype /Stamp /Rect [90 90 120 120] /OC 6 0 R /AP << /N 19 0 R >> >> << /Type /Annot /Subtype /Stamp /Rect [130 90 160 120] /OC 5 0 R /AP << /N 19 0 R >> >>]"
+        ),
+        content: c,
+        objects,
     });
 }
 

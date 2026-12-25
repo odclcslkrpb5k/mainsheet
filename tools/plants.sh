@@ -306,6 +306,14 @@ plant_search_stops_at_the_last_page() {
   # The page after the last is the last, not the first.
   sed -i '/^fn beside(/,/^}$/s/^        0$/        last/' crates/viewer/src/finder.rs
 }
+plant_hidden_text_is_read() {
+  # What a hidden layer says can be selected and found, though nobody sees it.
+  sed -i 's/(&mut self\.reading, &font\.meaning, hidden)/(\&mut self.reading, \&font.meaning, false)/' crates/pdf-interp/src/interp/text.rs
+}
+plant_mark_ended_by_the_one_within() {
+  # The first end of a mark shows what is hidden again, whichever mark it ends.
+  sed -i 's/if self\.marks\.hidden_from == Some(self\.marks\.open) {/if self.marks.hidden_from.is_some() {/' crates/pdf-interp/src/interp.rs
+}
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
 }

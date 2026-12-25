@@ -40,6 +40,7 @@ pub(crate) struct Resources {
     font: BTreeMap<Vec<u8>, Object>,
     shading: BTreeMap<Vec<u8>, Object>,
     pattern: BTreeMap<Vec<u8>, Object>,
+    properties: BTreeMap<Vec<u8>, Object>,
     /// What was already read, by name: an operator that names something a million times reads
     /// it once. One map for every category, borrowed fallibly (a miss reads again): each map
     /// type and each plain borrow would add its own ways to panic.
@@ -64,6 +65,7 @@ impl Resources {
             (b"Font", &mut out.font),
             (b"Shading", &mut out.shading),
             (b"Pattern", &mut out.pattern),
+            (b"Properties", &mut out.properties),
         ] {
             let Some(category) = dict.get(key) else { continue };
             let Ok(Object::Dict(entries)) = doc.resolve(category) else { continue };
@@ -98,6 +100,11 @@ impl Resources {
 
     pub(crate) fn pattern(&self, name: &[u8]) -> Option<&Object> {
         self.pattern.get(name)
+    }
+
+    /// What a marked content's name stands for.
+    pub(crate) fn property(&self, name: &[u8]) -> Option<&Object> {
+        self.properties.get(name)
     }
 
     fn cached(&self, name: &[u8]) -> Option<Cached> {

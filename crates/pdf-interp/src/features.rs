@@ -16,8 +16,6 @@ pub enum Feature {
     InlineImage,
     /// A colour space beyond the device ones: Separation, `DeviceN`, Lab (M5).
     SpecialColour,
-    /// Optional content (M7).
-    OptionalContent,
     /// An annotation that carries no appearance of its own, and is not drawn.
     Annotations,
     /// Content that could not be read to its end.
@@ -33,12 +31,11 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Text,
         Self::Image,
         Self::InlineImage,
         Self::SpecialColour,
-        Self::OptionalContent,
         Self::Annotations,
         Self::Damaged,
         Self::Exhausted,
@@ -53,7 +50,6 @@ impl Feature {
             Self::Image => "image",
             Self::InlineImage => "inline-image",
             Self::SpecialColour => "special-colour",
-            Self::OptionalContent => "optional-content",
             Self::Annotations => "annotations",
             Self::Damaged => "damaged",
             Self::Exhausted => "exhausted",

@@ -8,6 +8,7 @@ use mainsheet_raster::{Exhausted, Point, Transform};
 
 use super::{Form, GState, Interp, XObject, number_array};
 use crate::features::Feature;
+use crate::layers::Layers;
 use crate::resources::Resources;
 
 // Annotation flags (§12.5.3, table 167): not shown at all; does not turn with the page; not shown on
@@ -74,8 +75,9 @@ fn flags(doc: &Document<'_>, dict: &Dict) -> i64 {
 }
 
 /// Whether the annotation `dict` is not to be seen on a screen.
-pub(crate) fn unseen(doc: &Document<'_>, dict: &Dict) -> bool {
+pub(crate) fn unseen(doc: &Document<'_>, layers: &mut Layers, dict: &Dict) -> bool {
     flags(doc, dict) & (HIDDEN | NO_VIEW) != 0
+        || dict.get(b"OC").is_some_and(|layer| layers.hide(doc, layer))
 }
 
 /// The rectangle of the annotation `dict`, if it has a sound one.
@@ -124,7 +126,7 @@ impl Interp<'_, '_, '_> {
         resources: &Rc<Resources>,
     ) -> Result<(), Exhausted> {
         // A popup is a note's window, opened by hand.
-        if unseen(self.doc, dict) || dict.name(b"Subtype") == Some(b"Popup") {
+        if unseen(self.doc, &mut self.layers, dict) || dict.name(b"Subtype") == Some(b"Popup") {
             return Ok(());
         }
         let Some(key) = self.appearance(dict) else {
