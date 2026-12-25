@@ -23,7 +23,7 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Frame, Reply, Request};
+use mainsheet_ipc::{FRAME, Frame, MAX_PASSWORD, Reply, Request};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys::{self, Kind};
@@ -140,15 +140,25 @@ fn send(reply: &Reply) -> Result<(), ()> {
     sys::write_all(1, &reply.encode()).map_err(|_e| ())
 }
 
-/// READY (with the descriptors `fds`), then GO, then the document, then requests until QUIT or hang-up.
+/// READY (with the descriptors `fds`), then the password's pieces if there is one, GO, the document,
+/// then requests until QUIT or hang-up.
 fn serve(fds: u32, bytes: &[u8], framebuffer: &mut [u8]) -> Result<(), ()> {
     send(&Reply::Ready { fds })?;
-    match read_frame().map(|f| Request::decode(&f)) {
-        Some(Ok(Request::Go)) => {}
-        None | Some(Ok(Request::Quit)) => return Ok(()),
-        Some(_) => return Err(()),
+    let mut password = Vec::new();
+    loop {
+        match read_frame().map(|f| Request::decode(&f)) {
+            Some(Ok(Request::Password(piece))) => {
+                password.extend_from_slice(piece.bytes());
+                if password.len() > MAX_PASSWORD {
+                    return Err(());
+                }
+            }
+            Some(Ok(Request::Go)) => break,
+            None | Some(Ok(Request::Quit)) => return Ok(()),
+            Some(_) => return Err(()),
+        }
     }
-    let session = match mainsheet_pdf_render::open(bytes) {
+    let session = match mainsheet_pdf_render::open(bytes, &password) {
         Ok(session) => session,
         Err(why) => return send(&Reply::Refused(why)),
     };

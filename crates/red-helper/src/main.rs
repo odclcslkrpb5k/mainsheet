@@ -183,7 +183,7 @@ fn main() {
                 bytes.iter_mut().take(n).for_each(|b| *b = 0x80);
                 send(&Reply::Rendered { id, width, height, features: 0, work: 1 });
             }
-            Request::Go | Request::Quit => {}
+            Request::Password(_) | Request::Go | Request::Quit => {}
         }
     }
     sys::exit(0)

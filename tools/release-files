@@ -5,11 +5,11 @@
 #
 #   tools/release-files DIR
 #
-# The programs: the dispatcher (bin/mainsheet, with the version written in), the viewer as built
-# by the gate (glibc), and the render helper as static musl (docs/plan.md §7: no dynamic loader,
-# and 0.35 ms faster to ready). MAINSHEET_BUILT=<dir> takes the two binaries from <dir> instead.
+# The programs: the dispatcher (bin/mainsheet, with the version written in), the viewer and the
+# program that asks for a password as built by the gate (glibc), and the render helper as static musl (docs/plan.md §7: no dynamic loader,
+# and 0.35 ms faster to ready). MAINSHEET_BUILT=<dir> takes the binaries from <dir> instead.
 #
-#   tools/release-files --gated DIR   (tools/publish, tools/install) and refuse unless the two
+#   tools/release-files --gated DIR   (tools/publish, tools/install) and refuse unless the
 #                                     programs are the ones the gate built for this tree: their
 #                                     hashes are in its stamp, .cache/gate/<tree>
 #
@@ -28,8 +28,9 @@ mkdir -p "$dir"
 target_dir=.cache/target
 version=${MAINSHEET_VERSION:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)}
 viewer=${MAINSHEET_BUILT:-$target_dir/release}/mainsheet-pdf
+asker=${MAINSHEET_BUILT:-$target_dir/release}/mainsheet-ask
 helper=${MAINSHEET_BUILT:-$target_dir/x86_64-unknown-linux-musl/release}/mainsheet-pdf-render
-for program in "$viewer" "$helper"; do
+for program in "$viewer" "$asker" "$helper"; do
   [[ -x $program ]] || { printf 'release-files: no %s; run ./check first\n' "$program" >&2; exit 1; }
 done
 if ((gated)); then
@@ -41,14 +42,14 @@ if ((gated)); then
     stamp=.cache/gate/$tree
   fi
   [[ -s $stamp ]] || { printf 'release-files: no gate stamp with program hashes for this tree; run ./check\n' >&2; exit 1; }
-  built=$( (cd "$(dirname "$viewer")" && sha256sum mainsheet-pdf)
+  built=$( (cd "$(dirname "$viewer")" && sha256sum mainsheet-pdf mainsheet-ask)
     (cd "$(dirname "$helper")" && sha256sum mainsheet-pdf-render))
   [[ "$built" == "$(cat "$stamp")" ]] ||
     { printf 'release-files: the programs are not the ones the gate built for this tree; run ./check\n' >&2; exit 1; }
 fi
 sed "s/@VERSION@/$version/" bin/mainsheet >"$dir/mainsheet"
 chmod 755 "$dir/mainsheet"
-cp "$viewer" "$helper" "$dir/"
+cp "$viewer" "$asker" "$helper" "$dir/"
 cp data/mainsheet.thumbnailer.in "$dir/"
 cp data/mainsheet.desktop.in "$dir/"
 cp svg/mainsheet.svg LICENSE THIRD-PARTY-NOTICES.md "$dir/"

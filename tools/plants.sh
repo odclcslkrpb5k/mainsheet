@@ -258,6 +258,21 @@ plant_stencil_pattern_fills_the_box() {
 plant_expert_charsets_swapped() {
   sed -i 's/^            Some(1) => predefined_charset(/            Some(9) => predefined_charset(/; s/^            Some(2) => predefined_charset(/            Some(1) => predefined_charset(/; s/^            Some(9) => predefined_charset(/            Some(2) => predefined_charset(/' crates/font/src/cff.rs
 }
+plant_password_in_a_message() {
+  sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
+}
+plant_wrong_password_not_asked_again() {
+  # The second time the window does not say that the first password was wrong.
+  sed -i 's/^            again = true;$/            again = false;/' crates/viewer/src/document.rs
+}
+plant_window_outlives_the_viewer() {
+  sed -i 's/if sys::kill_with_parent()\.is_err() || sys::parent_pid() != parent {/if sys::parent_pid() != parent {/' crates/ask/src/main.rs
+}
+plant_toolkit_in_the_viewer() {
+  sed -i 's/^mainsheet-display\.workspace = true$/&\nparanoid-ui.workspace = true/' crates/viewer/Cargo.toml
+  # As cargo would: a stale lockfile is refused before anybody looks at the graph.
+  sed -i '/^name = "mainsheet-viewer"$/,/^]$/ s/^ "mainsheet-sandbox",$/&\n "paranoid-ui",/' Cargo.lock
+}
 plant_aes_rows_shifted_one_way() {
   # Decryption takes its rows from where encryption does.
   sed -i 's/^    \[shifted(a, d, c, b), shifted(b, a, d, c), shifted(c, b, a, d), shifted(d, c, b, a)\]$/    [shifted(a, b, c, d), shifted(b, c, d, a), shifted(c, d, a, b), shifted(d, a, b, c)]/' crates/crypt/src/aes.rs

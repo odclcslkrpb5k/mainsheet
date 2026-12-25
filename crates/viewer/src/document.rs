@@ -9,8 +9,9 @@ use std::time::Duration;
 use mainsheet_ipc::{Failure, Refusal, Reply, Request, feature_names};
 use mainsheet_sandbox::memfd;
 
+use crate::ask::Password;
 use crate::clock;
-use crate::helper::{Fault, Helper, Spec, Started};
+use crate::helper::{Deadlines, Fault, Helper, Spec, Started};
 use crate::view::FRAMEBUFFER_SIDE;
 
 /// Helpers started after the first, per document. Each fault poisons the page that caused it,
@@ -32,6 +33,10 @@ pub enum OpenError {
     Fault(Fault),
     /// The viewer could not set up (memory files).
     Setup(String),
+    /// It needs a password, and the user was asked and gave none.
+    NotGiven,
+    /// It needs a password, and nobody could be asked for it.
+    CannotAsk(String),
 }
 
 impl std::fmt::Display for OpenError {
@@ -46,6 +51,8 @@ impl std::fmt::Display for OpenError {
             }
             Self::Fault(fault) => write!(f, "{fault}"),
             Self::Setup(e) => write!(f, "cannot set up: {e}"),
+            Self::NotGiven => f.write_str("no password was given"),
+            Self::CannotAsk(why) => write!(f, "the document needs a password; {why}"),
         }
     }
 }
@@ -74,6 +81,8 @@ pub(crate) struct Pending {
 #[derive(Debug)]
 pub struct Document {
     spec: Spec,
+    /// What opened it, for a helper that has to start over.
+    password: Password,
     sealed: OwnedFd,
     framebuffer: OwnedFd,
     helper: Option<Helper>,
@@ -107,29 +116,57 @@ pub(crate) fn start(spec: Spec, bytes: &[u8]) -> Result<Pending, OpenError> {
     Ok(Pending { spec, sealed: document, framebuffer, helper })
 }
 
+/// Asks the user for a password: told whether one was tried already, gives one, or `None` when the
+/// user would rather not.
+pub(crate) type Asking<'a> = &'a mut dyn FnMut(bool) -> Result<Option<Password>, String>;
+
 impl Pending {
-    /// Waits for the helper to lock down and open the document.
+    /// Waits for the helper to lock down and open the document. One that needs a password is refused.
     ///
     /// # Errors
     /// [`OpenError::Refused`] or [`OpenError::Fault`].
     pub(crate) fn finish(self) -> Result<Document, OpenError> {
-        let Self { spec, sealed, framebuffer, helper } = self;
-        match helper.open(spec.deadlines.ready, spec.deadlines.open) {
-            Ok(Started::Opened { helper, pages, repaired, encrypted }) => Ok(Document {
-                spec,
-                sealed,
-                framebuffer,
-                helper: Some(helper),
-                respawns: 0,
-                pages,
-                repaired,
-                encrypted,
-                poisoned: BTreeMap::new(),
-                sizes: BTreeMap::new(),
-                next_id: 0,
-            }),
-            Ok(Started::Refused(why)) => Err(OpenError::Refused(why)),
-            Err(fault) => Err(OpenError::Fault(fault)),
+        self.finish_with(None)
+    }
+
+    /// [`Pending::finish`], but `ask` is asked for a password as often as the document needs one, and a
+    /// new helper started with each: one that has read the document is not told anything more.
+    ///
+    /// # Errors
+    /// As [`Pending::finish`], and [`OpenError::NotGiven`] or [`OpenError::CannotAsk`].
+    pub(crate) fn finish_with(self, mut ask: Option<Asking<'_>>) -> Result<Document, OpenError> {
+        let Self { spec, sealed, framebuffer, mut helper } = self;
+        let mut password = Password::default();
+        let mut again = false;
+        loop {
+            let Deadlines { ready, open, .. } = spec.deadlines;
+            let why = match helper.open(password.bytes(), ready, open) {
+                Ok(Started::Opened { helper, pages, repaired, encrypted }) => {
+                    return Ok(Document {
+                        spec,
+                        password,
+                        sealed,
+                        framebuffer,
+                        helper: Some(helper),
+                        respawns: 0,
+                        pages,
+                        repaired,
+                        encrypted,
+                        poisoned: BTreeMap::new(),
+                        sizes: BTreeMap::new(),
+                        next_id: 0,
+                    });
+                }
+                Ok(Started::Refused(why)) => why,
+                Err(fault) => return Err(OpenError::Fault(fault)),
+            };
+            let (Refusal::Locked, Some(ask)) = (why, ask.as_mut()) else {
+                return Err(OpenError::Refused(why));
+            };
+            password = ask(again).map_err(OpenError::CannotAsk)?.ok_or(OpenError::NotGiven)?;
+            again = true;
+            helper = Helper::spawn(&spec, sealed.as_fd(), framebuffer.as_fd())
+                .map_err(OpenError::Fault)?;
         }
     }
 }
@@ -164,7 +201,7 @@ impl Document {
             let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
                 .and_then(|h| {
                     let d = self.spec.deadlines;
-                    h.open(d.ready, d.open)
+                    h.open(self.password.bytes(), d.ready, d.open)
                 });
             match started {
                 Ok(Started::Opened { helper, pages, .. }) if pages == self.pages => {

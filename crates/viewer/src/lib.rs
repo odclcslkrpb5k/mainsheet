@@ -26,6 +26,7 @@
 //! document's failure, reported, not the viewer's); 1 when it could not (no display, no
 //! helper, an unreadable file); 2 for bad arguments.
 
+mod ask;
 mod check;
 mod clock;
 mod document;
@@ -235,14 +236,16 @@ fn arena_mib() -> u64 {
     (available_kib / 1024 / ARENA_SHARE).clamp(ARENA_MIN_MIB, ARENA_MAX_MIB)
 }
 
-/// The helper program: `--helper`, else beside this program.
-fn helper_program(args: &Args, format: Format) -> Result<PathBuf, String> {
-    if let Some(path) = &args.helper {
-        return Ok(path.clone());
-    }
+/// The program `name` beside this one.
+fn beside(name: &str) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("this program has no directory")?;
-    Ok(dir.join(format.helper))
+    Ok(dir.join(name))
+}
+
+/// The helper program: `--helper`, else beside this program.
+fn helper_program(args: &Args, format: Format) -> Result<PathBuf, String> {
+    args.helper.clone().map_or_else(|| beside(format.helper), Ok)
 }
 
 /// The magic within the first KiB.
@@ -340,7 +343,7 @@ pub fn main(format: Format) -> ExitCode {
     } else {
         let options =
             run::Options { trace: args.trace, exit_after_first_frame: args.exit_after_first_frame };
-        run::run(spec, bytes, &name, options, &warn)
+        beside(ask::PROGRAM).and_then(|asker| run::run(spec, &asker, bytes, &name, options, &warn))
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

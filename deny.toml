@@ -49,7 +49,7 @@ wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
     # The X11 layer enters only through the display crate (and the probe test tool).
-    { crate = "x11rb", wrappers = ["mainsheet-display", "mainsheet-probe"], reason = "only mainsheet-display draws (docs/plan.md §4)" },
+    { crate = "x11rb", wrappers = ["mainsheet-display", "mainsheet-probe", "paranoid-ui-x11"], reason = "only mainsheet-display draws, and the toolkit of the program that asks for a password (docs/plan.md §4)" },
     { crate = "anyhow", reason = "errors are typed enums in our own words (ER-1)" },
     { crate = "thiserror", reason = "error types are written by hand; document-side crates have no dependencies (docs/plan.md §6)" },
 ]
@@ -60,5 +60,8 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# The family's shared codecs, pinned by commit in Cargo.toml (docs/dependencies.md).
-allow-git = ["https://github.com/odclcslkrpb5k/paranoid-codecs"]
+# The family's shared codecs and its GUI toolkit, pinned by commit in Cargo.toml (docs/dependencies.md).
+allow-git = [
+    "https://github.com/odclcslkrpb5k/paranoid-codecs",
+    "https://github.com/odclcslkrpb5k/paranoid-ui",
+]

@@ -18,7 +18,7 @@ In priority order, it aims for:
 ## Status
 
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
-JPEG 2000, fax and JBIG2 included, with transparency, and annotations. Encrypted files open unless they need a password, which it cannot ask for yet.** A page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
+JPEG 2000, fax and JBIG2 included, with transparency, and annotations. Encrypted files open, and one that needs a password asks for it.** A page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
 [docs/plan.md](docs/plan.md).
 
 Stand-in fonts (2026-12-24):
@@ -135,7 +135,7 @@ What M0 established:
 | M4 | Fonts: TrueType, CFF, Type1, Type3 | done |
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
-| M7 | Encryption, annotations, links, outline, text selection and search | annotations, and encrypted files that need no password; the rest to come |
+| M7 | Encryption, annotations, links, outline, text selection and search | annotations, and encrypted files, with a password if need be; the rest to come |
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 

@@ -6,7 +6,7 @@ use mainsheet_display::{BACKGROUND, Display, Event, Key};
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::Instant;
-use crate::document::{self, Document, Outcome};
+use crate::document::{self, Document, OpenError, Outcome};
 use crate::helper::Spec;
 use crate::view::{Action, Layout, View, opening_window};
 
@@ -44,6 +44,7 @@ fn microseconds(since: Instant) -> u128 {
 /// Why the viewer could not show it.
 pub(crate) fn run(
     spec: Spec,
+    asker: &std::path::Path,
     bytes: Vec<u8>,
     name: &str,
     options: Options,
@@ -56,7 +57,13 @@ pub(crate) fn run(
     let spawned = microseconds(started);
     let mut display = Display::connect().map_err(|e| e.to_string())?;
     let connected = microseconds(started);
-    let mut doc = pending.finish().map_err(|e| format!("{name}: {e}"))?;
+    let mut ask = |again| crate::ask::password(asker, name, again);
+    let mut doc = match pending.finish_with(Some(&mut ask)) {
+        Ok(doc) => doc,
+        // The user's own choice: nothing to say about it.
+        Err(OpenError::NotGiven) => return Ok(()),
+        Err(e) => return Err(format!("{name}: {e}")),
+    };
     let opened = microseconds(started);
     let first = doc.size(0);
     let (sw, sh) = display.screen_size();

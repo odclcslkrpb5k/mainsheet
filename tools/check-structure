@@ -41,13 +41,14 @@ for dir in crates/*/; do
   grep -qxF "$dir" <<<"$members" || bad "Cargo.toml: $dir is not in default-members"
 done
 
-# 2. Every external requirement is an exact `=` pin (TC-3), or the family's codecs pinned to a
-#    commit (rule 5 checks it is a full one).
+# 2. Every external requirement is an exact `=` pin (TC-3), or the family's codecs or its toolkit
+#    pinned to a commit (rule 5 checks that they are full ones).
 awk '
   /^\[workspace\.dependencies\]$/ { deps = 1; next }
   /^\[/ { deps = 0 }
   deps && /^[a-zA-Z0-9_-]+ *=/ && !/path *=/ {
     codecs = $0 ~ /^paranoid-[a-z]+ = \{ git = "https:\/\/github\.com\/odclcslkrpb5k\/paranoid-codecs", rev = "[0-9a-f]+" \}$/
+    codecs = codecs || $0 ~ /^paranoid-ui = \{ git = "https:\/\/github\.com\/odclcslkrpb5k\/paranoid-ui", rev = "[0-9a-f]+" \}$/
     if (!codecs && $0 !~ /version *= *"=/ && $0 !~ /^[a-zA-Z0-9_-]+ *= *"=/) {
       printf "structure: Cargo.toml: not an exact pin: %s\n", $0; bad = 1 } }
   END { exit bad }' Cargo.toml || fail=1
@@ -102,13 +103,22 @@ done <<<"$uses"
 # 5. Product crates use no third-party crate at run time (docs/plan.md §3, §6): their normal
 #    dependency tree holds workspace crates only, except the reviewed X11 stack, which only
 #    crates built on mainsheet-display may reach, and the family's codecs, which come only from
-#    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md).
+#    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md). One program
+#    has a GUI toolkit, the one that asks for a password: the toolkit from its own repository at its
+#    pinned commit, codecs of the same commit as ours, and the crates it reads fonts with.
 x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
 codecs_revs=$(sed -nE 's|^paranoid-[a-z0-9-]+ = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml | sort -u)
 codecs_rev=$(head -n1 <<<"$codecs_revs")
 [[ -n "$codecs_rev" ]] || bad "Cargo.toml: the codecs are not pinned to a full commit of paranoid-codecs"
 (($(grep -c . <<<"$codecs_revs") <= 1)) || bad "Cargo.toml: the codecs are pinned to more than one commit: $(paste -sd ' ' <<<"$codecs_revs")"
 codecs_source="(https://github.com/odclcslkrpb5k/paranoid-codecs?rev=$codecs_rev#${codecs_rev:0:8})"
+ui_rev=$(sed -nE 's|^paranoid-ui = \{ git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml)
+[[ -n "$ui_rev" ]] || bad "Cargo.toml: paranoid-ui is not pinned to a full commit"
+ui_source="(https://github.com/odclcslkrpb5k/paranoid-ui?rev=$ui_rev#${ui_rev:0:8})"
+askers=(mainsheet-ask)
+ui_stack=(skrifa read-fonts font-types bytemuck bytemuck_derive yoke yoke-derive zerofrom zerofrom-derive
+  stable_deref_trait smallvec once_cell foldhash unicode-segmentation unicode-linebreak
+  proc-macro2 quote syn synstructure unicode-ident)
 cargo fetch --locked --quiet
 for dir in "${product_crates[@]}"; do
   name=$(sed -nE 's/^name = "([^"]+)"/\1/p' "$dir/Cargo.toml" | head -n1)
@@ -118,6 +128,12 @@ for dir in "${product_crates[@]}"; do
   for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-lzw paranoid-ccitt; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
+  if [[ " ${askers[*]} " == *" $name "* ]]; then
+    foreign=$(grep -vE '^paranoid-[a-z0-9-]+ v0\.1\.0 \(' <<<"$foreign" || true)
+    strange=$(grep -E '^paranoid-' <<<"$tree" | grep -vF -e "$codecs_source" -e "$ui_source" || true)
+    [[ -z "$strange" ]] || bad "$name: not from the pinned commits: $(paste -sd ' ' <<<"$strange")"
+    for crate in "${ui_stack[@]}" "${x11_stack[@]}"; do foreign=$(grep -v "^$crate v" <<<"$foreign" || true); done
+  fi
   if grep -q '^mainsheet-display ' <<<"$tree"; then
     for stack in "${x11_stack[@]}"; do foreign=$(grep -v "^$stack v" <<<"$foreign" || true); done
   fi
@@ -125,7 +141,9 @@ for dir in "${product_crates[@]}"; do
 done
 
 # 5b. The graphs stay apart (docs/plan.md §4): a viewer links no parser or renderer, a render
-#     helper no display code; x11rb is named only by the display crate and the probe tool.
+#     helper no display code, and the program that asks for a password nothing of ours but the calls
+#     that tie it to its viewer; x11rb is named only by the display crate and the probe tool, and the
+#     toolkit only by the program that asks.
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
 for viewer in "${viewers[@]}"; do
@@ -135,6 +153,14 @@ done
 for helper in "${helpers[@]}"; do
   leaked=$(graph "$helper" | grep -oE '^(mainsheet-display|mainsheet-viewer|x11rb[^ ]*) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$helper links display code: $(paste -sd ' ' <<<"$leaked")"
+done
+for asker in "${askers[@]}"; do
+  leaked=$(graph "$asker" | grep -E '^mainsheet-' | grep -vE "^($asker|mainsheet-sandbox) " | sort -u || true)
+  [[ -z "$leaked" ]] || bad "$asker links code of ours it has no use for: $(paste -sd ' ' <<<"$leaked")"
+done
+for manifest in crates/*/Cargo.toml; do
+  [[ "$manifest" == crates/ask/Cargo.toml ]] && continue
+  if grep -qE '^paranoid-ui' "$manifest"; then bad "$manifest: only crates/ask may use the toolkit"; fi
 done
 for manifest in crates/*/Cargo.toml; do
   case "$manifest" in crates/display/Cargo.toml | crates/probe/Cargo.toml) continue ;; esac
@@ -154,9 +180,9 @@ done
 
 # 5c. The reviewed lists in docs/dependencies.md name exactly the third-party crates the shipped
 #     programs link that contain `unsafe`, and those with a build script (TC-7).
-shipped=$(for p in "${viewers[@]}" "${helpers[@]}"; do
+shipped=$(for p in "${viewers[@]}" "${helpers[@]}" "${askers[@]}"; do
   cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu -p "$p" --prefix none --format '{p}'
-done | grep -v -e ' (/' -e '^$' | sed -E 's/ \(\*\)$//' | sort -u)
+done | grep -v -e ' (/' -e '^$' | sed -E 's/ \(\*\)$//; s/ \(proc-macro\)$//' | sort -u)
 src_roots=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/)
 src_root=${src_roots[0]}
 with_unsafe=() with_build=()
@@ -167,6 +193,11 @@ while IFS= read -r crate; do
     roots=("${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/paranoid-codecs-*/"${codecs_rev:0:7}")
     package=${crate%% v*}
     dir=${roots[0]}/crates/${package#paranoid-}
+  elif [[ "$crate" == "paranoid-ui"*" $ui_source" ]]; then
+    roots=("${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/paranoid-ui-*/"${ui_rev:0:7}")
+    package=${crate%% v*} package=${package#paranoid-ui}
+    package=${package#-}
+    dir=${roots[0]}/crates/${package:-ui}
   else
     dir=$src_root$(sed -E 's/ v/-/' <<<"$crate")
   fi

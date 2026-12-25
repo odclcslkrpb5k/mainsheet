@@ -16,6 +16,8 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-24, passwords (1 site): security::latin_1 -> handle_error, a password of 128 bytes at most.
+#
 # Reviewed 2026-12-24, encryption (mainsheet-crypt, 3 sites; mainsheet-pdf-syntax, some 50, many of them moved):
 # - crypt: handle_error for an AES schedule, 60 words at most.
 # - security: handle_error for keys and digests of 64 bytes at most; one round of revision 6's digest, 64 times
@@ -593,6 +595,7 @@ mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::hardened_256 -> alloc::raw
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::hardened_256 -> core::option::expect_failed (through <[u8]>::repeat)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::hardened_256 -> core::panicking::panic_const::panic_const_add_overflow (through <[&[u8]]>::concat)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::hardened_256 -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::sum)
+mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::latin_1 -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::turns::<core::iter::adapters::rev::Rev<core::ops::range::RangeInclusive<u8>>> -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::security::turns::<core::ops::range::RangeInclusive<u8>> -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::classic -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)

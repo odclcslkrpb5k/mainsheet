@@ -32,8 +32,8 @@ fn pdf(boxes: &str, content: &str) -> Vec<u8> {
 
 #[test]
 fn what_is_not_a_pdf_is_refused() {
-    assert_eq!(open(b"GIF89a....").err(), Some(Refusal::NotThisFormat));
-    assert_eq!(open(b"%PDF-1.7 and nothing else").err(), Some(Refusal::Unreadable));
+    assert_eq!(open(b"GIF89a....", b"").err(), Some(Refusal::NotThisFormat));
+    assert_eq!(open(b"%PDF-1.7 and nothing else", b"").err(), Some(Refusal::Unreadable));
     let mut late = vec![b' '; 1019];
     late.extend_from_slice(b"%PDF-");
     assert!(looks_like_pdf(&late), "%PDF- ending at byte 1024 is within the first KiB");
@@ -44,7 +44,7 @@ fn what_is_not_a_pdf_is_refused() {
 #[test]
 fn geometry_is_the_page_as_shown_in_thousandths_of_a_point() {
     let bytes = pdf("/MediaBox [0 0 100.5 50] /Rotate 90", "");
-    let session = open(&bytes).unwrap();
+    let session = open(&bytes, b"").unwrap();
     assert_eq!(session.opened(), Reply::Opened { pages: 1, repaired: false, encrypted: false });
     assert_eq!(
         session.handle(Request::Geometry { page: 0 }, &mut []),
@@ -60,7 +60,7 @@ fn geometry_is_the_page_as_shown_in_thousandths_of_a_point() {
 fn a_render_writes_bgrx_rows_of_the_viewport() {
     // A red square over the page's lower left 10 × 10 points; the page is 20 × 20.
     let bytes = pdf("/MediaBox [0 0 20 20]", "1 0 0 rg 0 0 10 10 re f");
-    let session = open(&bytes).unwrap();
+    let session = open(&bytes, b"").unwrap();
     let mut fb = vec![0xAAu8; 20 * 20 * 4];
     let reply = session.handle(
         Request::Render { id: 7, page: 0, dpi_milli: 72_000, x: 0, y: 10, width: 20, height: 10 },
@@ -79,7 +79,7 @@ fn a_render_writes_bgrx_rows_of_the_viewport() {
 #[test]
 fn bad_requests_fail_without_rendering() {
     let bytes = pdf("/MediaBox [0 0 20 20]", "0 0 20 20 re f");
-    let session = open(&bytes).unwrap();
+    let session = open(&bytes, b"").unwrap();
     let mut fb = vec![0u8; 100 * 4];
     let render = |dpi_milli, width, height, page| Request::Render {
         id: 1,

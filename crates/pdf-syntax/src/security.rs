@@ -284,7 +284,11 @@ impl Scheme {
             let key = self.user_key(password);
             self.is_user(&key).then_some(key)
         };
-        as_user(password).or_else(|| as_user(&self.user_password(password)?))
+        let try_both =
+            |password: &[u8]| as_user(password).or_else(|| as_user(&self.user_password(password)?));
+        // These revisions have passwords in PDFDocEncoding (§7.6.4.3.2), which is Latin-1 for every
+        // letter of it; a keyboard gives UTF-8. Some writers used that as it was, so both are tried.
+        try_both(password).or_else(|| try_both(&latin_1(password)?))
     }
 
     /// Whether `key` is the document's (§7.6.4.4.2 and 3, algorithms 4 to 6): what it makes is `/U`,
@@ -353,6 +357,12 @@ impl Scheme {
             Some(key)
         })
     }
+}
+
+/// `password`, UTF-8, in Latin-1; `None` if it would be the same, or cannot be written so.
+fn latin_1(password: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(password).ok().filter(|t| !t.is_ascii())?;
+    text.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect()
 }
 
 /// `password` cut or filled up to 32 bytes.

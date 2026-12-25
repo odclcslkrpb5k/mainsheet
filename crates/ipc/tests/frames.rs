@@ -2,7 +2,8 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, Refusal, Reply, Request, feature_bit, feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, MAX_PASSWORD, Piece, Refusal, Reply, Request,
+    feature_bit, feature_names,
 };
 use proptest::prelude::*;
 
@@ -166,4 +167,39 @@ fn errors_say_what_was_wrong() {
     assert_eq!(Error::UnknownKind(9).to_string(), "unknown frame kind 9");
     assert_eq!(Error::SpareNotZero.to_string(), "a spare byte of the frame is not zero");
     assert_eq!(Error::BadField.to_string(), "a field of the frame is out of range");
+}
+
+#[test]
+fn a_password_goes_in_pieces_and_comes_out_whole() {
+    let password: Vec<u8> = (1..=200).collect();
+    for length in [0, 1, 23, 24, 25, 48, 127, 128, 129, 200] {
+        let password = &password[..length];
+        let heard: Vec<u8> = Piece::all(password)
+            .map(|piece| Request::Password(piece).encode())
+            .flat_map(|frame| match Request::decode(&frame) {
+                Ok(Request::Password(piece)) => piece.bytes().to_vec(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(heard, password[..length.min(MAX_PASSWORD)], "{length} bytes");
+    }
+    // Nothing of it in what a fault would print.
+    let piece = Piece::all(b"secret").next().map(Request::Password);
+    assert_eq!(format!("{piece:?}"), "Some(Password(Piece(6 bytes)))");
+}
+
+#[test]
+fn a_piece_says_how_long_it_is_and_no_more() {
+    let good = Piece::all(b"abc").next().map_or([0; FRAME], |p| Request::Password(p).encode());
+    assert!(Request::decode(&good).is_ok());
+    let changed = |at: usize, to: u8| {
+        let mut frame = good;
+        frame[at] = to;
+        Request::decode(&frame)
+    };
+    assert_eq!(changed(4, 0), Err(Error::BadField), "an empty piece");
+    assert_eq!(changed(4, 25), Err(Error::BadField), "longer than a frame holds");
+    assert_eq!(changed(5, 1), Err(Error::BadField), "257 bytes and more");
+    assert_eq!(changed(4, 2), Err(Error::SpareNotZero), "a byte past its end");
+    assert_eq!(changed(31, 1), Err(Error::SpareNotZero));
 }

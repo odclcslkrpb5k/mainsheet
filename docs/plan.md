@@ -98,6 +98,7 @@ the installer prints the command.
 | `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
+| `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 
 **Images (M5).** `mainsheet-pdf-interp` reads an image's samples, decode array, colour space
 and masks (stencil, explicit, colour key, soft with matte) once per object. To draw it, it builds
@@ -231,6 +232,11 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   is refused as such, before anything of it is drawn, and one encrypted by a handler that is not the
   standard's (a certificate's) as that. Each key made and each byte decrypted is charged to the document's
   meter and the page's budget. Permissions (`/P`) are not enforced: they hide nothing.
+- Passwords (M7): when the helper refuses a document as locked, the viewer starts `mainsheet-ask`, a
+  program of its own with a window of its own (owner, 2026-12-24), reads the password from its stdout, and
+  starts a new helper, which hears it in frames once its confinement is checked and before it may read the
+  document. A wrong one asks again. The password is never an argument, a file or part of a message, and the
+  program that asks cannot be dumped and goes when the viewer does. `--render` and `--check` do not ask.
 - Annotations (M7, `interp/annots.rs`): the normal appearance each carries (`/AP /N`), fitted to its
   rectangle and painted over the page, form fields last. Hidden ones and popups are left out; links show
   nothing, as in both oracles. No script runs and no form is filled in: one that carries no appearance,

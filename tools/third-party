@@ -9,9 +9,9 @@
 # the test fixtures): normal dependencies, without build scripts' or proc macros'
 # (`cargo tree`), each with the licence, notice and copyright files of its package. Identical texts are printed once, with the crates that carry
 # them. Every crate comes from crates.io (the gate's cargo-deny allows no other source), so a
-# package's files are in cargo's registry. The one exception, the family's paranoid-codecs
-# (allowed by commit in deny.toml), comes from cargo's git checkout of that commit, whose licence
-# and notices sit at the repository's root. Adapted from Cartouche's and Jackstay's
+# package's files are in cargo's registry. The exceptions, the family's paranoid-codecs and
+# paranoid-ui (allowed in deny.toml), come from cargo's git checkouts of the commits Cargo.toml pins,
+# whose licence (and the codecs' notices) sit at the repository's root. Adapted from Cartouche's and Jackstay's
 # tools/third-party.
 set -euo pipefail
 IFS=$'\n\t'
@@ -66,6 +66,7 @@ EOF
     return 0
   fi
   local codecs='^([^ ]+) ([^ ]+) \(https://github\.com/odclcslkrpb5k/paranoid-codecs\?rev=([0-9a-f]{40})#[0-9a-f]+\)$'
+  local toolkit='^([^ ]+) ([^ ]+) \(https://github\.com/odclcslkrpb5k/paranoid-ui\?rev=([0-9a-f]{40})#[0-9a-f]+\)$'
   local extra
   while IFS=$'\t' read -r package licence; do
     extra=()
@@ -74,6 +75,10 @@ EOF
       version="${BASH_REMATCH[2]} (paranoid-codecs ${BASH_REMATCH[3]:0:8})"
       dir=$(printf '%s\n' "$CARGO_HOME"/git/checkouts/paranoid-codecs-*/"${BASH_REMATCH[3]:0:7}")
       extra=("$dir/THIRD-PARTY-NOTICES.md")
+    elif [[ "$package" =~ $toolkit ]]; then
+      name=${BASH_REMATCH[1]}
+      version="${BASH_REMATCH[2]} (paranoid-ui ${BASH_REMATCH[3]:0:8})"
+      dir=$(printf '%s\n' "$CARGO_HOME"/git/checkouts/paranoid-ui-*/"${BASH_REMATCH[3]:0:7}")
     else
       name=${package% *}
       version=${package#* }

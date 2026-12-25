@@ -156,6 +156,7 @@ step "tests" tests
 step "release build" release_build
 step "dispatcher" tools/test-dispatcher
 step "time to first frame (counters, under Xvfb)" tools/ttff-check
+step "asking for a password (under Xvfb)" tools/ask-check
 step "panic and overflow behaviour (CP-3)" tools/cp3
 step "sandbox proof (glibc and static musl)" tools/sandbox-proof
 step "fuzz targets (check, cargo-deny)" fuzz_checks
@@ -165,7 +166,7 @@ if [[ -n "$tree" && "$(committable_tree || true)" == "$tree" ]]; then
   mkdir -p .cache/gate
   # The stamp holds the hashes of the programs this run built, so a release or install of this
   # tree ships exactly them (tools/release-files --gated).
-  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf
+  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf mainsheet-ask
     cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum mainsheet-pdf-render) \
     >".cache/gate/$tree"
   printf 'stamped tree %s\n' "$tree"

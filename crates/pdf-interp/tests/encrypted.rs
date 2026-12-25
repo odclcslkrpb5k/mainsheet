@@ -295,3 +295,31 @@ fn strings_are_decrypted_and_the_encryption_dictionarys_are_not() {
         Some(&[7; 32][..])
     );
 }
+
+#[test]
+fn a_password_with_an_accent_is_tried_as_old_files_wrote_it() {
+    // Revision 3's passwords are in PDFDocEncoding, where an e with an acute accent is one byte; a
+    // keyboard gives two.
+    let red = drawn(&written("", "", FILL).replace_encrypt(), b"").unwrap();
+    for (as_written, opens) in
+        [(&b"caf\xE9"[..], true), ("caf\u{e9}".as_bytes(), true), (b"cafe", false)]
+    {
+        let filled: Vec<u8> = as_written.iter().chain(&PADDING).copied().take(32).collect();
+        let owner = [7u8; 32];
+        let first = md5(&[&filled, &owner, &(-4i32).to_le_bytes()]);
+        let key = (0..50).fold(first, |digest, _| md5(&[&digest]));
+        let mut user = md5(&[&PADDING]);
+        for round in 0..=19u8 {
+            Rc4::new(&key.map(|b| b ^ round)).apply(&mut user);
+        }
+        let zeros = "00".repeat(16);
+        let encrypt = format!(
+            "/Filter /Standard /P -4 /V 2 /R 3 /Length 128 /O <{}> /U <{}{zeros}>",
+            hex(&owner),
+            hex(&user)
+        );
+        let bytes = written(&encrypt, "", &object_4(&key, FILL));
+        let found = drawn(&bytes, "caf\u{e9}".as_bytes());
+        assert_eq!(found, if opens { Ok(red.clone()) } else { Err(Error::Locked) });
+    }
+}

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Gate step: a locked document opened as its reader would, under Xvfb, with the release programs:
+#   ./dev tools/ask-check
+# 1. a wrong password is asked for again, the right one shows the page;
+# 2. Escape closes the window, and the viewer with it, saying nothing;
+# 3. a viewer that is killed takes the window along;
+# 4. without a display, both say why and fail.
+# The window is known by its title. xdotool waits for it, looking twice a second.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+target_dir=${CARGO_TARGET_DIR:-target}
+viewer=$target_dir/release/mainsheet-pdf
+helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+doc=corpus/encrypted/aes-256-locked.pdf
+fail() { printf 'ask-check: %s\n' "$*" >&2; exit 1; }
+if [[ "${1:-}" != --inside ]]; then
+  [[ -x $viewer && -x $helper && -x $target_dir/release/mainsheet-ask ]] ||
+    fail "build the release first (the gate's release build step)"
+  # The toolkit remembers the fonts it found, in the user's cache: a home of its own.
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  if said=$(env -u DISPLAY "$viewer" --helper "$helper" "$doc" 2>&1); then
+    fail "the viewer succeeded without a display"
+  fi
+  status=0
+  said=$(env -u DISPLAY "$target_dir/release/mainsheet-ask" --parent $$ --name x 2>&1) || status=$?
+  # Started by a subshell, which is not the parent it was told of: it goes without a word.
+  [[ $status == 1 && -z $said ]] || fail "with another parent, mainsheet-ask ended with $status: $said"
+  HOME=$work XDG_CACHE_HOME=$work timeout 170 tools/xrun "$0" --inside "$work"
+  exit
+fi
+
+work=$2
+# The window that asks: its id, once it is there.
+asked() {
+  local window
+  window=$(timeout 30 xdotool search --sync --onlyvisible --name '^Password .*Mainsheet$' | tail -n1)
+  [[ -n $window ]] && printf '%s' "$window"
+}
+# The process behind it; and, for one that has its answer, until it is gone. (Not told by the window's
+# id: the X server gives the next one the same.)
+asker() { pgrep -f 'mainsheet-ask .*--name'; }
+gone() { timeout 10 tail --pid="$1" -f /dev/null; }
+typed() { # window, keys
+  timeout 10 xdotool windowfocus --sync "$1" || fail "the window that asks does not take the keyboard"
+  xdotool type --delay 30 "$2"
+}
+start() {
+  "$viewer" --helper "$helper" --trace --exit-after-first-frame "$doc" >"$work/said" 2>&1 &
+  pid=$!
+}
+
+start
+first=$(asked) || fail "nobody was asked for a password: $(cat "$work/said")"
+one=$(asker)
+typed "$first" wrong
+xdotool key Return
+gone "$one" || fail "the window stayed after its answer"
+second=$(asked) || fail "a wrong password was not asked for again: $(cat "$work/said")"
+pgrep -f 'mainsheet-ask .*--again' >/dev/null || fail "the second window does not say that the password was wrong"
+typed "$second" reader
+xdotool key Return
+wait "$pid" || fail "the right password did not open it: $(cat "$work/said")"
+grep -q '^trace: .* frames 1$' "$work/said" || fail "no page was shown: $(cat "$work/said")"
+
+start
+window=$(asked) || fail "nobody was asked the second time: $(cat "$work/said")"
+typed "$window" half
+xdotool key Escape
+wait "$pid" || fail "closing the window made the viewer fail: $(cat "$work/said")"
+[[ ! -s $work/said ]] || fail "closing the window made the viewer say: $(cat "$work/said")"
+
+start
+asked >/dev/null || fail "nobody was asked the third time: $(cat "$work/said")"
+last=$(asker)
+kill -KILL "$pid"
+wait "$pid" 2>/dev/null || true
+gone "$last" || fail "the window outlived the viewer"
+printf 'ask-check: a wrong and a right password, Escape, and a viewer that died\n'

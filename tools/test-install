@@ -23,14 +23,14 @@ sign() { # key
 }
 tools/release-files "$release"
 # --gated ships only the programs the gate's stamp names: a stamp naming others is refused.
-printf '%s  mainsheet-pdf\n%s  mainsheet-pdf-render\n' "$(printf a | sha256sum | cut -d' ' -f1)" \
-  "$(printf b | sha256sum | cut -d' ' -f1)" >"$work/stamp"
+printf '%s  mainsheet-pdf\n%s  mainsheet-ask\n%s  mainsheet-pdf-render\n' "$(printf a | sha256sum | cut -d' ' -f1)" \
+  "$(printf c | sha256sum | cut -d' ' -f1)" "$(printf b | sha256sum | cut -d' ' -f1)" >"$work/stamp"
 if MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" 2>"$work/said"; then
   fail "release-files --gated took programs the stamp does not name"
 fi
 grep -qF "not the ones the gate built" "$work/said" || { cat "$work/said" >&2; fail "release-files --gated refused, but not for the hashes"; }
 # And a stamp naming the programs built is accepted.
-(cd .cache/target/release && sha256sum mainsheet-pdf
+(cd .cache/target/release && sha256sum mainsheet-pdf mainsheet-ask
   cd ../x86_64-unknown-linux-musl/release && sha256sum mainsheet-pdf-render) >"$work/stamp"
 MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" >/dev/null ||
   fail "release-files --gated refused the programs its stamp names"
@@ -49,7 +49,9 @@ install() { # expect-success(0/1), what, [the refusal it must give]
 }
 
 install 0 "a good release"
-[[ -x $prefix/bin/mainsheet ]] || fail "no program installed"
+for program in mainsheet mainsheet-pdf mainsheet-pdf-render mainsheet-ask; do
+  [[ -x $prefix/bin/$program ]] || fail "$program was not installed"
+done
 "$prefix/bin/mainsheet" --version | grep -q '^mainsheet ' || fail "the installed program does not run"
 desktop=$prefix/share/applications/mainsheet.desktop
 desktop-file-validate "$desktop" || fail "the installed desktop file is not valid"

@@ -52,7 +52,9 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
         Ok(doc) => doc,
         Err(OpenError::Setup(e)) => return Err(e),
         Err(e @ OpenError::Refused(_)) => return Ok(vec![format!("open: refused: {e}")]),
-        Err(e @ OpenError::Fault(_)) => return Ok(vec![format!("open: failed: {e}")]),
+        Err(e @ (OpenError::Fault(_) | OpenError::NotGiven | OpenError::CannotAsk(_))) => {
+            return Ok(vec![format!("open: failed: {e}")]);
+        }
     };
     let mut lines = vec![format!(
         "open: {} pages{}{}",

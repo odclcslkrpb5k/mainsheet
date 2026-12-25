@@ -61,9 +61,74 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The most of a password that is sent: no format reads more of one than 127 bytes (PDF 2.0).
+pub const MAX_PASSWORD: usize = 128;
+
+/// Bytes of a password in one frame, after the word that says how many of them count.
+const PASSWORD_BYTES: usize = FRAME - 8;
+
+/// A piece of a password: at least one byte, at most [`PASSWORD_BYTES`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Piece {
+    len: u8,
+    bytes: [u8; PASSWORD_BYTES],
+}
+
+impl fmt::Debug for Piece {
+    /// Without the bytes: a fault that quotes a frame ends up on a terminal.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Piece({} bytes)", self.len)
+    }
+}
+
+impl Piece {
+    /// The pieces of the first [`MAX_PASSWORD`] bytes of `password`, in the order to send them.
+    pub fn all(password: &[u8]) -> impl Iterator<Item = Self> + '_ {
+        let counted = password.get(..MAX_PASSWORD).unwrap_or(password);
+        counted.chunks(PASSWORD_BYTES).map(|chunk| {
+            let mut bytes = [0; PASSWORD_BYTES];
+            for (slot, byte) in bytes.iter_mut().zip(chunk) {
+                *slot = *byte;
+            }
+            Self { len: u8::try_from(chunk.len()).unwrap_or(0), bytes }
+        })
+    }
+
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    fn encode(&self) -> Frame {
+        let mut out = frame(PASSWORD, [u32::from(self.len), 0, 0, 0, 0, 0, 0]);
+        for (slot, byte) in out.iter_mut().skip(8).zip(self.bytes()) {
+            *slot = *byte;
+        }
+        out
+    }
+
+    /// The piece in a frame of the right kind: what is past its length must be zero.
+    fn decode(f: &Frame, len: u32) -> Result<Self, Error> {
+        let len = u8::try_from(len).map_err(|_e| Error::BadField)?;
+        if len == 0 || usize::from(len) > PASSWORD_BYTES {
+            return Err(Error::BadField);
+        }
+        let mut bytes = [0; PASSWORD_BYTES];
+        for (slot, byte) in bytes.iter_mut().zip(f.iter().skip(8)) {
+            *slot = *byte;
+        }
+        if bytes.iter().skip(usize::from(len)).any(|b| *b != 0) {
+            return Err(Error::SpareNotZero);
+        }
+        Ok(Self { len, bytes })
+    }
+}
+
 /// What the viewer asks of the helper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
+    /// A piece of the document's password, before `Go`: the pieces are one after another.
+    Password(Piece),
     /// The lockdown checked out: open the document.
     Go,
     /// The size of a page as shown.
@@ -207,6 +272,7 @@ const GO: u8 = 1;
 const GEOMETRY: u8 = 2;
 const RENDER: u8 = 3;
 const QUIT: u8 = 4;
+const PASSWORD: u8 = 5;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -224,6 +290,7 @@ impl Request {
     #[must_use]
     pub fn encode(&self) -> Frame {
         match *self {
+            Self::Password(piece) => piece.encode(),
             Self::Go => frame(GO, [0; WORDS]),
             Self::Geometry { page } => frame(GEOMETRY, [page, 0, 0, 0, 0, 0, 0]),
             Self::Render { id, page, dpi_milli, x, y, width, height } => {
@@ -251,6 +318,7 @@ impl Request {
                 height: w6,
             }),
             QUIT => spare_zero(&w, 0).map(|()| Self::Quit),
+            PASSWORD => Piece::decode(f, w0).map(Self::Password),
             other => Err(Error::UnknownKind(other)),
         }
     }

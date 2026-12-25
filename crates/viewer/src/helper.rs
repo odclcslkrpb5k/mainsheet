@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use mainsheet_ipc::{FRAME, Frame, Refusal, Reply, Request};
+use mainsheet_ipc::{FRAME, Frame, Piece, Refusal, Reply, Request};
 use mainsheet_sandbox::lockdown;
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
@@ -162,11 +162,17 @@ impl Helper {
         Ok(Self { child, socket: ours, partial: Vec::with_capacity(FRAME) })
     }
 
-    /// Waits for READY, checks the lockdown, says GO, and waits for the document to open.
+    /// Waits for READY, checks the lockdown, gives the password (if it is not empty) and GO, and waits
+    /// for the document to open.
     ///
     /// # Errors
     /// The [`Fault`]; the helper has been ended.
-    pub(crate) fn open(mut self, ready: Duration, open: Duration) -> Result<Started, Fault> {
+    pub(crate) fn open(
+        mut self,
+        password: &[u8],
+        ready: Duration,
+        open: Duration,
+    ) -> Result<Started, Fault> {
         match self.wait(crate::clock::after(ready)) {
             Ok(Reply::Ready { fds }) if fds == STANDARD_FDS => {}
             Ok(Reply::Ready { fds }) => {
@@ -178,8 +184,11 @@ impl Helper {
         if !lockdown::is_confined(self.child.id()) {
             return Err(self.end(Fault::NotConfined("no seccomp filter of its own".to_owned())));
         }
-        if let Err(fault) = self.send(Request::Go) {
-            return Err(self.end(fault));
+        // Only a helper that proved its confinement hears it.
+        for request in Piece::all(password).map(Request::Password).chain([Request::Go]) {
+            if let Err(fault) = self.send(request) {
+                return Err(self.end(fault));
+            }
         }
         // The open deadline starts at GO: locking down does not use up the time to open.
         match self.wait(crate::clock::after(open)) {
@@ -205,8 +214,8 @@ impl Helper {
     }
 
     fn send(&mut self, request: Request) -> Result<(), Fault> {
-        // One frame at a time, each answered before the next: the socket's buffer always has
-        // room, so a non-blocking write of one frame is whole or the helper is gone.
+        // One frame at a time, each answered before the next but a password's few pieces: the
+        // socket's buffer always has room, so a non-blocking write of one frame is whole or the helper is gone.
         match self.socket.write(&request.encode()) {
             Ok(FRAME) => Ok(()),
             Ok(_) => Err(Fault::Protocol("a partial write".to_owned())),

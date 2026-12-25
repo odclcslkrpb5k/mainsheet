@@ -46,15 +46,15 @@ pub fn looks_like_pdf(bytes: &[u8]) -> bool {
     window.windows(5).any(|w| w == b"%PDF-")
 }
 
-/// Opens `bytes` as a PDF.
+/// Opens `bytes` as a PDF, with `password` if it needs one (empty if none was given).
 ///
 /// # Errors
 /// The [`Refusal`] to send the viewer.
-pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
+pub fn open<'a>(bytes: &'a [u8], password: &[u8]) -> Result<Session<'a>, Refusal> {
     if !looks_like_pdf(bytes) {
         return Err(Refusal::NotThisFormat);
     }
-    let doc = Document::open(bytes, Limits::default()).map_err(|why| match why {
+    let doc = Document::open_with(bytes, Limits::default(), password).map_err(|why| match why {
         Error::Locked => Refusal::Locked,
         Error::UnknownEncryption => Refusal::UnknownEncryption,
         Error::UnexpectedEnd
@@ -117,10 +117,11 @@ impl Session<'_> {
     }
 
     /// The answer to `request`, rendering into `framebuffer` if asked to. `None` for requests
-    /// that have no answer (`Go` again, which is ignored, and `Quit`, which `main` handles).
+    /// that have no answer (`Password` and `Go` once it is open, which are ignored, and `Quit`,
+    /// which `main` handles).
     pub fn handle(&self, request: Request, framebuffer: &mut [u8]) -> Option<Reply> {
         match request {
-            Request::Go | Request::Quit => None,
+            Request::Password(_) | Request::Go | Request::Quit => None,
             Request::Geometry { page } => Some(match self.page(page) {
                 None => Reply::Failed { id: page, why: Failure::NoSuchPage },
                 Some(p) => match page_extent(p) {
