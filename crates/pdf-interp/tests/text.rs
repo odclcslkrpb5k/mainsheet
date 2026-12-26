@@ -519,8 +519,8 @@ fn overlapping_cid_ranges_resolve_as_defined_later_wins() {
 
 #[test]
 fn unknown_cmaps_are_reported() {
-    let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "/UniJIS-UCS2-H", "", b"");
-    assert!(r.features.contains(Feature::Text), "a CMap that is not shipped: {}", r.features);
+    let r = composite("BT /F2 20 Tf 0 100 Td <0041> Tj ET", "/UniJIS-UCS9-H", "", b"");
+    assert!(r.features.contains(Feature::Text), "no such CMap: {}", r.features);
     assert_eq!(ink(&r, 0, ROWS.0, 200, ROWS.1), 0);
 }
 

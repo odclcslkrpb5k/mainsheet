@@ -1,0 +1,11 @@
+The predefined CMaps of ISO 32000-2 table 116 (BSD 3-Clause; see LICENSE here), which say what the codes of
+Chinese, Japanese and Korean text select. Bundled into the render helper; the licence is reproduced in
+THIRD-PARTY-NOTICES.md with every release.
+
+Source: Adobe's CMap resources at commit f5cf3bca7fdfeaceb77aa82847e974f2306c20b4, fetched 2026-12-26:
+https://codeload.github.com/adobe-type-tools/cmap-resources/tar.gz/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4
+(sha256 664dd496e7eea4f41d401c2fc296b639ace93ef14484f53f62abbaaf3c2b39cf). tools/gen-cmaps packs them; its
+output was checked against the source, code by code, with the reader Mainsheet has for a document's own CMaps.
+tools/check-structure checks the files against these hashes:
+  6b93f1ede58f9d2929df2300503feca8f1c3f43f213d53ad9db5d7f942efeba8  cmaps.bin
+  742665db9c8e1bc72603c6d319ca3e90b83bd6d95202f0cd4ef11068a07a9c29  LICENSE

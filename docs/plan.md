@@ -242,6 +242,11 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   nothing, as in both oracles. Squares, circles, ink and marks on text that carry none are given PDFium's
   (`interp/looks.rs`, M8). No script runs and no form is filled in: any other that carries no appearance,
   or a form that wants its fields made anew (`/NeedAppearances`), is named in the title.
+- Predefined CMaps (M8, `predefined.rs`, `fonts/cmaps`): the 59 of table 116, from Adobe's CMap resources,
+  packed by `tools/gen-cmaps` into 517 KB of read-only data in the helper. Nothing reads them until a font names
+  one or is of a collection of Adobe's: then the index and that one's own pages come into memory, and it is
+  unpacked, in 0.1 ms or up to 3 for one laid over another, once for a page. `tests/lazy.rs` asks the kernel.
+  Run backwards, the ones from Unicode say what the glyphs of a collection mean.
 - Layers (M8, `layers.rs`; optional content, §8.11) show or not as the document's default configuration says
   and as a layer says of itself, where the configuration asks for that; `/AllOn`, `/AnyOff`, `/AllOff` and
   `/VE` are kept. What is hidden is not drawn, not read and no link, but still clips and moves what follows
@@ -346,8 +351,7 @@ access, no lasting effect, and no denial of service beyond the page being poison
   distances; what is written from the right is put in the order it is read. The viewer asks what lies between
   two places, or where words are, and gets boxes to mark, and the text only when it is handed on: cleaned of
   control characters and of marks that turn letters around, 200 KB at most. It marks the page itself, with
-  RENDER, over the pixels the helper drew. Not read: text that is only a picture, and fonts that name a
-  predefined CJK `CMap`, which are not drawn either.
+  RENDER, over the pixels the helper drew. Not read: text that is only a picture.
 - **Fuzzing.** Every decoder and the IPC decoder are fuzzed; the corpus is replayed as a stable
   test. Every parser has property tests (TS-16).
 

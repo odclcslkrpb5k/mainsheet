@@ -288,7 +288,7 @@ impl Interp<'_, '_, '_> {
             _ => None,
         };
         let font = if self.reading.is_some() {
-            font.map(|f| f.meaning_read(self.doc, &dict))
+            font.map(|f| f.meaning_read(self.doc, &self.programs, &dict))
         } else {
             font
         };

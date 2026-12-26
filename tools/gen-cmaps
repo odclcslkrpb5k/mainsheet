@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Generates fonts/cmaps/cmaps.bin: the predefined CMaps of ISO 32000-2 table 116, which say what the codes of
+# Chinese, Japanese and Korean text select, packed. In the build container, once the source is there:
+#   curl -fsSL --proto '=https' --create-dirs -o .cache/cmaps/src.tar.gz \
+#     https://codeload.github.com/adobe-type-tools/cmap-resources/tar.gz/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4
+#   ./dev tools/gen-cmaps
+#
+# The source is checked by sha256 (the output is committed; this is how it was made and how to make it
+# again): adobe-type-tools/cmap-resources, BSD-3-Clause (fonts/cmaps/LICENSE).
+#
+# The file, all numbers of two and four bytes big-endian:
+# - how many CMaps (2 bytes); for each, by name: the name's length (1), the name, where its data begins in
+#   the file (4);
+# - the data of each: 1 if it writes downwards, else 0; the place in the list of the CMap it builds on, or
+#   255; how many code spaces (1), and each one's code length, lowest and highest code; then how many ranges,
+#   and each range: codes left out since the last one's end, codes after its first, and how far its first CID
+#   is from the one after the last range's (in twos, odd for backwards). These last are numbers of seven bits
+#   a byte, the lowest first, the eighth bit set in all but the last byte.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+src=.cache/cmaps/src.tar.gz
+sha=664dd496e7eea4f41d401c2fc296b639ace93ef14484f53f62abbaaf3c2b39cf
+[[ -f $src ]] || { printf 'gen-cmaps: fetch %s first (see above)\n' "$src" >&2; exit 1; }
+sha256sum --quiet -c <<<"$sha  $src" || { printf 'gen-cmaps: the source changed\n' >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+tar xzf "$src" -C "$work" --no-same-owner --strip-components=1
+perl -e '
+  use strict; use warnings;
+  my ($root, $out) = @ARGV;
+  my @names = qw(
+    GB-EUC-H GB-EUC-V GBpc-EUC-H GBpc-EUC-V GBK-EUC-H GBK-EUC-V GBKp-EUC-H GBKp-EUC-V GBK2K-H GBK2K-V
+    UniGB-UCS2-H UniGB-UCS2-V UniGB-UTF16-H UniGB-UTF16-V
+    B5pc-H B5pc-V HKscs-B5-H HKscs-B5-V ETen-B5-H ETen-B5-V ETenms-B5-H ETenms-B5-V CNS-EUC-H CNS-EUC-V
+    UniCNS-UCS2-H UniCNS-UCS2-V UniCNS-UTF16-H UniCNS-UTF16-V
+    83pv-RKSJ-H 90ms-RKSJ-H 90ms-RKSJ-V 90msp-RKSJ-H 90msp-RKSJ-V 90pv-RKSJ-H Add-RKSJ-H Add-RKSJ-V
+    EUC-H EUC-V Ext-RKSJ-H Ext-RKSJ-V H V UniJIS-UCS2-H UniJIS-UCS2-V UniJIS-UCS2-HW-H UniJIS-UCS2-HW-V
+    UniJIS-UTF16-H UniJIS-UTF16-V
+    KSC-EUC-H KSC-EUC-V KSCms-UHC-H KSCms-UHC-V KSCms-UHC-HW-H KSCms-UHC-HW-V KSCpc-EUC-H
+    UniKS-UCS2-H UniKS-UCS2-V UniKS-UTF16-H UniKS-UTF16-V);
+  my %read;
+  sub file { my ($n) = @_; my @f = grep { -f } (map { "$root/$_/CMap/$n" }
+      qw(Adobe-GB1-6 Adobe-CNS1-7 Adobe-Japan1-7 Adobe-Korea1-2 deprecated)), glob("$root/deprecated/*/$n"), glob("$root/deprecated/$n");
+    die "no $n" unless @f; return $f[0]; }
+  sub take { my ($n) = @_; return if $read{$n};
+    open my $f, "<", file($n) or die; local $/; my $t = <$f>; close $f;
+    $t =~ s/^%.*$//mg;
+    my %m = (down => ($t =~ m{/WMode\s+1\s+def} ? 1 : 0), spaces => [], ranges => []);
+    if ($t =~ m{/(\S+)\s+usecmap}) { $m{base} = $1; take($1); }
+    while ($t =~ /begincodespacerange(.*?)endcodespacerange/sg) { my $b = $1;
+      while ($b =~ /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g) { die unless length $1 == length $2; push @{$m{spaces}}, [$1, $2]; } }
+    while ($t =~ /begincid(range|char)(.*?)endcid/sg) { my ($k, $b) = ($1, $2);
+      if ($k eq "range") { while ($b =~ /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(\d+)/g) { push @{$m{ranges}}, [hex $1, hex $2, $3]; } }
+      else { while ($b =~ /<([0-9a-fA-F]+)>\s*(\d+)/g) { push @{$m{ranges}}, [hex $1, hex $1, $2]; } } }
+    my @r = sort { $a->[0] <=> $b->[0] } @{$m{ranges}}; my @joined;
+    for my $r (@r) { my $l = $joined[-1];
+      die "$n: ranges overlap" if $l && $r->[0] <= $l->[1];
+      if ($l && $r->[0] == $l->[1] + 1 && $r->[2] == $l->[2] + $l->[1] - $l->[0] + 1) { $l->[1] = $r->[1]; }
+      else { push @joined, [@$r]; } }
+    $m{ranges} = \@joined; $read{$n} = \%m; }
+  take($_) for @names;
+  my @all = sort keys %read; my %at; @at{@all} = 0..$#all; die if @all > 254;
+  sub number { my ($v) = @_; my $o = ""; while ($v > 127) { $o .= chr(128 | $v & 127); $v >>= 7; } $o . chr $v; }
+  my $data = ""; my %begins;
+  for my $n (@all) { my $m = $read{$n}; $begins{$n} = length $data;
+    $data .= pack "CCC", $m->{down}, (defined $m->{base} ? $at{$m->{base}} : 255), scalar @{$m->{spaces}};
+    $data .= chr(length($_->[0]) / 2) . pack("H*", $_->[0]) . pack("H*", $_->[1]) for @{$m->{spaces}};
+    $data .= number(scalar @{$m->{ranges}}); my ($code, $cid) = (0, 0);
+    for (@{$m->{ranges}}) { my ($lo, $hi, $c) = @$_; my $d = $c - $cid;
+      $data .= number($lo - $code) . number($hi - $lo) . number($d < 0 ? -2 * $d - 1 : 2 * $d);
+      $code = $hi + 1; $cid = $c + $hi - $lo + 1; } }
+  my $index = 2; $index += 5 + length for @all;
+  open my $o, ">:raw", $out or die;
+  print $o pack("n", scalar @all), map({ pack("C", length) . $_ . pack("N", $index + $begins{$_}) } @all), $data; close $o;
+  printf "%d CMaps, index %d bytes, data %d bytes\n", scalar @all, $index, length $data;
+' "$work" fonts/cmaps/cmaps.bin
+cp "$work/LICENSE.md" fonts/cmaps/LICENSE

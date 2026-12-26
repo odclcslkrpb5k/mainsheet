@@ -102,6 +102,29 @@ fn what_is_written_from_the_right_is_read_from_the_right() {
 }
 
 #[test]
+fn text_in_a_predefined_cmap_is_read_though_its_font_is_missing() {
+    let read = |encoding: &str, ordering: &str, shown: &str| {
+        let font = format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /{encoding} /DescendantFonts [6 0 R] >>"
+        );
+        let below = format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> >>"
+        );
+        all(&page_with(
+            &format!("BT /F2 10 Tf 50 100 Td {shown} Tj ET"),
+            &font,
+            &[below.into_bytes()],
+        ))
+    };
+    assert_eq!(read("90ms-RKSJ-H", "Japan1", "<82A082A24A4953>"), "\u{3042}\u{3044}JIS");
+    assert_eq!(read("GBK-EUC-H", "GB1", "<C4BFC2BC>"), "\u{76ee}\u{5f55}");
+    assert_eq!(read("ETen-B5-H", "CNS1", "<A440>"), "\u{4e00}");
+    assert_eq!(read("KSCms-UHC-H", "Korea1", "<B0A1>"), "\u{ac00}");
+    // By glyph number alone, for a collection that is known.
+    assert_eq!(read("Identity-H", "Japan1", "<034B>"), "\u{3042}");
+}
+
+#[test]
 fn vertical_writing_is_read_down_its_lines() {
     let font = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-V /DescendantFonts [6 0 R] /ToUnicode /Identity-H >>";
     let below = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>";

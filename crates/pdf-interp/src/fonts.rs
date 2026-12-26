@@ -16,6 +16,7 @@ use mainsheet_pdf_syntax::{Dict, Document, Object, Ref};
 
 use crate::cmap::{CMap, ToUnicode};
 use crate::features::{Feature, Features};
+use crate::predefined::Characters;
 use crate::reading::Meaning;
 use crate::standin::{Choice, Face, StandIn, Wanted, usual_order};
 
@@ -95,7 +96,9 @@ enum Kind {
     },
     /// Codes from a `CMap`, through CIDs.
     Composite {
-        cmap: CMap,
+        cmap: Rc<CMap>,
+        /// What its glyphs say, where that is asked and their collection is known.
+        characters: Option<Rc<Characters>>,
         to_glyph: CidToGlyph,
         widths: Vec<Metrics<1>>,
         default_width: f64,
@@ -316,6 +319,9 @@ pub(crate) struct Programs {
     pub(crate) worked: Cell<u64>,
     /// The bundled fonts standing in on this page, by [`Choice::face`].
     faces: RefCell<BTreeMap<usize, Rc<Face>>>,
+    /// The predefined `CMaps` this page's fonts name, and what the glyphs of their collections say.
+    cmaps: RefCell<BTreeMap<Vec<u8>, Option<Rc<CMap>>>>,
+    characters: RefCell<BTreeMap<Vec<u8>, Option<Rc<Characters>>>>,
 }
 
 /// A program read, or `None` when it could not be.
@@ -331,7 +337,54 @@ enum Reading {
     Type1,
 }
 
+/// What a range of a `CMap` costs to unpack and to put in its place. Measured: 160 ns at most, where two
+/// are laid over each other, and a few alone.
+const RANGE_COST: u64 = 160;
+
+/// What `kept` has for `name`, made by `make` the first time, with how many ranges that took.
+fn once<T>(
+    kept: &RefCell<BTreeMap<Vec<u8>, Option<Rc<T>>>>,
+    name: &[u8],
+    make: impl FnOnce() -> Option<T>,
+) -> Option<Rc<T>> {
+    if let Some(found) = kept.try_borrow().ok()?.get(name) {
+        return found.clone();
+    }
+    let read = make().map(Rc::new);
+    if let Ok(mut kept) = kept.try_borrow_mut() {
+        kept.insert(name.to_vec(), read.clone());
+    }
+    read
+}
+
 impl Programs {
+    /// Notes the work of handling `ranges` of a `CMap`.
+    fn count_ranges(&self, ranges: usize) {
+        let work = u64::try_from(ranges).unwrap_or(u64::MAX).saturating_mul(RANGE_COST);
+        self.worked.set(self.worked.get().saturating_add(work));
+    }
+
+    /// The predefined `CMap` called `name`.
+    fn cmap(&self, name: &[u8]) -> Option<Rc<CMap>> {
+        once(&self.cmaps, name, || {
+            let cmap = CMap::named(name)?;
+            self.count_ranges(cmap.ranges.len());
+            Some(cmap)
+        })
+    }
+
+    /// What the glyphs of `cid_font` say, if it is of a collection of Adobe's that is not a font's own.
+    fn characters(&self, doc: &Document<'_>, cid_font: &Dict) -> Option<Rc<Characters>> {
+        let info = doc.resolve(cid_font.get(b"CIDSystemInfo")?).ok()?;
+        let ordering = doc.resolve(info.as_dict()?.get(b"Ordering")?).ok()?;
+        let ordering = ordering.as_string()?;
+        once(&self.characters, ordering, || {
+            let characters = Characters::of(ordering)?;
+            self.count_ranges(characters.len());
+            Some(characters)
+        })
+    }
+
     /// The bundled fonts for what `wanted` describes. Each is read once a page, and charged as a
     /// document's own would be.
     fn stand_in(&self, wanted: &Wanted<'_>) -> Option<Rc<Program>> {
@@ -509,9 +562,11 @@ impl LoadedFont {
         let mut features = Features::default();
         let encoding = font.get(b"Encoding").and_then(|e| doc.resolve(e).ok())?;
         let cmap = if let Object::Name(n) = &encoding {
-            CMap::named(n.as_bytes())?
+            programs.cmap(n.as_bytes())?
         } else if let Object::Stream(s) = &encoding {
-            CMap::parse(&doc.stream_data(s).data)?
+            let cmap = CMap::parse(&doc.stream_data(s).data)?;
+            programs.count_ranges(cmap.ranges.len());
+            Rc::new(cmap)
         } else {
             return None;
         };
@@ -529,6 +584,9 @@ impl LoadedFont {
             features.add(Feature::FontSubstituted);
             programs.stand_in(&wanted(doc, cid_font, descriptor))
         });
+        // A stand-in is asked for a character, not for a glyph.
+        let characters = matches!(program.as_deref(), Some(Program::StandIn(_)));
+        let characters = if characters { programs.characters(doc, cid_font) } else { None };
         let to_glyph = match (
             program.as_deref(),
             cid_font.get(b"CIDToGIDMap").and_then(|m| doc.resolve(m).ok()),
@@ -565,7 +623,7 @@ impl LoadedFont {
         });
         Some(Self {
             program,
-            kind: Kind::Composite { cmap, to_glyph, widths, default_width, vertical },
+            kind: Kind::Composite { cmap, characters, to_glyph, widths, default_width, vertical },
             outlines: RefCell::new(BTreeMap::new()),
             meaning: None,
             features,
@@ -668,7 +726,19 @@ impl LoadedFont {
     }
 
     /// This font with what its codes say, read from its dictionary `font`.
-    pub(crate) fn meaning_read(mut self, doc: &Document<'_>, font: &Dict) -> Self {
+    pub(crate) fn meaning_read(
+        mut self,
+        doc: &Document<'_>,
+        programs: &Programs,
+        font: &Dict,
+    ) -> Self {
+        if let Kind::Composite { characters: characters @ None, .. } = &mut self.kind {
+            let below = font.get(b"DescendantFonts").and_then(|d| doc.resolve(d).ok());
+            let below = below.as_ref().and_then(Object::as_array).and_then(<[Object]>::first);
+            let below = below.and_then(|d| doc.resolve(d).ok());
+            *characters =
+                below.as_ref().and_then(Object::as_dict).and_then(|d| programs.characters(doc, d));
+        }
         let mut own = BTreeMap::new();
         if let Kind::Simple { .. } = self.kind {
             let names: Box<dyn Iterator<Item = (&[u8], u16)>> = match self.program.as_deref() {
@@ -689,11 +759,15 @@ impl LoadedFont {
     /// if it is not in the document.
     pub(crate) fn letters(&self, meaning: &Meaning, code: u32) -> Vec<char> {
         meaning.letters(code, |code| {
-            let Kind::Composite { cmap, to_glyph: CidToGlyph::Character(_), .. } = &self.kind
-            else {
+            let Kind::Composite { cmap, characters, to_glyph, .. } = &self.kind else {
                 return None;
             };
-            usual_order(cmap.cid(code))
+            let cid = cmap.cid(code);
+            match (characters, to_glyph) {
+                (Some(characters), _) => characters.said(cid),
+                (None, CidToGlyph::Character(_)) => usual_order(cid),
+                _ => None,
+            }
         })
     }
 
@@ -704,7 +778,7 @@ impl LoadedFont {
                 usize::try_from(code).ok().and_then(|c| glyphs.get(c)).copied().flatten()
             }
             Kind::Type3 { .. } => None,
-            Kind::Composite { cmap, to_glyph, .. } => {
+            Kind::Composite { cmap, characters, to_glyph, .. } => {
                 let cid = cmap.cid(code);
                 match to_glyph {
                     CidToGlyph::Identity => u16::try_from(cid).ok(),
@@ -719,7 +793,11 @@ impl LoadedFont {
                     },
                     CidToGlyph::Character(said) => match self.program.as_deref() {
                         Some(Program::StandIn(s)) => {
-                            s.by_unicode(said.character(code).or_else(|| usual_order(cid))?)
+                            let known = || match characters {
+                                Some(characters) => characters.said(cid),
+                                None => usual_order(cid),
+                            };
+                            s.by_unicode(said.character(code).or_else(known)?)
                         }
                         _ => None,
                     },

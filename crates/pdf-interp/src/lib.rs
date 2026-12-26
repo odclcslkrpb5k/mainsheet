@@ -38,6 +38,7 @@ mod jpx;
 mod layers;
 mod links;
 mod outline;
+mod predefined;
 mod reading;
 mod resources;
 mod shading;

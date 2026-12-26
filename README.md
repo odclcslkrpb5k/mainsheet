@@ -39,7 +39,9 @@ What M4 established:
   render mode, text as a clipping path. Fonts a document does not embed are drawn with
   bundled stand-ins (since M6, PDFium's own; see below); the window title says when one stood
   in. Vertical writing is
-  drawn since M8. Not yet: the predefined Chinese, Japanese and Korean CMaps.
+  drawn since M8. The predefined Chinese, Japanese and Korean CMaps
+  are there since M8, half a megabyte that stays out of memory until a document names one; what is not is a
+  font with their glyphs, so text in one that the document does not embed can be found but not seen.
 - **Every font reader is written here and held to the same bar.** Fonts are programs: CFF and
   Type 1 glyphs run in small interpreters. Each has depth limits and a fuel allowance, a page's
   glyph caches share one bound, and a font that loops, recurses, lies about its lengths or
@@ -141,10 +143,10 @@ What M0 established:
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 215 of 376 now (57%), 0
-failing. On 137 more the oracles disagree and Mainsheet sides with one or with the specification;
+The accuracy score is the share of test pages that match both oracles: 216 of 377 now (57%), 0
+failing. On 138 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
-other 24 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+other 23 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.
 
 ## Major choices

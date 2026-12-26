@@ -663,6 +663,42 @@ fn sans_glyphs(text: &str) -> (String, Vec<(u16, f64)>) {
     (stream(&format!("/Filter /ASCIIHexDecode /Length1 {}", program.len()), &hex), glyphs)
 }
 
+/// Two predefined `CMaps` of Japanese: UTF-16, and Shift-JIS, whose letters of one byte are other CIDs. A map
+/// takes both sets of CIDs to the letters of the font `file`, which `descriptor` describes.
+fn predefined(v: &mut Vec<Fixture>, descriptor: &str, file: &str) {
+    let mut to_glyph = vec![0u16; 231 + 95];
+    for (at, &(glyph, _)) in
+        (0usize..).zip(&sans_glyphs(&(0x20u8..=0x7e).map(char::from).collect::<String>()).1)
+    {
+        for begins in [1, 231] {
+            if let Some(slot) = to_glyph.get_mut(at + begins) {
+                *slot = glyph;
+            }
+        }
+    }
+    let mut table = String::new();
+    for glyph in to_glyph {
+        put(&mut table, format_args!("{glyph:04X}"));
+    }
+    table.push('>');
+    v.push(Fixture {
+        name: "text-predefined.pdf",
+        page: "/MediaBox [0 0 300 120] /Resources << /Font << /F1 5 0 R /F2 9 0 R >> >>".to_owned(),
+        content: "BT /F1 18 Tf 10 80 Td <00550054004600310036002000630061006E> Tj /F2 18 Tf 0 -40 Td (Shift-JIS can) Tj ET".to_owned(),
+        objects: {
+            let font = |encoding: &str| format!("<< /Type /Font /Subtype /Type0 /BaseFont /MSHEET+LiberationSans /Encoding /{encoding} /DescendantFonts [6 0 R] >>");
+            vec![
+                font("UniJIS-UTF16-H"),
+                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MSHEET+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 7 0 R /DW 600 /CIDToGIDMap 10 0 R >>".to_owned(),
+                descriptor.to_owned(),
+                file.to_owned(),
+                font("90ms-RKSJ-H"),
+                stream("/Filter /ASCIIHexDecode", &table),
+            ]
+        },
+    });
+}
+
 /// Composite-font fixtures: the Sans subset as a `CIDFontType2` under a Type0 font (objects 5–8).
 fn cid_fixtures(v: &mut Vec<Fixture>) {
     let descriptor = "<< /Type /FontDescriptor /FontName /MSHEET+LiberationSans /Flags 32 /FontBBox [-203 -303 1050 910] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 8 0 R >>".to_owned();
@@ -701,6 +737,7 @@ fn cid_fixtures(v: &mut Vec<Fixture>) {
             file.clone(),
         ],
     });
+    predefined(v, &descriptor, &file);
     // Downwards: by the usual measures, by /W2, with spacing, a scale and numbers between, and turned.
     v.push(Fixture {
         name: "text-vertical.pdf",

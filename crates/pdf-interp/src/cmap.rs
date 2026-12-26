@@ -2,7 +2,7 @@
 //! codes, and which CID each code selects. `Identity-H` and `Identity-V` are built in; an
 //! embedded `CMap` stream is read with a small tokenizer that understands only the sections a
 //! renderer needs (code space, CID ranges and single CIDs) and refuses more entries than
-//! [`MAX_ENTRIES`]. Predefined CJK `CMaps` are not shipped: a font naming one is not drawn.
+//! [`MAX_ENTRIES`]. The predefined ones are in [`crate::predefined`].
 
 use std::collections::BTreeMap;
 
@@ -15,23 +15,23 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_SPACES: usize = 256;
 
 /// The longest code a `CMap` may define, in bytes (§9.7.6.2).
-const MAX_CODE_LEN: usize = 4;
+pub(crate) const MAX_CODE_LEN: usize = 4;
 
 /// A code-space range: codes of `len` bytes whose every byte lies within its bounds.
 #[derive(Debug, Clone)]
-struct Space {
-    len: usize,
-    low: [u8; MAX_CODE_LEN],
-    high: [u8; MAX_CODE_LEN],
+pub(crate) struct Space {
+    pub(crate) len: usize,
+    pub(crate) low: [u8; MAX_CODE_LEN],
+    pub(crate) high: [u8; MAX_CODE_LEN],
 }
 
 /// A `CMap`, ready to decode strings.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CMap {
-    spaces: Vec<Space>,
+    pub(crate) spaces: Vec<Space>,
     /// CID ranges as (first code, last code, first CID), sorted by first code.
-    ranges: Vec<(u32, u32, u32)>,
-    identity: bool,
+    pub(crate) ranges: Vec<(u32, u32, u32)>,
+    pub(crate) identity: bool,
     pub(crate) vertical: bool,
 }
 
@@ -152,16 +152,16 @@ impl CMap {
         }
     }
 
-    /// A predefined `CMap` by name: the identities only (others are not shipped).
+    /// A predefined `CMap` by name.
     pub(crate) fn named(name: &[u8]) -> Option<Self> {
         match name {
             b"Identity-H" => Some(Self::identity(false)),
             b"Identity-V" => Some(Self::identity(true)),
-            _ => None,
+            _ => crate::predefined::cmap(name),
         }
     }
 
-    /// An embedded `CMap` stream's content; `None` if it uses a `CMap` that is not shipped, or
+    /// An embedded `CMap` stream's content; `None` if it uses a `CMap` that is not predefined, or
     /// defines no code space.
     pub(crate) fn parse(data: &[u8]) -> Option<Self> {
         let mut cmap = Self::default();
@@ -184,6 +184,8 @@ impl CMap {
                     b"usecmap" => {
                         let base = Self::named(last_name.as_deref()?)?;
                         cmap.spaces.extend(base.spaces);
+                        // Its own come after, and win.
+                        cmap.ranges.extend(base.ranges);
                         cmap.identity |= base.identity;
                     }
                     _ => {}
@@ -395,7 +397,7 @@ impl ToUnicode {
 /// CID ranges in definition order made disjoint and sorted by first code: where ranges
 /// overlap, the later definition wins, as reading the `CMap` in order would have it. Each range
 /// removes or trims the ones it covers and splits at most one, so this is O(n log n).
-fn flatten(ranges: &[(u32, u32, u32)]) -> Vec<(u32, u32, u32)> {
+pub(crate) fn flatten(ranges: &[(u32, u32, u32)]) -> Vec<(u32, u32, u32)> {
     // First code → (last code, CID of the first code).
     let mut map: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
     for &(lo, hi, cid) in ranges {

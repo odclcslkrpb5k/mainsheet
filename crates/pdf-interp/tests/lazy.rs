@@ -1,0 +1,97 @@
+//! The predefined `CMaps` are half a megabyte that few documents need: until one names a `CMap`, none of it
+//! is brought into memory (owner, 2026-12-26). Asked of the kernel, which knows what a process has.
+#![expect(clippy::unwrap_used, reason = "test helpers: a failure is a test failure")]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a test reads committed files, and what the kernel says of itself"
+)]
+
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+use mainsheet_pdf_interp::{Options, PageText, render_page};
+use mainsheet_pdf_syntax::{Document, Limits};
+
+/// What the kernel gives and takes memory by.
+const PAGE: usize = 4096;
+
+/// The kernel brings up to this many pages along with one that is asked for (its "fault around"), so
+/// that many at each end may be there for what lies beside.
+const AROUND: usize = 16;
+
+/// Where the packed `CMaps` lie in this process: the program's own file holds them once.
+fn place() -> std::ops::Range<usize> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/cmaps/cmaps.bin");
+    let data = std::fs::read(root).unwrap();
+    let program = std::fs::read("/proc/self/exe").unwrap();
+    let mut found = places(&program, &data);
+    let (offset, none) = (found.next().unwrap(), found.next());
+    assert_eq!(none, None, "they are in the program twice");
+    // A line is: from-to, rights, offset, device, inode, file.
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let program = std::fs::read_link("/proc/self/exe").unwrap();
+    let hex = |digits: &str| usize::from_str_radix(digits, 16).unwrap();
+    let start = maps.lines().filter(|l| l.ends_with(program.to_str().unwrap())).find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let (from, to) = parts.next()?.split_once('-')?;
+        let begins = hex(parts.nth(1)?);
+        let length = hex(to) - hex(from);
+        (begins..begins + length).contains(&offset).then(|| hex(from) + offset - begins)
+    });
+    let start = start.unwrap();
+    start..start + data.len()
+}
+
+/// Where `what` begins in `all`.
+fn places<'a>(all: &'a [u8], what: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    // By its beginning first, which is quick to compare.
+    let head = what.get(..64).unwrap();
+    let found = all.windows(head.len()).enumerate().filter(move |(_, w)| *w == head);
+    found.map(|(at, _)| at).filter(move |at| all.get(*at..).is_some_and(|a| a.starts_with(what)))
+}
+
+/// How many pages of `place` this process has in memory, but for those at its ends.
+fn present(place: &std::ops::Range<usize>) -> usize {
+    let map = std::fs::File::open("/proc/self/pagemap").unwrap();
+    let pages = place.start / PAGE + 1 + AROUND..place.end / PAGE - AROUND;
+    pages
+        .filter(|page| {
+            // Eight bytes for each page; the highest bit says that it is there.
+            let mut entry = [0; 8];
+            map.read_exact_at(&mut entry, u64::try_from(page * 8).unwrap()).unwrap();
+            u64::from_ne_bytes(entry) >> 63 == 1
+        })
+        .count()
+}
+
+fn use_document(name: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/raster").join(name);
+    let bytes = std::fs::read(path).unwrap();
+    let doc = Document::open(&bytes, Limits::default()).unwrap();
+    for page in doc.pages().unwrap() {
+        let _drawn = render_page(&doc, &page, &Options::default()).unwrap();
+        let _read = PageText::of(&doc, &page);
+    }
+}
+
+#[test]
+fn the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one() {
+    let place = place();
+    assert_eq!(present(&place), 0, "before any document");
+    // Fonts of every other kind, in the document and not.
+    for name in [
+        "text-truetype.pdf",
+        "text-cid.pdf",
+        "text-cmap.pdf",
+        "text-vertical.pdf",
+        "annotations.pdf",
+    ] {
+        use_document(name);
+        assert_eq!(present(&place), 0, "after {name}");
+    }
+    use_document("text-predefined.pdf");
+    let (there, all) = (present(&place), place.len() / PAGE);
+    assert!(there > 0, "a document that names two brought none");
+    // The two it names and what the letters say, of 59.
+    assert!(there < all / 2, "{there} of {all} pages");
+}

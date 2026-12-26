@@ -322,6 +322,10 @@ plant_highlight_covers_the_text() {
   # A highlight that brings no look is painted over what it marks.
   sed -i 's/^    let blend: &\[u8\] = if kind == b"Highlight" { b"Multiply" } else { b"Normal" };$/    let blend: \&[u8] = b"Normal";/' crates/pdf-interp/src/interp/looks.rs
 }
+plant_cmaps_read_for_every_font() {
+  # A font of no collection is taken for a Japanese one, whose tables are brought into memory.
+  sed -i 's/^        let ordering = ordering\.as_string()?;$/        let ordering = ordering.as_string().filter(|o| *o != b"Identity").unwrap_or(b"Japan1");/' crates/pdf-interp/src/fonts.rs
+}
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
 }
