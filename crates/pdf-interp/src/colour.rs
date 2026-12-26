@@ -505,7 +505,11 @@ impl Space {
             Some(stream @ Object::Stream(_)) => lookup.stream_bytes(&stream),
             _ => Vec::new(),
         };
-        if base.is_special() || matches!(base, Self::Other(_)) {
+        // The colours may be mixed of any inks (§8.6.6.3), but not looked up again or a pattern's.
+        if matches!(
+            base,
+            Self::Indexed { .. } | Self::Pattern(_) | Self::Invisible | Self::Other(_)
+        ) {
             features.add(Feature::SpecialColour);
             return Self::Other(1);
         }

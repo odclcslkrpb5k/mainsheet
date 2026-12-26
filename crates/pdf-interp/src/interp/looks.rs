@@ -1,6 +1,6 @@
 //! Looks for annotations that bring none (ISO 32000-2 §12.5.6): what an editor would have drawn, written as
-//! content and shown as any appearance is. The shapes are `PDFium`'s. Nothing here sets text, so notes and
-//! the values of form fields are left to be named as not drawn.
+//! content and shown as any appearance is. The shapes are `PDFium`'s. What has text in it is in
+//! `fields`.
 
 use std::fmt::Write as _;
 
@@ -21,6 +21,13 @@ const MAX_DASHES: usize = 10;
 
 /// How far a curve's control points stand off, in parts of its radius, to draw a quarter of a circle.
 const QUARTER: f64 = 0.5523;
+
+/// The sign for a note, in points: its side, its line, how far its tip hangs down, and how far the lines in it
+/// keep from its sides.
+const NOTE: f64 = 20.0;
+const NOTE_LINE: f64 = 1.0;
+const NOTE_TIP: f64 = 4.0;
+const NOTE_INSET: f64 = 2.0;
 
 /// A look: content, the part of the page it is in, and the resources it names.
 pub(super) struct Look {
@@ -74,30 +81,64 @@ pub(super) fn look(doc: &Document<'_>, dict: &Dict) -> Option<Look> {
             (content, [x0 - out, y0 - out, x1 + out, y1 + out])
         }
         b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" => markup(doc, dict, kind)?,
+        b"Text" => note(own?),
         _ => return None,
     };
     let blend: &[u8] = if kind == b"Highlight" { b"Multiply" } else { b"Normal" };
+    let finite = bounds.iter().all(|v| v.is_finite());
+    let resources = Object::Dict(Dict(vec![state(doc, dict, blend)]));
+    finite.then(|| Look { content: format!("/GS gs {content}"), bounds, resources })
+}
+
+/// The resources that hold the graphics state `GS`: the opacity `dict` asks for, and the mode `blend`.
+pub(super) fn state(doc: &Document<'_>, dict: &Dict, blend: &[u8]) -> (Name, Object) {
     let opacity = dict.get(b"CA").and_then(|a| doc.resolve(a).ok()).and_then(|a| a.as_number());
     let opacity = Object::Real(opacity.unwrap_or(1.0));
     let entry = |key: &[u8], value: Object| (Name(key.to_vec()), value);
-    let holder = |key: &[u8], value: Dict| Dict(vec![entry(key, Object::Dict(value))]);
     let state = Dict(vec![
         entry(b"CA", opacity.clone()),
         entry(b"ca", opacity),
         entry(b"BM", Object::Name(Name(blend.to_vec()))),
     ]);
-    let resources = Object::Dict(holder(b"ExtGState", holder(b"GS", state)));
-    let finite = bounds.iter().all(|v| v.is_finite());
-    finite.then(|| Look { content: format!("/GS gs {content}"), bounds, resources })
+    entry(b"ExtGState", Object::Dict(Dict(vec![entry(b"GS", Object::Dict(state))])))
+}
+
+/// The sign that somebody left a note: a yellow bubble with three lines, always of one size.
+fn note([x0, y0, _, _]: Bounds) -> (String, Bounds) {
+    let bounds = [x0, y0, x0 + NOTE, y0 + NOTE];
+    let half = NOTE_LINE / 2.0;
+    let [left, low, right, high] =
+        [x0 + half, y0 + half + NOTE_TIP, x0 + NOTE - half, y0 + NOTE - half];
+    let mut content = format!("1 1 0 rg 0 0 0 RG {NOTE_LINE} w ");
+    put(
+        &mut content,
+        format_args!("{left} {low} m {left} {high} l {right} {high} l {right} {low} l "),
+    );
+    let (tip, tip_end) = (left + NOTE_TIP, left + 2.0 * NOTE_TIP);
+    let tip_at = f64::midpoint(tip, tip_end);
+    put(
+        &mut content,
+        format_args!("{tip_end} {low} l {tip_at} {} l {tip} {low} l ", low - NOTE_TIP),
+    );
+    put(&mut content, format_args!("{left} {low} l "));
+    let step = (high - low) / 4.0;
+    for y in [high - step, high - 2.0 * step, high - 3.0 * step] {
+        put(
+            &mut content,
+            format_args!("{} {y} m {} {y} l ", left + NOTE_INSET, right - NOTE_INSET),
+        );
+    }
+    content.push_str("B*");
+    (content, bounds)
 }
 
 /// Writes `parts`, which cannot fail for a string.
-fn put(content: &mut String, parts: std::fmt::Arguments<'_>) {
+pub(super) fn put(content: &mut String, parts: std::fmt::Arguments<'_>) {
     let _ignored = content.write_fmt(parts);
 }
 
 /// The operator that sets the colour `components`, for lines or for areas; `None` for no colour.
-fn colour(components: &[f64], lines: bool) -> Option<String> {
+pub(super) fn colour(components: &[f64], lines: bool) -> Option<String> {
     let operator = match (components.len(), lines) {
         (1, true) => "G",
         (1, false) => "g",
@@ -159,7 +200,7 @@ fn style(doc: &Document<'_>, dict: &Dict, usual: &str) -> Style {
     Style { content, width, strokes: width > 0.0 && line.is_some(), fills: area.is_some() }
 }
 
-fn square(content: &mut String, [x0, y0, x1, y1]: Bounds) {
+pub(super) fn square(content: &mut String, [x0, y0, x1, y1]: Bounds) {
     put(content, format_args!("{x0} {y0} {} {} re ", x1 - x0, y1 - y0));
 }
 

@@ -72,6 +72,10 @@ fn every_bundled_font_reads_and_knows_its_widths() {
         let gid = font.by_name(glyph).unwrap();
         assert_eq!(font.advance(gid, &mut Fuel::new(1000)), Some(want));
     }
+    // Helvetica's letters reach lower than its lines' feet, and higher than one em is not usual.
+    let (low, high) =
+        stand_in(&Wanted { name: b"Helvetica", ..Wanted::default() }).reach().unwrap();
+    assert!((-0.4..-0.1).contains(&low) && (0.7..1.2).contains(&high), "{low} {high}");
     let own = |name| stand_in(&Wanted { name, ..Wanted::default() }).own_encoding();
     assert!(own(b"Symbol").is_some() && own(b"Arial").is_none());
     assert!(Face::read(FACES.len()).is_none());

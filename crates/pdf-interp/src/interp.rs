@@ -26,8 +26,10 @@ use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
 
 pub(crate) mod annots;
+mod fields;
 mod looks;
 mod mask;
+mod setting;
 mod text;
 mod tiling;
 

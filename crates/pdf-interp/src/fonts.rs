@@ -798,6 +798,19 @@ impl LoadedFont {
         }
     }
 
+    /// Whether the font has a glyph of its own for `code`.
+    pub(crate) fn shows(&self, code: u32) -> bool {
+        self.glyph(code).is_some_and(|glyph| glyph != 0)
+    }
+
+    /// How far below and above the line the letters of a stand-in reach, in parts of their size.
+    pub(crate) fn stand_in_reach(&self) -> Option<(f64, f64)> {
+        match self.program.as_deref()? {
+            Program::StandIn(s) => s.reach(),
+            Program::TrueType(_) | Program::Cff(_) | Program::Type1(_) => None,
+        }
+    }
+
     /// Whether a stand-in has no glyph for `code`, a character the document's own font had.
     /// (Codes up to the space's, and a composite font's first three glyphs, show nothing.)
     pub(crate) fn lacks(&self, code: u32) -> bool {

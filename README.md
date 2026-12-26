@@ -143,10 +143,10 @@ What M0 established:
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 241 of 411 now (59%), 0
-failing. On 146 more the oracles disagree and Mainsheet sides with one or with the specification;
+The accuracy score is the share of test pages that match both oracles: 244 of 412 now (59%), 0
+failing. On 148 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
-other 24 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+other 20 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.
 
 ## Major choices

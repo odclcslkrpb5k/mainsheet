@@ -163,11 +163,9 @@ fn what_carries_no_appearance_is_named_unless_nothing_is_missing() {
         assert_eq!(at(&r, 110, 110), PAPER);
         r.features.contains(Feature::Annotations)
     };
-    assert!(named("/Subtype /FreeText /Contents (text)"));
+    assert!(named("/Subtype /Stamp /Contents (text)"));
+    assert!(named("/Subtype /Polygon"));
     assert!(named("/Subtype /Ink"));
-    assert!(named("/Subtype /Widget /FT /Tx /T (a) /V (text)"));
-    assert!(named("/Subtype /Widget /T (a) /Parent << /FT /Tx /V (text) >>"));
-    assert!(named("/Subtype /Widget /FT /Tx /T (a) /MK << /BC [0] >>"));
     assert!(!named("/Subtype /Widget /FT /Tx /T (a) /V ()"));
     assert!(!named("/Subtype /Widget /FT /Tx /T (a)"));
     assert!(!named("/Subtype /Link"));
@@ -210,25 +208,6 @@ fn a_widget_is_drawn_as_part_of_a_field_with_a_type_and_a_name() {
     let typed = b"<< /FT /Tx /Parent 8 0 R >>".to_vec();
     assert_eq!(shown("/Parent 8 0 R", &[named.clone(), typed]), RED);
     assert_eq!(shown("/Parent 8 0 R", &[named, b"<< /Parent 8 0 R >>".to_vec()]), PAPER);
-}
-
-#[test]
-fn a_form_that_wants_its_fields_made_anew_is_named() {
-    let asks = |entry: &str| {
-        let widget = "/Subtype /Widget /FT /Tx /T (a) /Rect [100 100 120 120] /AP << /N 5 0 R >>";
-        let page = format!("/MediaBox [0 0 612 792] /Contents 4 0 R /Annots [<< {widget} >>]");
-        let bytes = document_from(&page, &[stream("", b""), square("1 0 0")]);
-        // The catalog is the first object: its new entry leaves the table of offsets wrong, which
-        // the reader repairs.
-        let text = String::from_utf8(bytes).unwrap();
-        let text = text.replacen("/Catalog", &format!("/Catalog /AcroForm << {entry} >>"), 1);
-        let r = render(text.as_bytes(), &Options::default());
-        assert_eq!(at(&r, 110, 110), RED, "drawn as it is all the same");
-        r.features.contains(Feature::Annotations)
-    };
-    assert!(asks("/NeedAppearances true"));
-    assert!(!asks("/NeedAppearances false"));
-    assert!(!asks(""));
 }
 
 #[test]

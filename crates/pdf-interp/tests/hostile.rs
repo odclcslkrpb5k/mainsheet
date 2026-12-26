@@ -269,7 +269,7 @@ fn an_annotation_without_an_appearance_is_named() {
     let bytes = document(b"", "<< >>", &[]);
     let text = String::from_utf8_lossy(&bytes).replace(
         "/Contents 4 0 R",
-        "/Contents 4 0 R /Annots [<< /Subtype /FreeText /Rect [0 0 9 9] >>]",
+        "/Contents 4 0 R /Annots [<< /Subtype /Stamp /Rect [0 0 9 9] >>]",
     );
     let doc = Document::open(text.as_bytes(), Limits::default()).unwrap();
     let r = render_page(&doc, &doc.pages().unwrap()[0], &Options::default()).unwrap();

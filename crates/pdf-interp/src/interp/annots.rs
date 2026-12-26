@@ -110,13 +110,33 @@ impl Interp<'_, '_, '_> {
                 self.annotation(page, ctm, &dict, resources)?;
             }
         }
-        if !fields.is_empty() && self.fields_are_stale() {
-            self.features.add(Feature::Annotations);
-        }
+        let stale = !fields.is_empty() && self.fields_are_stale();
         for field in &fields {
-            self.annotation(page, ctm, field, resources)?;
+            let anew = stale && self.has_words(field);
+            if anew || !self.has_appearance(field)? {
+                self.field(page, ctm, field, resources)?;
+            } else {
+                self.annotation(page, ctm, field, resources)?;
+            }
         }
         Ok(())
+    }
+
+    /// A form field with a look made from what it holds.
+    fn field(
+        &mut self,
+        page: &Page,
+        ctm: Transform,
+        dict: &Dict,
+        resources: &Rc<Resources>,
+    ) -> Result<(), Exhausted> {
+        if unseen(self.doc, &mut self.layers, dict) {
+            return Ok(());
+        }
+        match self.field_look(dict)? {
+            Some(look) => self.show_look(look, page, ctm, dict, resources),
+            None => Ok(()),
+        }
     }
 
     fn annotation(
@@ -131,17 +151,17 @@ impl Interp<'_, '_, '_> {
             return Ok(());
         }
         let Some(key) = self.appearance(dict) else {
-            if let Some(look) = look(self.doc, dict) {
+            let look = if dict.name(b"Subtype") == Some(b"FreeText") {
+                self.free_text_look(dict)?
+            } else {
+                look(self.doc, dict)
+            };
+            if let Some(look) = look {
                 return self.show_look(look, page, ctm, dict, resources);
             }
-            // A link shows only where the pointer is, and an empty field shows nothing. Anything else
-            // would have been given a look by an editor.
-            let blank = match dict.name(b"Subtype") {
-                Some(b"Link") => true,
-                Some(b"Widget") => self.is_blank_field(dict),
-                _ => false,
-            };
-            if !blank {
+            // A link shows only where the pointer is. Anything else would have been given a look by an
+            // editor.
+            if dict.name(b"Subtype") != Some(b"Link") {
                 self.features.add(Feature::Annotations);
             }
             return Ok(());
@@ -196,7 +216,7 @@ impl Interp<'_, '_, '_> {
     }
 
     /// The entry `key` of the form field `dict`, its own or the nearest parent's (§12.7.4.1).
-    fn field_entry(&self, dict: &Dict, key: &[u8]) -> Option<Object> {
+    pub(super) fn field_entry(&self, dict: &Dict, key: &[u8]) -> Option<Object> {
         let mut parent = None;
         for _ in 0..MAX_FIELD_DEPTH {
             let field = parent.as_ref().unwrap_or(dict);
@@ -217,26 +237,32 @@ impl Interp<'_, '_, '_> {
         self.field_entry(dict, b"FT").is_some() && self.field_entry(dict, b"T").is_some()
     }
 
-    /// Whether the form field `dict` holds nothing and asks for no box around it.
-    fn is_blank_field(&self, dict: &Dict) -> bool {
-        let holds = match self.field_entry(dict, b"V") {
-            Some(Object::String(text)) => !text.is_empty(),
-            Some(Object::Array(chosen)) => !chosen.is_empty(),
-            Some(Object::Stream(_)) => true,
+    /// Whether the look of the field `dict` is made of words that it holds: any text or choice, and a push
+    /// button's caption. Other buttons, and one with a picture, keep what looks they have.
+    fn has_words(&self, dict: &Dict) -> bool {
+        match self.field_entry(dict, b"FT").as_ref().and_then(Object::as_name) {
+            Some(b"Tx" | b"Ch") => true,
+            Some(b"Btn") => {
+                let marks = dict.get(b"MK").and_then(|m| self.doc.resolve(m).ok());
+                let marks = marks.as_ref().and_then(Object::as_dict);
+                marks.is_some_and(|m| m.get(b"CA").is_some() && m.get(b"I").is_none())
+                    && self.is_push_button(dict)
+            }
             _ => false,
-        };
-        let look = dict.get(b"MK").and_then(|m| self.doc.resolve(m).ok());
-        let look = look.as_ref().and_then(Object::as_dict);
-        !holds && !look.is_some_and(|l| l.get(b"BG").is_some() || l.get(b"BC").is_some())
+        }
+    }
+
+    /// Whether the field `dict` brings a look that can be placed: one with a box.
+    fn has_appearance(&mut self, dict: &Dict) -> Result<bool, Exhausted> {
+        let Some(key) = self.appearance(dict) else { return Ok(false) };
+        Ok(self.appearance_form(key)?.is_some_and(|form| form.bbox.is_some()))
     }
 
     /// Whether the document's form asks its reader to make its fields' looks anew from their values
-    /// (`/NeedAppearances`, §12.7.3), which is not done.
+    /// (`/NeedAppearances`, §12.7.3).
     fn fields_are_stale(&self) -> bool {
-        let get = |dict: &Dict, key: &[u8]| self.doc.resolve(dict.get(key)?).ok();
-        let form = self.doc.catalog().ok().and_then(|root| get(&root, b"AcroForm"));
-        let asked = form.as_ref().and_then(Object::as_dict).map(|f| get(f, b"NeedAppearances"));
-        matches!(asked, Some(Some(Object::Bool(true))))
+        let asked = |form: Dict| self.doc.resolve(form.get(b"NeedAppearances")?).ok();
+        matches!(self.form_dict().and_then(asked), Some(Object::Bool(true)))
     }
 
     /// The stream that shows `dict` when nobody points at it or presses it (`/AP /N`): one stream, or

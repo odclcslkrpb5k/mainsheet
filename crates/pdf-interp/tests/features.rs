@@ -53,6 +53,15 @@ fn an_indexed_lookup_is_read_from_a_string_or_a_stream() {
 }
 
 #[test]
+fn an_indexed_lookup_may_be_of_inks() {
+    let ink = "[/Separation /A /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [1 0 0] /N 1 >>]";
+    let (colour, features) =
+        square("/I0 cs 1 sc", &spaces(&format!("/I0 [/Indexed {ink} 1 <00FF>]")), &[]);
+    assert_eq!(colour, RED);
+    assert!(features.is_empty(), "{features}");
+}
+
+#[test]
 fn an_unsupported_space_is_grey_by_its_mean_tint() {
     // An indexed space over a special base is not drawn: its one component of 0.25, mean 0.25,
     // is grey 0.75.

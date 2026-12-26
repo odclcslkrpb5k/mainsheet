@@ -51,6 +51,8 @@ layers.pdf 72 91d084969f90dcb8
 layers.pdf 150 19e582edaa71b43f
 annotation-looks.pdf 72 283dcf2241a269eb
 annotation-looks.pdf 150 fafa60da2c38a435
+fields.pdf 72 aed52b1f342256f2
+fields.pdf 150 792f0c44a17a3c46
 images-fax.pdf 72 903359d561c1f793
 images-fax.pdf 150 785696eca7b6afa5
 images-jbig2.pdf 72 432830c0395e0a51

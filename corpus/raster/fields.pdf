@@ -1,0 +1,37 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /NeedAppearances true /DA (/He 10 Tf 0 g) /DR << /Font << /He 5 0 R /Co 6 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 252 252] /Resources << >> /Annots [<< /Type /Annot /Subtype /Widget /F 4 /T (a) /FT /Tx /V (Left) /Rect [10 220 90 240] /MK << /BC [0 0 0.6] >> >> << /Type /Annot /Subtype /Widget /F 4 /T (b) /FT /Tx /V (Middle) /Q 1 /Rect [100 220 180 240] /MK << /BC [0.6 0 0] /BG [1 1 0.8] >> /BS << /W 2 >> >> << /Type /Annot /Subtype /Widget /F 4 /T (c) /FT /Tx /V (Right) /Q 2 /DA (/Co 9 Tf 0 0.4 0 rg) /Rect [190 220 242 240] >> << /Type /Annot /Subtype /Widget /F 4 /T (d) /FT /Tx /Ff 4096 /V (Several lines, of which the first goes on in the next.\rAnother.) /Rect [10 150 110 210] /MK << /BC [0] >> /BS << /W 1 /S /D /D [4 2] >> >> << /Type /Annot /Subtype /Widget /F 4 /T (e) /FT /Tx /Ff 16777216 /MaxLen 6 /V (123456) /Rect [120 190 240 210] /MK << /BC [0] >> >> << /Type /Annot /Subtype /Widget /F 4 /T (f) /FT /Tx /V (Fitted) /DA (/He 0 Tf 0.5 0 0.5 rg) /Rect [120 150 240 180] /MK << /BC [0] >> /BS << /W 1 /S /U >> >> << /Type /Annot /Subtype /Widget /F 4 /T (g) /FT /Tx /V (Turned) /Rect [10 70 30 140] /MK << /R 90 /BC [0] >> >> << /Type /Annot /Subtype /Widget /F 4 /T (h) /FT /Tx /V (Raised) /Rect [40 120 110 140] /MK << /BC [0] /BG [0.8] >> /BS << /W 2 /S /B >> >> << /Type /Annot /Subtype /Widget /F 4 /T (i) /FT /Tx /V (Sunken) /Rect [40 90 110 110] /MK << /BC [0] /BG [0.9] >> /BS << /W 2 /S /I >> >> << /Type /Annot /Subtype /Widget /F 4 /T (j) /FT /Tx /Ff 8192 /V (secret) /Rect [120 120 240 140] /MK << /BC [0] >> >> ] >>
+endobj
+4 0 obj
+<<  /Length 30 >>
+stream
+0.9 0.95 1 rg 0 0 252 252 re f
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000164 00000 n 
+0000000221 00000 n 
+0000001729 00000 n 
+0000001810 00000 n 
+0000001907 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2002
+%%EOF

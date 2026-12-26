@@ -11,14 +11,23 @@ pub(crate) struct Fixture {
     pub(crate) objects: Vec<String>,
 }
 
-/// The one fixture whose catalog says more than where its page is: which of its layers show.
+/// The fixture whose catalog says which of its layers show.
 const LAYERS: &str = "layers.pdf";
 const CONFIG: &str = " /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 22 0 R] /D << /ON [5 0 R] /OFF [6 0 R 9 0 R 10 0 R 22 0 R] /AS [<< /Event /View /Category [/View] /OCGs [22 0 R] >>] >> >>";
 
+/// The fixture whose catalog has a form: its fields want looks, and their text is Helvetica or Courier.
+const FIELDS: &str = "fields.pdf";
+const FORM: &str = " /AcroForm << /NeedAppearances true /DA (/He 10 Tf 0 g) /DR << /Font << /He 5 0 R /Co 6 0 R >> >> >>";
+
 /// A PDF with one page.
 pub(crate) fn pdf(f: &Fixture) -> Vec<u8> {
+    let config = match f.name {
+        LAYERS => CONFIG,
+        FIELDS => FORM,
+        _ => "",
+    };
     let mut objects = vec![
-        format!("<< /Type /Catalog /Pages 2 0 R{} >>", if f.name == LAYERS { CONFIG } else { "" }),
+        format!("<< /Type /Catalog /Pages 2 0 R{config} >>"),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
         format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {} >>", f.page),
         stream("", &f.content),
@@ -316,6 +325,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     annotations(&mut v);
     layers(&mut v);
     looks(&mut v);
+    fields(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1469,6 +1479,46 @@ fn looks(v: &mut Vec<Fixture>) {
         content: "0.7 0.85 1 rg 0 215 252 10 re f 0 160 252 10 re f 40 80 60 60 re f 0 g 0 126 252 3 re f"
             .to_owned(),
         objects: Vec::new(),
+    });
+}
+
+/// Form fields that have to be given their looks: text at each side, in several lines, in cells, turned, as
+/// large as fits, in another font; each kind of border.
+fn fields(v: &mut Vec<Fixture>) {
+    let mut annots = String::new();
+    let mut add = |more: &str| {
+        put(&mut annots, format_args!("<< /Type /Annot /Subtype /Widget /F 4 {more} >> "));
+    };
+    add("/T (a) /FT /Tx /V (Left) /Rect [10 220 90 240] /MK << /BC [0 0 0.6] >>");
+    add(
+        "/T (b) /FT /Tx /V (Middle) /Q 1 /Rect [100 220 180 240] /MK << /BC [0.6 0 0] /BG [1 1 0.8] >> /BS << /W 2 >>",
+    );
+    add("/T (c) /FT /Tx /V (Right) /Q 2 /DA (/Co 9 Tf 0 0.4 0 rg) /Rect [190 220 242 240]");
+    add(
+        "/T (d) /FT /Tx /Ff 4096 /V (Several lines, of which the first goes on in the next.\\rAnother.) /Rect [10 150 110 210] /MK << /BC [0] >> /BS << /W 1 /S /D /D [4 2] >>",
+    );
+    add(
+        "/T (e) /FT /Tx /Ff 16777216 /MaxLen 6 /V (123456) /Rect [120 190 240 210] /MK << /BC [0] >>",
+    );
+    add(
+        "/T (f) /FT /Tx /V (Fitted) /DA (/He 0 Tf 0.5 0 0.5 rg) /Rect [120 150 240 180] /MK << /BC [0] >> /BS << /W 1 /S /U >>",
+    );
+    add("/T (g) /FT /Tx /V (Turned) /Rect [10 70 30 140] /MK << /R 90 /BC [0] >>");
+    add(
+        "/T (h) /FT /Tx /V (Raised) /Rect [40 120 110 140] /MK << /BC [0] /BG [0.8] >> /BS << /W 2 /S /B >>",
+    );
+    add(
+        "/T (i) /FT /Tx /V (Sunken) /Rect [40 90 110 110] /MK << /BC [0] /BG [0.9] >> /BS << /W 2 /S /I >>",
+    );
+    add("/T (j) /FT /Tx /Ff 8192 /V (secret) /Rect [120 120 240 140] /MK << /BC [0] >>");
+    let font = |name: &str| {
+        format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding >>")
+    };
+    v.push(Fixture {
+        name: FIELDS,
+        page: format!("/MediaBox [0 0 252 252] /Resources << >> /Annots [{annots}]"),
+        content: "0.9 0.95 1 rg 0 0 252 252 re f".to_owned(),
+        objects: vec![font("Helvetica"), font("Courier")],
     });
 }
 

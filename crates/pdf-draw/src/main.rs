@@ -321,8 +321,13 @@ mod tests {
             let pages = doc.pages().unwrap();
             assert_eq!(pages.len(), 1, "{}", f.name);
             let rendered = render_page(&doc, &pages[0], &Options::default()).unwrap();
-            // The truncated JPEG is damaged on purpose, and says so; nothing else is missing.
-            let expected = if f.name == "images-jpeg-truncated.pdf" { "damaged" } else { "-" };
+            // The truncated JPEG is damaged on purpose, and says so; the fields are set in fonts that no
+            // document brings, as most are. Nothing else is missing.
+            let expected = match f.name {
+                "images-jpeg-truncated.pdf" => "damaged",
+                "fields.pdf" => "font-substituted",
+                _ => "-",
+            };
             assert_eq!(rendered.features.to_string(), expected, "{}", f.name);
         }
     }

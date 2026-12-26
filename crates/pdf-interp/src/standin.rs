@@ -303,6 +303,12 @@ impl StandIn {
         self.wide.get_or_init(read).as_ref()
     }
 
+    /// How far below and above the line its letters reach, in parts of their size, as the font states it.
+    pub(crate) fn reach(&self) -> Option<(f64, f64)> {
+        let Program::Cff(font) = &self.face.program else { return None };
+        font.bounds().map(|[_, low, _, high]| (low / 1000.0, high / 1000.0))
+    }
+
     pub(crate) fn by_name(&self, name: &[u8]) -> Option<u16> {
         let own = match &self.face.program {
             Program::Cff(c) => c.glyph_by_name(name),

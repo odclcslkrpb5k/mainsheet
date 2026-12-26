@@ -24,10 +24,11 @@ mainsheet-jpx::meter 1
 mainsheet-jpx::suite 11
 mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 7
-mainsheet-pdf-interp::annotations 13
+mainsheet-pdf-interp::annotations 12
 mainsheet-pdf-interp::cmaps 4
 mainsheet-pdf-interp::encrypted 11
-mainsheet-pdf-interp::features 30
+mainsheet-pdf-interp::features 31
+mainsheet-pdf-interp::fields 14
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 46
 mainsheet-pdf-interp::jpeg 16

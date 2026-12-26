@@ -240,8 +240,10 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
 - Annotations (M7, `interp/annots.rs`): the normal appearance each carries (`/AP /N`), fitted to its
   rectangle and painted over the page, form fields last. Hidden ones and popups are left out; links show
   nothing, as in both oracles. Squares, circles, ink and marks on text that carry none are given PDFium's
-  (`interp/looks.rs`, M8). No script runs and no form is filled in: any other that carries no appearance,
-  or a form that wants its fields made anew (`/NeedAppearances`), is named in the title.
+  (`interp/looks.rs`, M8), and so are notes, free text and form fields (`interp/fields.rs`): a field shows what
+  it holds in the font its document names, laid out as PDFium lays it out, where it brings no appearance or
+  its form asks for new ones (`/NeedAppearances`). No script runs and no form is filled in. Any other that
+  carries no appearance is named in the title.
 - Predefined CMaps (M8, `predefined.rs`, `fonts/cmaps`): the 59 of table 116, from Adobe's CMap resources,
   packed by `tools/gen-cmaps` into 517 KB of read-only data in the helper. Nothing reads them until a font names
   one or is of a collection of Adobe's: then the index and that one's own pages come into memory, and it is

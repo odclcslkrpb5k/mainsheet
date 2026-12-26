@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use mainsheet_font::{Fuel, Op, Outline, Point as FontPoint};
-use mainsheet_pdf_syntax::{Dict, Name, Object, Ref};
+use mainsheet_pdf_syntax::{Object, Ref};
 use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 
 use super::{Interp, MAX_PATH_SEGMENTS, numbers};
@@ -31,7 +31,7 @@ const READ_COST: u64 = 128;
 /// What reading a font dictionary costs beyond decoding its program (which the document's meter
 /// charges): parsing the program's tables and choosing a glyph for each of 256 codes through
 /// its character map. Measured ("many fonts"): about 26 µs a font in a release build.
-const FONT_COST: u64 = 8192;
+pub(super) const FONT_COST: u64 = 8192;
 
 /// Type 3 glyphs nested in Type 3 glyphs (a glyph procedure may show text): a font whose glyph
 /// shows itself stops here.
@@ -268,14 +268,7 @@ impl Interp<'_, '_, '_> {
     fn usual_font(&mut self) -> Result<Option<Rc<LoadedFont>>, Exhausted> {
         if self.usual_font.is_none() {
             self.budget.spend(FONT_COST)?;
-            let entries: [(&[u8], &[u8]); 3] = [
-                (b"Subtype", b"Type1"),
-                (b"BaseFont", b"Helvetica"),
-                (b"Encoding", b"WinAnsiEncoding"),
-            ];
-            let name = |n: &[u8]| Name(n.to_vec());
-            let dict = entries.map(|(key, value)| (name(key), Object::Name(name(value))));
-            let dict = Dict(dict.to_vec());
+            let dict = super::fields::helvetica();
             let font = LoadedFont::load(self.doc, &self.programs, &dict);
             let font = if self.reading.is_some() {
                 font.meaning_read(self.doc, &self.programs, &dict)

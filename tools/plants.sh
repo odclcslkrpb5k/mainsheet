@@ -706,7 +706,8 @@ plant_annotations_blend_with_nothing() {
   sed -i '/^        self\.pixmap\.lay_on(Rgb::WHITE);$/d' crates/pdf-interp/src/interp.rs
 }
 plant_uncoloured_lines_keep_their_colour() {
-  sed -i '/^                self\.gs\.stroke = self\.gs\.fill\.clone();$/d' crates/pdf-interp/src/interp.rs
+  # Only where d1 has no numbers, which it always has.
+  sed -i 's/^                self\.gs\.stroke = self\.gs\.fill\.clone();$/                if o.is_empty() {\n                    self.gs.stroke = self.gs.fill.clone();\n                }/' crates/pdf-interp/src/interp.rs
 }
 plant_hairline_by_the_area() {
   # The square root of the two scales' product: a pixel wide only where they are equal.
@@ -720,4 +721,21 @@ plant_empty_text_clip_shows_all() {
 }
 plant_first_of_a_collection_unread() {
   sed -i 's/^        if version == COLLECTION {$/        if version == COLLECTION \&\& bytes.is_empty() {/' crates/font/src/truetype.rs
+}
+plant_field_text_unpaid() {
+  # The same for a long text as for a short one.
+  sed -i 's/^        self\.budget\.spend(letters\.saturating_mul(LETTER_COST)\.saturating_add(TEXT_COST))?;$/        self.budget.spend(letters.saturating_mul(LETTER_COST).min(TEXT_COST))?;/' crates/pdf-interp/src/interp/fields.rs
+}
+plant_password_field_shown() {
+  sed -i 's/^        if flags \& PASSWORD != 0 {$/        if flags \& PASSWORD != 0 \&\& text.is_empty() {/' crates/pdf-interp/src/interp/fields.rs
+}
+plant_stale_looks_kept() {
+  # A form that asks for new looks gets them only where there are none.
+  sed -i 's/^            let anew = stale \&\& self\.has_words(field);$/            let anew = stale \&\& self.has_words(field) \&\& field.get(b"AP").is_none();/' crates/pdf-interp/src/interp/annots.rs
+}
+plant_lines_end_anywhere() {
+  sed -i 's/^        if at > start \&\& before\.is_some_and(|b| may_end_between(b, piece\.letter)) {$/        if at > start \&\& before.is_some_and(|b| !may_end_between(b, piece.letter)) {/' crates/pdf-interp/src/interp/setting.rs
+}
+plant_palette_of_inks_refused() {
+  sed -i 's/^            Self::Indexed { \.\. } | Self::Pattern(_) | Self::Invisible | Self::Other(_)$/            Self::Indexed { .. } | Self::Separation { .. } | Self::Pattern(_) | Self::Other(_)/' crates/pdf-interp/src/colour.rs
 }

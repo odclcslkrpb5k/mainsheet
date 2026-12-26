@@ -205,7 +205,7 @@ fn is_from_right(letter: char) -> bool {
 
 /// Whether `letter` is of a script written without spaces: Chinese and Japanese, their punctuation and
 /// their wide forms.
-fn is_ideograph(letter: char) -> bool {
+pub(crate) fn is_ideograph(letter: char) -> bool {
     matches!(letter, '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}'
         | '\u{20000}'..='\u{3ffff}')
 }

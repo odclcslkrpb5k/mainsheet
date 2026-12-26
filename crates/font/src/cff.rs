@@ -242,6 +242,8 @@ pub struct Font<D> {
     cids: BTreeMap<u16, u16>,
     /// The built-in encoding: the glyph each code selects (simple fonts).
     encoding: Vec<u16>,
+    /// What its top DICT says that all its glyphs lie in.
+    bounds: Option<[f64; 4]>,
     matrix: [f64; 6],
     cid: bool,
     /// It is the outlines of an OpenType font.
@@ -345,6 +347,7 @@ impl<D: AsRef<[u8]>> Font<D> {
             names: BTreeMap::new(),
             cids: BTreeMap::new(),
             encoding: vec![0; 256],
+            bounds: top.get(&5).and_then(|b| <[f64; 4]>::try_from(b.as_slice()).ok()),
             matrix,
             cid,
             wrapped: base != 0,
@@ -440,6 +443,12 @@ impl<D: AsRef<[u8]>> Font<D> {
     #[must_use]
     pub fn is_wrapped(&self) -> bool {
         self.wrapped
+    }
+
+    /// The box that all its glyphs lie in (`FontBBox`), as the font states it, in glyph units.
+    #[must_use]
+    pub fn bounds(&self) -> Option<[f64; 4]> {
+        self.bounds
     }
 
     /// Whether this is a CID-keyed font (glyphs chosen by CID, not name).
