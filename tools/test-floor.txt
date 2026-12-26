@@ -51,7 +51,7 @@ mainsheet-pdf-syntax::document 45
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
-mainsheet-raster::raster 53
+mainsheet-raster::raster 54
 mainsheet-red-helper::supervision 15
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4

@@ -1157,3 +1157,20 @@ fn a_dash_that_would_start_where_the_line_ends_is_none() {
     let p = stroked(&line(10.0, 10.0, 10.0, 10.0), &style, 60, 20);
     assert_eq!(ink(&p, 10, 10), 255);
 }
+
+#[test]
+fn placing_a_layer_pays_for_its_rows_and_for_nothing_where_none_shows() {
+    let layer = Pixmap::transparent(10, 200).unwrap();
+    let spent = |at| {
+        let mut target = Pixmap::transparent(10, 200).unwrap();
+        let mut budget = Budget::new(BIG);
+        mainsheet_raster::place_layer(&mut target, &layer, at, &mut budget).unwrap();
+        BIG - budget.remaining()
+    };
+    for beside in [(-10, 0), (10, 0), (0, -200), (0, 200)] {
+        assert_eq!(spent(beside), 0, "{beside:?}");
+    }
+    // One column shows, of 200 rows and of 50: a row costs more than its one pixel.
+    let (whole, part) = (spent((-9, 0)), spent((-9, 150)));
+    assert!(whole >= 200 * 8 && part >= 50 * 8, "{whole} {part}");
+}

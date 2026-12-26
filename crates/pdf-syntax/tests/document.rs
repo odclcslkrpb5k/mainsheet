@@ -183,12 +183,14 @@ fn a_root_that_is_no_catalog_gives_way_to_the_one_there_is() {
     let mut pdf = Pdf::new();
     pdf.object(1, "<</Producer (x)>>")
         .object(2, "<</Type /Catalog /Pages 3 0 R>>")
-        .object(3, "<</Type /Pages /Kids [4 0 R] /Count 1>>")
+        .object(3, "<</Type /Pages /Kids [4 0 R] /Count 1 /MediaBox [0 0 7 7]>>")
         .object(4, "<</Type /Page /Parent 3 0 R>>");
     pdf.classic_xref("<</Size 5 /Root 1 0 R>>", 3);
     let document = open(&pdf.bytes);
     assert!(document.was_repaired());
-    assert_eq!(document.pages().unwrap().len(), 1);
+    // Reached through the tree, not only found: it has what it inherits.
+    let widths: Vec<f64> = document.pages().unwrap().iter().map(|p| p.media_box.width()).collect();
+    assert_eq!(widths, [7.0]);
 }
 
 #[test]
