@@ -14,6 +14,7 @@ fn run(filter: Filter, input: &[u8]) -> Decoded {
 #[test]
 fn names_map_to_filters_long_and_short() {
     assert_eq!(Filter::from_name(b"FlateDecode"), Filter::Flate);
+    assert_eq!(Filter::from_name(b"BrotliDecode"), Filter::Brotli);
     assert_eq!(Filter::from_name(b"AHx"), Filter::AsciiHex);
     assert_eq!(Filter::from_name(b"A85"), Filter::Ascii85);
     assert_eq!(Filter::from_name(b"LZW"), Filter::Lzw);
@@ -85,6 +86,23 @@ fn flate_with_a_png_predictor_as_an_xref_stream_uses_it() {
     let out = decode(Filter::Flate, &params, &packed, BIG);
     assert_eq!(out.data, [1, 0, 16, 1, 0, 21]);
     assert_eq!(out.problem, None);
+}
+
+#[test]
+fn brotli_with_a_predictor_and_an_allowance() {
+    // Two rows of three bytes, each after its tag, stored: a window of 64 KiB (one bit), eight bytes in a block of
+    // them (that it is not the last, 0; four nibbles, 00; eight less one; stored, 1), and the end (11).
+    let header: u32 = 7 << 4 | 1 << 20;
+    let mut packed = header.to_le_bytes()[..3].to_vec();
+    packed.extend_from_slice(&[0, 1, 2, 3, 2, 1, 1, 1, 0b11]);
+    let predictor = Predictor::from_params(15, 1, 8, 3).unwrap();
+    let params = Params { predictor, ..Params::default() };
+    let whole = Decoded { data: vec![1, 2, 3, 2, 3, 4], problem: None };
+    assert_eq!(decode(Filter::Brotli, &params, &packed, BIG), whole);
+    let mut work = 0;
+    let out = decode_metered(Filter::Brotli, &params, &packed, BIG, 0, &mut work);
+    assert_eq!(out.problem, Some(Error::Brotli(mainsheet_brotli::Error::WorkLimit)));
+    assert_eq!(work, 0);
 }
 
 #[test]
@@ -302,7 +320,7 @@ proptest! {
 
     #[test]
     fn arbitrary_input_is_safe(input in proptest::collection::vec(any::<u8>(), 0..600), limit in 0usize..2000) {
-        for filter in [Filter::Flate, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength, Filter::CcittFax] {
+        for filter in [Filter::Flate, Filter::Brotli, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength, Filter::CcittFax] {
             for early_change in [true, false] {
                 let params = Params { early_change, ..Params::default() };
                 prop_assert!(decode(filter, &params, &input, limit).data.len() <= limit);
@@ -426,6 +444,7 @@ fn a_truncated_last_row_decodes_what_is_there_and_says_so() {
 fn every_error_has_a_message() {
     let errors = [
         Error::Flate(paranoid_inflate::Error::Truncated),
+        Error::Brotli(mainsheet_brotli::Error::Truncated),
         Error::MissingEnd,
         Error::BadInput { at: 3 },
         Error::BadCode { at: 4 },

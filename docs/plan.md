@@ -90,7 +90,8 @@ the installer prints the command.
 | `mainsheet-raster` | Paths, anti-aliased coverage, strokes, clipping, compositing, blend modes | no (geometry only) |
 | `mainsheet-color` | Colour spaces, ICC subset, functions | yes |
 | `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
-| `mainsheet-filters` | a85, ahx, rl and the predictors, and the way to the shared codecs (flate, lzw, ccitt; dct from the interpreter) | yes |
+| `mainsheet-filters` | a85, ahx, rl and the predictors, and the way to the shared codecs (flate, lzw, ccitt; brotli is ours so far; dct from the interpreter) | yes |
+| `mainsheet-brotli` | Brotli (RFC 7932) for `/BrotliDecode`, an extension of PDF in preparation, which MuPDF reads and PDFium does not. Written here to be offered to paranoid-codecs (owner, 2026-12-26); its README has the decisions | yes |
 | `mainsheet-jbig2` | JBIG2 (ITU-T T.88) | yes |
 | `mainsheet-jpx` | JPEG 2000 (ITU-T T.800) | yes |
 | `mainsheet-mq` | The arithmetic decoder of JBIG2 and JPEG 2000 | yes |

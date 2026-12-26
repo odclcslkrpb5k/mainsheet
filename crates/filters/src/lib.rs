@@ -31,6 +31,7 @@ pub use predictor::Predictor;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {
     Flate,
+    Brotli,
     Lzw,
     Ascii85,
     AsciiHex,
@@ -46,6 +47,8 @@ impl Filter {
     pub fn from_name(name: &[u8]) -> Self {
         match name {
             b"FlateDecode" | b"Fl" => Self::Flate,
+            // Not in ISO 32000-2: the extension that the PDF Association is preparing.
+            b"BrotliDecode" => Self::Brotli,
             b"LZWDecode" | b"LZW" => Self::Lzw,
             b"ASCII85Decode" | b"A85" => Self::Ascii85,
             b"ASCIIHexDecode" | b"AHx" => Self::AsciiHex,
@@ -59,7 +62,7 @@ impl Filter {
 /// A filter's parameters (`/DecodeParms`), as far as these filters use them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Params {
-    /// Flate and LZW only.
+    /// Flate, Brotli and LZW only.
     pub predictor: Option<Predictor>,
     /// LZW only: code widths grow one code early (the default, 1).
     pub early_change: bool,
@@ -77,6 +80,7 @@ impl Default for Params {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Flate(paranoid_inflate::Error),
+    Brotli(mainsheet_brotli::Error),
     /// The input ended without its end-of-data marker; everything before it was kept.
     MissingEnd,
     /// A byte that the encoding does not allow.
@@ -109,6 +113,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Flate(e) => write!(f, "flate: {e}"),
+            Self::Brotli(e) => write!(f, "brotli: {e}"),
             Self::MissingEnd => f.write_str("the data ended without its end marker"),
             Self::BadInput { at } => write!(f, "an invalid byte at {at}"),
             Self::BadCode { at } => write!(f, "an invalid LZW code at bit {at}"),
@@ -145,9 +150,9 @@ pub fn decode(filter: Filter, params: &Params, input: &[u8], limit: usize) -> De
 
 /// [`decode`], with Flate's deflate blocks charged as they are read against `max_work` and added
 /// to `work` (paranoid-inflate's meter: an empty dynamic block is about 11 bytes and three table
-/// builds, some 50 times an ordinary byte's cost), and fax data's rows and bits likewise (a row
+/// builds, some 50 times an ordinary byte's cost), as Brotli's codes and commands are, and fax data's rows and bits likewise (a row
 /// can be one bit). The bytes read and written are the caller's to
-/// charge. Past the allowance, Flate stops with [`Error::Flate`] of `WorkLimit`, and fax
+/// charge. Past the allowance, Flate and Brotli stop with their own `WorkLimit`, and fax
 /// data with [`Error::OutputLimit`].
 #[must_use]
 pub fn decode_metered(
@@ -168,6 +173,10 @@ pub fn decode_metered(
             };
             Decoded::new(out.data, problem)
         }
+        Filter::Brotli => {
+            let out = mainsheet_brotli::decode_metered(input, limit, max_work, work);
+            Decoded::new(out.data, out.problem.map(Error::Brotli))
+        }
         Filter::Lzw => {
             let variant = paranoid_lzw::Variant::pdf(params.early_change);
             let out = paranoid_lzw::decode(input, variant, limit);
@@ -186,7 +195,7 @@ pub fn decode_metered(
         Filter::Other => return Decoded::new(Vec::new(), Some(Error::Unsupported)),
     };
     match (filter, params.predictor) {
-        (Filter::Flate | Filter::Lzw, Some(predictor)) => {
+        (Filter::Flate | Filter::Brotli | Filter::Lzw, Some(predictor)) => {
             let mut out = predictor.undo(&decoded.data);
             out.problem = decoded.problem.or(out.problem);
             out

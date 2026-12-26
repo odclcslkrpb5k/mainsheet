@@ -516,6 +516,27 @@ fn older_trailers_fill_keys_the_newer_lacks() {
 }
 
 #[test]
+fn brotli_with_a_dictionary_of_the_documents_own_is_refused() {
+    // "brotli!!" stored: a window of 64 KiB, a block of eight bytes as they are, and the end.
+    let packed = b"\x70\x00\x10brotli!!\x03";
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
+        .object(2, "<</Type /Pages /Kids [] /Count 0>>");
+    pdf.stream(3, "/Filter /BrotliDecode", packed);
+    pdf.stream(4, "/Filter /BrotliDecode /DecodeParms <</D 3 0 R>>", packed);
+    pdf.classic_xref("<</Size 5 /Root 1 0 R>>", 0);
+    let doc = open(&pdf.bytes);
+    let read = |num| {
+        let Object::Stream(s) = obj(&doc, num) else { panic!() };
+        let out = doc.stream_data(&s);
+        (out.data, out.problem.is_some())
+    };
+    assert_eq!(read(3), (b"brotli!!".to_vec(), false));
+    // Without the dictionary its words would be others.
+    assert_eq!(read(4), (Vec::new(), true));
+}
+
+#[test]
 fn filter_and_parameter_arrays_line_up() {
     let mut pdf = Pdf::new();
     pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")

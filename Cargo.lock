@@ -140,6 +140,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-brotli"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-bytes"
 version = "0.1.0"
 dependencies = [
@@ -175,6 +182,7 @@ dependencies = [
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-brotli",
  "miniz_oxide",
  "paranoid-ccitt",
  "paranoid-inflate",

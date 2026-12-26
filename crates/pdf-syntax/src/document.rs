@@ -667,8 +667,12 @@ pub(crate) fn decode_stream(
             Ok(p) => p,
             Err(e) => return fail(e),
         };
+        // Brotli with a dictionary of the document's own (the draft's `/D`) says something else without it.
+        if filter == Filter::Brotli && dict.and_then(|d| d.get(b"D")).is_some() {
+            return fail(mainsheet_filters::Error::Unsupported);
+        }
         let limit = limits.max_stream_bytes.min(meter.decoded_remaining());
-        // Flate's blocks are charged as they are read, from what the document has left; then
+        // Flate's and Brotli's blocks are charged as they are read, from what the document has left; then
         // they are drawn from the meter with the bytes read and written.
         let mut blocks = 0u64;
         let allowance = u64::try_from(meter.work_remaining()).unwrap_or(u64::MAX);

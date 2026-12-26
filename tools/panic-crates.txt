@@ -5,6 +5,7 @@
 # panic, or a reference count that overflowed. The helper dies either way, and one page fails.
 not-listed: llvm.trap
 
+mainsheet-brotli
 mainsheet-bytes
 mainsheet-filters
 mainsheet-pdf-syntax

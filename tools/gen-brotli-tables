@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Writes crates/brotli/src/{tables.rs,dictionary.bin} from RFC 7932: the static dictionary (appendix A), the
+# word transformations (appendix B) and the context tables (section 7.1), each checked against the length and
+# CRC-32 that the RFC states. Run on the host (python3); the output is committed.
+#   tools/gen-brotli-tables [RFC7932.txt]     fetches it if not given
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source=${1:-}
+url=https://www.rfc-editor.org/rfc/rfc7932.txt
+sum=394abd1879e016f4eac89512c2acaf92f7b2d67feb8ab58b6b118c213be07146
+if [[ -z "$source" ]]; then
+  mkdir -p .cache/gen-brotli
+  source=.cache/gen-brotli/rfc7932.txt
+  curl -fsS --max-time 60 -o "$source" "$url"
+fi
+printf '%s  %s\n' "$sum" "$source" | sha256sum --check --quiet
+python3 -I - "$source" crates/brotli/src <<'PY'
+import re, sys, zlib
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read().replace("\f", "\n")
+# Page headers and footers.
+lines = [l for l in text.split("\n") if not re.match(r"(RFC 7932 .*July 2016|Alakuijala & Szabadka .*\[Page \d+\])$", l)]
+text = "\n".join(lines)
+
+def checked(name, data, length, crc):
+    if len(data) != length or zlib.crc32(data) != crc:
+        sys.exit(f"{name}: {len(data)} bytes, {zlib.crc32(data):#010x}, not {length}, {crc:#010x}")
+    return data
+
+digits = re.search(r"hexadecimal form of the DICT array is(.*?)\n *NDBITS :=", text, re.S)[1]
+words = checked("the dictionary", bytes.fromhex("".join(re.findall(r"^ +([0-9a-f]+)$", digits, re.M))), 122784, 0x5136cb04)
+bits = [int(v) for v in re.search(r"NDBITS :=((?:\s+\d+,?)+)", text)[1].replace(",", " ").split()]
+assert len(bits) == 25
+
+luts = []
+for name, crc in (("Lut0", 0x8e91efb7), ("Lut1", 0xd01a32f4), ("Lut2", 0x0dd7a0d6)):
+    body = re.search(name + r" :=\n((?:[\s\d,]+))", text)[1]
+    luts.append(checked(name, bytes(int(v) for v in body.replace(",", " ").split()), 256, crc))
+
+kinds = {"Identity": 0, "FermentFirst": 1, "FermentAll": 2}
+kinds |= {f"OmitFirst{i}": 2 + i for i in range(1, 10)} | {f"OmitLast{i}": 11 + i for i in range(1, 10)}
+row = re.compile(r'^ +(\d+) +"((?:[^"\\]|\\.)*)" +(\w+) +"((?:[^"\\]|\\.)*)"$', re.M)
+transforms = []
+unescape = lambda s: re.sub(rb"\\(x..|.)", lambda m: {b"n": b"\n", b"t": b"\t", b'"': b'"'}.get(m[1]) or bytes.fromhex(m[1][1:].decode()), s.encode())
+for number, prefix, kind, suffix in row.findall(text[text.index("Appendix B.  List of Word"):]):
+    assert int(number) == len(transforms)
+    transforms.append((unescape(prefix), kind, unescape(suffix)))
+assert len(transforms) == 121
+checked("the transformations", b"".join(p + b"\0" + bytes([kinds[k]]) + s + b"\0" for p, k, s in transforms), 648, 0x3d965f81)
+
+def literal(data):
+    out = "".join({10: "\\n", 9: "\\t", 34: '\\"', 92: "\\\\"}.get(b) or (chr(b) if 32 <= b < 127 else f"\\x{b:02x}") for b in data)
+    return f'b"{out}"'
+def kind(name):
+    n = re.sub(r"\D", "", name)
+    return f"Kind::{name[:-1]}({n})" if n else f"Kind::{name}"
+def table(values):
+    return "".join("    " + ", ".join(str(v) for v in values[i:i + 16]) + ",\n" for i in range(0, len(values), 16))
+
+with open(sys.argv[2] + "/dictionary.bin", "wb") as f:
+    f.write(words)
+with open(sys.argv[2] + "/tables.rs", "w") as f:
+    f.write('''//! Written by `tools/gen-brotli-tables` from RFC 7932. Do not edit: change the generator, and run it again.
+
+/// What a transformation does to a dictionary word, between its prefix and its suffix (appendix B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Identity,
+    /// The first letter in upper case, after a fashion.
+    FermentFirst,
+    /// All of them.
+    FermentAll,
+    /// Without so many bytes at its start.
+    OmitFirst(usize),
+    /// Without so many at its end.
+    OmitLast(usize),
+}
+
+/// A transformation: prefix, what is done to the word, suffix.
+pub(crate) type Transform = (&'static [u8], Kind, &'static [u8]);
+
+/// How many bits number the dictionary's words of each length (`NDBITS`, appendix A); 0 where there are none.
+''')
+    f.write(f"pub(crate) const WORD_BITS: [u32; 25] = [\n{table(bits)}];\n")
+    lut0, lut1, lut2 = luts
+    nothing = bytes(256)
+    modes = (
+        ("LSB6: the low six bits of the last byte", bytes(i & 63 for i in range(256)), nothing),
+        ("MSB6: its high six bits", bytes(i >> 2 for i in range(256)), nothing),
+        ("UTF8, for text: Lut0 and Lut1", lut0, lut1),
+        ("Signed, for signed numbers: Lut2, in both places", bytes(v << 3 for v in lut2), lut2),
+    )
+    f.write("\n/// For each context mode, a context's two parts (section 7.1): by the last byte, and by the one before it. The\n/// context is one or the other.\npub(crate) static CONTEXTS: [[[u8; 256]; 2]; 4] = [\n")
+    for what, last, before in modes:
+        f.write(f"    // {what}.\n    [\n        [\n{table(last)}        ],\n        [\n{table(before)}        ],\n    ],\n")
+    f.write("];\n")
+    f.write("\n/// The transformations, by number (appendix B).\npub(crate) static TRANSFORMS: [Transform; 121] = [\n")
+    for prefix, name, suffix in transforms:
+        f.write(f"    ({literal(prefix)}, {kind(name)}, {literal(suffix)}),\n")
+    f.write("];\n")
+PY
+printf 'gen-brotli-tables: crates/brotli/src/{tables.rs,dictionary.bin} written\n'

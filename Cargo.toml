@@ -5,6 +5,7 @@ members = ["crates/*"]
 # tools/check-structure requires every other crate to be listed here.
 default-members = [
     "crates/ask",
+    "crates/brotli",
     "crates/bytes",
     "crates/color",
     "crates/cp3",
@@ -41,6 +42,7 @@ publish = false
 # justified in docs/dependencies.md (TC-7).
 [workspace.dependencies]
 mainsheet-sandbox = { path = "crates/sandbox" }
+mainsheet-brotli = { path = "crates/brotli" }
 mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-color = { path = "crates/color" }
 mainsheet-crypt = { path = "crates/crypt" }

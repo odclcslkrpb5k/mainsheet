@@ -16,6 +16,10 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-26, Brotli: handle_error, a failed allocation. The output and the tables are reserved fallibly
+# first, and `resize` stays within that; the other lists are as long as a meta-block's types, codes and contexts,
+# at most 16,384 entries of four bytes.
+#
 # Reviewed 2026-12-26, the font for characters no other has: StandIn::far is as StandIn::wide beside it; parsing a
 # font does not come back to its own cell.
 #
@@ -174,6 +178,16 @@
 #   is Option<Rc<Outline>>), the CMap's ranges are flattened through a BTreeMap<u32, (u32,
 #   u32)>, and CFF parse's closures are renumbered (one more for FD matrices). Every changed
 #   line is std's BTreeMap insert or collect, the same three or four entry points as before.
+mainsheet-brotli: <mainsheet_brotli::meta::Decoder>::compressed -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-brotli: <mainsheet_brotli::meta::Decoder>::compressed -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
+mainsheet-brotli: <mainsheet_brotli::meta::Decoder>::group -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-brotli: <mainsheet_brotli::meta::Decoder>::map -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-brotli: <mainsheet_brotli::meta::Decoder>::map -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-brotli: <mainsheet_brotli::output::Output>::grow -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-brotli: <mainsheet_brotli::prefix::Codes>::add -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-brotli: <mainsheet_brotli::prefix::Codes>::add -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::next)
+mainsheet-brotli: <mainsheet_brotli::prefix::Codes>::of_one -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-brotli: mainsheet_brotli::meta::placed -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-color: <alloc::raw_vec::RawVec<mainsheet_color::function::Function>>::grow_one -> alloc::raw_vec::handle_error

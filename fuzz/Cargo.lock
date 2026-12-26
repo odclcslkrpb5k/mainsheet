@@ -70,6 +70,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-brotli"
+version = "0.1.0"
+
+[[package]]
 name = "mainsheet-bytes"
 version = "0.1.0"
 
@@ -85,6 +89,7 @@ version = "0.1.0"
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-brotli",
  "paranoid-ccitt",
  "paranoid-inflate",
  "paranoid-lzw",
@@ -102,6 +107,7 @@ name = "mainsheet-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "mainsheet-brotli",
  "mainsheet-bytes",
  "mainsheet-color",
  "mainsheet-filters",
