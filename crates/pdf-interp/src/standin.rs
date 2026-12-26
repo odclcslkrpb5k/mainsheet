@@ -6,7 +6,8 @@
 //! fonts, sans or serif, set to the weight the font's descriptor states and, glyph by glyph, to
 //! the width the document gives each character: the text then fills the space it was laid out for.
 //! A character those fonts lack (they hold Latin ones) is drawn from Liberation, narrowed if it
-//! would not fit.
+//! would not fit; and one that Liberation lacks too, as Chinese, Japanese and Korean ones, from Droid Sans
+//! Fallback in the same way.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -47,7 +48,7 @@ pub(crate) const GENERIC_SERIF: usize = 15;
 
 /// Liberation (SIL OFL 1.1), for the characters the fonts above lack: by family and style, in the
 /// order of [`FACES`].
-static WIDE: [&[u8]; 12] = [
+pub(crate) static WIDE: [&[u8]; 12] = [
     include_bytes!("../../../fonts/liberation/LiberationSans-Regular.ttf"),
     include_bytes!("../../../fonts/liberation/LiberationSans-Bold.ttf"),
     include_bytes!("../../../fonts/liberation/LiberationSans-Italic.ttf"),
@@ -62,8 +63,34 @@ static WIDE: [&[u8]; 12] = [
     include_bytes!("../../../fonts/liberation/LiberationMono-BoldItalic.ttf"),
 ];
 
-/// Marks a glyph index as one of Liberation's: no bundled font has this many glyphs (32,768).
-const FROM_WIDE: u16 = 0x8000;
+/// Droid Sans Fallback (Apache 2.0): 5 MB, for the characters that Liberation lacks as well. A page of it is
+/// brought into memory when a glyph on it is drawn, and none of it before a document needs one
+/// (tests/lazy.rs).
+pub(crate) static FAR: &[u8] = include_bytes!("../../../fonts/droid/DroidSansFallbackFull.ttf");
+
+/// Where each source's glyphs begin among the numbers this module gives out: the chosen font's own first, of
+/// which none has 4096, then Liberation's, of which none has 4096 either, then Droid's 57,063, which end short
+/// of 65,536 (tests/standin.rs).
+pub(crate) const WIDE_FROM: u16 = 0x1000;
+pub(crate) const FAR_FROM: u16 = 0x2000;
+
+/// Which font a glyph number is of, and its number there.
+#[derive(Debug, Clone, Copy)]
+enum Source {
+    Own(u16),
+    Wide(u16),
+    Far(u16),
+}
+
+impl Source {
+    fn of(gid: u16) -> Self {
+        match (gid.checked_sub(FAR_FROM), gid.checked_sub(WIDE_FROM)) {
+            (Some(far), _) => Self::Far(far),
+            (None, Some(wide)) => Self::Wide(wide),
+            (None, None) => Self::Own(gid),
+        }
+    }
+}
 
 // Font descriptor flags (§9.8.2): serif, italic, force bold.
 const SERIF: i64 = 1 << 1;
@@ -281,11 +308,13 @@ pub(crate) struct StandIn {
     choice: Choice,
     /// Liberation, read when a character first needs it.
     wide: OnceCell<Option<TrueType<&'static [u8]>>>,
+    /// Droid, likewise.
+    far: OnceCell<Option<TrueType<&'static [u8]>>>,
 }
 
 impl StandIn {
     pub(crate) fn new(face: Rc<Face>, choice: Choice) -> Self {
-        Self { face, choice, wide: OnceCell::new() }
+        Self { face, choice, wide: OnceCell::new(), far: OnceCell::new() }
     }
 
     /// A symbol font's own encoding, which holds whatever the document says; `None` for a font
@@ -301,6 +330,10 @@ impl StandIn {
     fn wide(&self) -> Option<&TrueType<&'static [u8]>> {
         let read = || TrueType::parse(*WIDE.get(self.choice.wide)?).ok();
         self.wide.get_or_init(read).as_ref()
+    }
+
+    fn far(&self) -> Option<&TrueType<&'static [u8]>> {
+        self.far.get_or_init(|| TrueType::parse(FAR).ok()).as_ref()
     }
 
     /// How far below and above the line its letters reach, in parts of their size, as the font states it.
@@ -322,20 +355,27 @@ impl StandIn {
         if let Some(g) = own(u).or_else(|| own(alike(u)?)) {
             return Some(g);
         }
-        let wide = self.wide()?;
-        let kinds = [CmapKind::WindowsUnicode, CmapKind::Unicode];
-        let found = kinds.into_iter().find_map(|k| wide.lookup(k, u))?;
-        (found < FROM_WIDE).then_some(found | FROM_WIDE)
+        let look = |font: &TrueType<&'static [u8]>| {
+            let kinds = [CmapKind::WindowsUnicode, CmapKind::Unicode];
+            kinds.into_iter().find_map(|k| font.lookup(k, u))
+        };
+        if let Some(found) = self.wide().and_then(look) {
+            return found.checked_add(WIDE_FROM).filter(|g| *g < FAR_FROM);
+        }
+        self.far().and_then(look)?.checked_add(FAR_FROM)
     }
 
     /// The font's own advance for `gid`, in thousandths of an em: what the document's font would
     /// have, where the document does not say.
     pub(crate) fn advance(&self, gid: u16, fuel: &mut Fuel) -> Option<f64> {
-        if gid & FROM_WIDE != 0 {
-            let wide = self.wide()?;
-            let advance = wide.advance(gid & !FROM_WIDE)?;
-            return Some(f64::from(advance) * 1000.0 / f64::from(wide.units_per_em()));
-        }
+        let whole = |font: &TrueType<&'static [u8]>, gid: u16| {
+            Some(f64::from(font.advance(gid)?) * 1000.0 / f64::from(font.units_per_em()))
+        };
+        let gid = match Source::of(gid) {
+            Source::Own(gid) => gid,
+            Source::Wide(gid) => return whole(self.wide()?, gid),
+            Source::Far(gid) => return whole(self.far()?, gid),
+        };
         match (&self.face.program, self.choice.design) {
             (Program::Cff(c), _) => c.advance(gid, fuel).ok(),
             (Program::Type1(t), None) => t.advance(gid, fuel).ok(),
@@ -365,9 +405,15 @@ impl StandIn {
     /// The outline of `gid`, in thousandths of an em, for a character `width` thousandths wide in
     /// the document.
     pub(crate) fn outline(&self, gid: u16, width: f64, fuel: &mut Fuel) -> Result<Outline, Error> {
-        if gid & FROM_WIDE != 0 {
-            return self.wide_outline(gid & !FROM_WIDE, width, fuel);
-        }
+        let gid = match Source::of(gid) {
+            Source::Own(gid) => gid,
+            Source::Wide(gid) => {
+                return fitted(self.wide().ok_or(Error::Malformed)?, gid, width, fuel);
+            }
+            Source::Far(gid) => {
+                return fitted(self.far().ok_or(Error::Malformed)?, gid, width, fuel);
+            }
+        };
         match (&self.face.program, self.choice.design) {
             (Program::Cff(c), _) => c.outline(gid, fuel),
             (Program::Type1(t), None) => t.outline(gid, fuel),
@@ -381,23 +427,26 @@ impl StandIn {
             }
         }
     }
+}
 
-    /// A Liberation glyph: narrowed if it is wider than the document's character, centred if it
-    /// is narrower.
-    fn wide_outline(&self, gid: u16, width: f64, fuel: &mut Fuel) -> Result<Outline, Error> {
-        let wide = self.wide().ok_or(Error::Malformed)?;
-        let scale = 1000.0 / f64::from(wide.units_per_em());
-        let own = wide.advance(gid).map_or(0.0, f64::from) * scale;
-        let (narrowing, shift) = if width <= 0.0 || own <= 0.0 {
-            (1.0, 0.0)
-        } else if own > width {
-            (width / own, 0.0)
-        } else {
-            (1.0, (width - own) / 2.0)
-        };
-        let outline = wide.outline(gid, fuel)?;
-        Ok(moved(&outline, |p| Point::new(p.x * scale * narrowing + shift, p.y * scale)))
-    }
+/// A glyph of `font`: narrowed if it is wider than the document's character, centred if it is narrower.
+fn fitted(
+    font: &TrueType<&'static [u8]>,
+    gid: u16,
+    width: f64,
+    fuel: &mut Fuel,
+) -> Result<Outline, Error> {
+    let scale = 1000.0 / f64::from(font.units_per_em());
+    let own = font.advance(gid).map_or(0.0, f64::from) * scale;
+    let (narrowing, shift) = if width <= 0.0 || own <= 0.0 {
+        (1.0, 0.0)
+    } else if own > width {
+        (width / own, 0.0)
+    } else {
+        (1.0, (width - own) / 2.0)
+    };
+    let outline = font.outline(gid, fuel)?;
+    Ok(moved(&outline, |p| Point::new(p.x * scale * narrowing + shift, p.y * scale)))
 }
 
 /// `outline` with `place` applied to every point.

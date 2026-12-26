@@ -231,7 +231,7 @@ fn old_looks_give_way_only_where_the_form_says_so() {
 
 #[test]
 fn a_letter_the_fields_font_lacks_is_helveticas() {
-    // Symbol has no Latin letters, and neither has Chinese ones.
+    // Symbol has no Latin letters.
     let symbol = "/DA (/S 10 Tf) /DR << /Font << /S << /Type /Font /Subtype /Type1 /BaseFont /Symbol >> >> >>";
     let r = |value: &str| {
         let annot =
@@ -246,7 +246,8 @@ fn a_letter_the_fields_font_lacks_is_helveticas() {
     let (missing, bytes) = r("<FEFF017C00F30142>");
     assert!(!missing);
     assert_eq!(letters(&bytes), "żół");
-    assert!(r("<FEFF4E2D>").0);
+    assert!(!r("<FEFF4E2D>").0, "a Chinese one");
+    assert!(r("<FEFF0915>").0, "none of the fonts has this, a Devanagari one");
 }
 
 #[test]

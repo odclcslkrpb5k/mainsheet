@@ -244,6 +244,11 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   it holds in the font its document names, laid out as PDFium lays it out, where it brings no appearance or
   its form asks for new ones (`/NeedAppearances`). No script runs and no form is filled in. Any other that
   carries no appearance is named in the title.
+- Stand-ins for characters (M8, `standin.rs`): a character that PDFium's fonts lack is drawn from Liberation, and
+  one that Liberation lacks from Droid Sans Fallback (`fonts/droid`, 5 MB, owner 2026-12-26): Chinese, Japanese and
+  Korean. Each source has its range of glyph numbers. Of the large font nothing is in memory until a page shows a
+  character that only it has (`tests/lazy.rs`); starting takes as long as before (8.9 ms against 9.0 for
+  `--render`, medians of 300, 2026-12-26).
 - Predefined CMaps (M8, `predefined.rs`, `fonts/cmaps`): the 59 of table 116, from Adobe's CMap resources,
   packed by `tools/gen-cmaps` into 517 KB of read-only data in the helper. Nothing reads them until a font names
   one or is of a collection of Adobe's: then the index and that one's own pages come into memory, and it is

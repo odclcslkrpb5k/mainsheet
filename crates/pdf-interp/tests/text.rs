@@ -295,7 +295,7 @@ fn unembedded(name: &str, codes: &str, extra: &str, to_unicode: &[u8]) -> Render
 #[test]
 fn a_composite_font_that_is_not_embedded_is_read_by_what_its_codes_stand_for() {
     let letter = page("BT /F1 24 Tf 10 100 Td (A) Tj ET", b"").pixmap.to_ppm();
-    let said = b"2 beginbfchar <0007> <0041> <0008> <4E2D> endbfchar
+    let said = b"2 beginbfchar <0007> <0041> <0008> <0915> endbfchar
         2 beginbfrange <0010> <0012> <003F> <0020> <0021> [<0041> <0042> <0041>] endbfrange";
     let by_map = |codes: &str| unembedded("Arial", codes, "/ToUnicode 8 0 R", said);
     for codes in ["<0007>", "<0012>", "<0020>"] {
@@ -306,7 +306,7 @@ fn a_composite_font_that_is_not_embedded_is_read_by_what_its_codes_stand_for() {
     }
     // A range's list goes no further than the range: 0x22 is not A, but glyph 34 of Arial, '?'.
     assert_ne!(by_map("<0022>").pixmap.to_ppm(), letter);
-    // A character no bundled font has (a Chinese one) is reported, not passed over.
+    // A character no bundled font has (a Devanagari one) is reported, not passed over.
     assert!(by_map("<0008>").features.contains(Feature::FontMissing));
     // Nothing said: glyph numbers in Arial's order, where A is 36.
     assert_eq!(unembedded("Arial", "<0024>", "", b"").pixmap.to_ppm(), letter);

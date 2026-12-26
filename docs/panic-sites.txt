@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-26, the font for characters no other has: StandIn::far is as StandIn::wide beside it; parsing a
+# font does not come back to its own cell.
+#
 # Reviewed 2026-12-26, pages searched for: `pages` is now three functions, which drop maps as it did.
 # scanned_pages borrows the table to copy a list, while nothing changes it: tables are replaced in `rebuild`
 # alone, which runs no code of a caller. The list holds a page for each object the scan read.
@@ -542,6 +545,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::panic
 mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::Face>::read -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::StandIn>::far -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::StandIn>::wide -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::cmap::flatten -> core::option::unwrap_failed (through <alloc::collections::btree::map::Range as core::iter::traits::double_ended::DoubleEndedIterator>::next_back)

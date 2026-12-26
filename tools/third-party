@@ -118,6 +118,7 @@ EOF
   local data label source
   for data in \
     "Liberation fonts 2.1.5, bundled in mainsheet-pdf-render for characters its stand-in fonts lack|fonts/liberation/LICENSE" \
+    "Droid Sans Fallback (the Android Open Source Project), bundled in mainsheet-pdf-render for Chinese, Japanese and Korean characters|fonts/droid/LICENSE" \
     "PDFium's stand-in fonts (Foxit Software Inc.), bundled in mainsheet-pdf-render for fonts documents do not embed|fonts/foxit/LICENSE" \
     "Adobe's CMap resources (adobe-type-tools/cmap-resources), packed by tools/gen-cmaps into mainsheet-pdf-render|fonts/cmaps/LICENSE" \
     "The Adobe Glyph List (adobe-type-tools/agl-aglfn), from which crates/font/src/tables.rs maps glyph names to Unicode|crates/font/licenses/agl-aglfn-LICENSE.md" \

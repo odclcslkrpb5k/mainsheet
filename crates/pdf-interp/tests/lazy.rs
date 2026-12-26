@@ -1,10 +1,14 @@
 //! The predefined `CMaps` are half a megabyte that few documents need: until one names a `CMap`, none of it
-//! is brought into memory (owner, 2026-12-26). Asked of the kernel, which knows what a process has.
+//! is brought into memory (owner, 2026-12-26). So with the 5 MB of the font for characters that no other has.
+//! Asked of the kernel, which knows what a process has.
 #![expect(clippy::unwrap_used, reason = "test helpers: a failure is a test failure")]
 #![expect(
     clippy::disallowed_methods,
     reason = "a test reads committed files, and what the kernel says of itself"
 )]
+
+#[expect(dead_code, reason = "this file uses only part of the shared test writer")]
+mod support;
 
 use std::io::Write;
 use std::os::unix::fs::{FileExt, PermissionsExt};
@@ -28,6 +32,10 @@ const COPY: &str = "MAINSHEET_LAZY_COPY";
 /// as large as it was written or read in, and brings a whole piece at once: with those of a program just
 /// linked, dozens of pages come along with one of their neighbours.
 fn in_single_pages(test: &str) {
+    // One at a time: a program that is still being written cannot be run, and one started meanwhile by another
+    // thread would hold it open.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap();
     let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lazy-{}", std::process::id()));
     let program = std::fs::read("/proc/self/exe").unwrap();
     {
@@ -44,14 +52,14 @@ fn in_single_pages(test: &str) {
     assert!(done.status.success() && said.contains("1 passed"), "{said}");
 }
 
-/// Where the packed `CMaps` lie in this process: the program's own file holds them once.
-fn place() -> std::ops::Range<usize> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/cmaps/cmaps.bin");
+/// Where the data of `file`, of those in fonts/, lies in this process: the program's own file holds it once.
+fn place(file: &str) -> std::ops::Range<usize> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts").join(file);
     let data = std::fs::read(root).unwrap();
     let program = std::fs::read("/proc/self/exe").unwrap();
     let mut found = places(&program, &data);
     let (offset, none) = (found.next().unwrap(), found.next());
-    assert_eq!(none, None, "they are in the program twice");
+    assert_eq!(none, None, "{file} is in the program twice");
     // A line is: from-to, rights, offset, device, inode, file.
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let program = std::fs::read_link("/proc/self/exe").unwrap();
@@ -91,8 +99,11 @@ fn present(place: &std::ops::Range<usize>) -> usize {
 
 fn use_document(name: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/raster").join(name);
-    let bytes = std::fs::read(path).unwrap();
-    let doc = Document::open(&bytes, Limits::default()).unwrap();
+    use_bytes(&std::fs::read(path).unwrap());
+}
+
+fn use_bytes(bytes: &[u8]) {
+    let doc = Document::open(bytes, Limits::default()).unwrap();
     for page in doc.pages().unwrap() {
         let _drawn = render_page(&doc, &page, &Options::default()).unwrap();
         let _read = PageText::of(&doc, &page);
@@ -106,7 +117,7 @@ fn the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one() {
             "the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one",
         );
     }
-    let place = place();
+    let place = place("cmaps/cmaps.bin");
     assert_eq!(present(&place), 0, "before any document");
     // Fonts of every other kind, in the document and not.
     for name in [
@@ -124,4 +135,31 @@ fn the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one() {
     assert!(there > 0, "a document that names two brought none");
     // The two it names and what the letters say, of 59.
     assert!(there < all / 2, "{there} of {all} pages");
+}
+
+#[test]
+fn the_font_for_what_no_other_has_stays_out_of_memory_until_a_document_shows_that() {
+    if std::env::var_os(COPY).is_none() {
+        return in_single_pages(
+            "the_font_for_what_no_other_has_stays_out_of_memory_until_a_document_shows_that",
+        );
+    }
+    let place = place("droid/DroidSansFallbackFull.ttf");
+    assert_eq!(present(&place), 0, "before any document");
+    // `letters` in a font that is not in the document, by their Unicode values.
+    let showing = |letters: &str| {
+        let font = "<< /Type /Font /Subtype /Type0 /BaseFont /A /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /A /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 0 >> /DW 1000 >>] >>";
+        let content = format!("BT /F 20 Tf 10 50 Td <{letters}> Tj ET");
+        support::document(content.as_bytes(), &format!("<< /Font << /F {font} >> >>"), &[])
+    };
+    // Letters that the usual fonts have, a, and that Liberation has, zhe.
+    for name in ["text-truetype.pdf", "text-cid.pdf", "annotations.pdf", "fields.pdf"] {
+        use_document(name);
+    }
+    use_bytes(&showing("00610436"));
+    assert_eq!(present(&place), 0, "nothing needed it");
+    use_bytes(&showing("4E004E8C"));
+    let there = present(&place);
+    // Its lists of characters and places, and two glyphs, each with what the kernel brings along.
+    assert!((1..200).contains(&there), "{there} of {} pages", place.len() / PAGE);
 }

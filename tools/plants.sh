@@ -755,3 +755,7 @@ plant_offscreen_cells_free() {
 plant_closed_line_drawn_twice() {
   sed -i 's/^    if let (true, \[(a, _), (b, _)\]) = (line\.closed, points\.as_slice()) {$/    if let (true, [(a, _), (b, _)]) = (line.closed \&\& points.is_empty(), points.as_slice()) {/' crates/raster/src/stroke.rs
 }
+plant_droid_read_for_every_letter() {
+  # The large font is opened as soon as Liberation is, whether or not it is needed.
+  sed -i 's/^        if let Some(found) = self\.wide()\.and_then(look) {$/        if let Some(found) = self.far().and(self.wide()).and_then(look) {/' crates/pdf-interp/src/standin.rs
+}

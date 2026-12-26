@@ -28,6 +28,8 @@ Stand-in fonts (2026-12-24):
   fonts, sans and serif, that take the weight the document states and the width it gives each
   character, so the text fills the space it was laid out for. Characters those lack (Greek,
   Cyrillic, Polish) come from the Liberation fonts.
+- Chinese, Japanese and Korean text whose font is not in the document is drawn in Droid Sans Fallback,
+  in one style. It is 5 MB of the renderer, none of which is read before a page needs it.
 - **The accuracy check now sees small text.** It masks edges, where renderers rightly differ, and
   small text is nothing but edges: a page with the wrong letters could pass. Each page's ink is now
   also compared box by box with nothing masked. That found two old faults, a lost text colour and an
@@ -144,9 +146,9 @@ What M0 established:
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
-failing. On 168 more the oracles disagree and Mainsheet sides with one or with the specification;
+failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
-other 29 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+other 26 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.
 
 ## Major choices

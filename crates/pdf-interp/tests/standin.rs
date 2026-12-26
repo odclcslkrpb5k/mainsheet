@@ -9,8 +9,10 @@ mod standin;
 use std::rc::Rc;
 
 use mainsheet_font::Fuel;
-use standin::{Choice, DINGBATS, FACES, Face, GENERIC_SANS, GENERIC_SERIF, SYMBOL, StandIn};
-use standin::{Wanted, usual_order};
+use standin::{
+    Choice, DINGBATS, FACES, FAR, FAR_FROM, Face, GENERIC_SANS, GENERIC_SERIF, SYMBOL, StandIn,
+};
+use standin::{WIDE, WIDE_FROM, Wanted, usual_order};
 
 fn choice(name: &[u8]) -> Choice {
     Choice::of(&Wanted { name, ..Wanted::default() })
@@ -79,6 +81,38 @@ fn every_bundled_font_reads_and_knows_its_widths() {
     let own = |name| stand_in(&Wanted { name, ..Wanted::default() }).own_encoding();
     assert!(own(b"Symbol").is_some() && own(b"Arial").is_none());
     assert!(Face::read(FACES.len()).is_none());
+}
+
+#[test]
+fn every_source_of_glyphs_has_room_for_its_numbers() {
+    use mainsheet_font::cff::Font as Cff;
+    use mainsheet_font::truetype::Font as TrueType;
+    for face in FACES {
+        // The two that are not CFF have the letters of Latin 1.
+        assert!(Cff::parse(face).map_or(true, |f| f.glyph_count() < WIDE_FROM));
+    }
+    for face in WIDE {
+        assert!(TrueType::parse(face).unwrap().glyph_count() < FAR_FROM - WIDE_FROM);
+    }
+    assert!(TrueType::parse(FAR).unwrap().glyph_count() < u16::MAX - FAR_FROM);
+}
+
+#[test]
+fn a_character_nobody_else_has_comes_from_droid_and_fits() {
+    let font = stand_in(&Wanted { name: b"Arial", ..Wanted::default() });
+    // Han, kana and Hangul are an em wide; half of that where the document says so.
+    for name in [&b"uni4E00"[..], b"uni3042", b"uniD55C"] {
+        let gid = font.by_name(name).unwrap();
+        assert!(gid >= FAR_FROM, "{gid}");
+        assert_eq!(font.advance(gid, &mut Fuel::new(1000)), Some(1000.0));
+        let (left, right) = reach(&font, name, 1000.0);
+        assert!(left >= 0.0 && right <= 1000.0 && right - left > 600.0, "{left} {right}");
+        let (left, right) = reach(&font, name, 500.0);
+        assert!(left >= 0.0 && right <= 500.0 && right - left > 300.0, "{left} {right}");
+    }
+    // Those of the last glyphs are numbers too; and what no font has is none.
+    assert!(font.by_unicode(0xFFE6).is_some());
+    assert_eq!(font.by_unicode(0x10_FFFD), None);
 }
 
 /// How far a glyph reaches, left and right.

@@ -1,0 +1,13 @@
+Droid Sans Fallback, full (Apache License 2.0; see LICENSE here, the notice that comes with it), drawn for the
+characters that neither the stand-in fonts (fonts/foxit) nor Liberation have: Chinese, Japanese and Korean
+ones, 40,600 characters in one style. Bundled into the render helper (owner, 2026-12-26); the licence is
+reproduced in THIRD-PARTY-NOTICES.md with every release.
+
+Source: MuPDF's copy of the Android Open Source Project's font, at commit 1b9ef91b24967728757241d0b4ff613c13baafc2,
+fetched 2026-12-26 (LICENSE is NOTICE there):
+https://raw.githubusercontent.com/ArtifexSoftware/mupdf/1b9ef91b24967728757241d0b4ff613c13baafc2/resources/fonts/droid/DroidSansFallbackFull.ttf
+Taken on first use. The font is parsed by Mainsheet's own font code in the confined helper, as any embedded font
+is, so a tampered file is no worse than a hostile document. tools/check-structure checks the files against
+these hashes:
+  8a4dea0899424438af25a6f1f6eb61e5d111d85367eece0a5d30170861ae6b2e  DroidSansFallbackFull.ttf
+  38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a  LICENSE

@@ -19,3 +19,6 @@ perf_transparency_group_stacks.pdf	1	groups in groups with every blend mode, dra
 checkbox-bad-appearance.pdf	1	the checked box brings a look without a /BBox: ours has box and tick, as MuPDF; PDFium shows the tick alone; the tick's size is each one's own
 libreoffice-form.pdf	1	fields made anew: text where PDFium puts it; it adds a button to the combo box, and MuPDF thins the borders and sets the text elsewhere
 bug1871353.pdf	1	free text without a look: the letters where MuPDF has them, half a point lower; PDFium draws a border and closes the gap between the words
+issue2128r.pdf	1	Chinese, not embedded: ours in Droid Sans Fallback, MuPDF's the same characters in a serif font; PDFium has no font for them here and draws nothing
+issue8372.pdf	1	Chinese, not embedded: ours in Droid Sans Fallback, MuPDF's the same characters in a serif font; PDFium has no font for them here and draws nothing
+noembed-sjis.pdf	1	Japanese, not embedded: ours in Droid Sans Fallback, MuPDF's the same characters in a serif font; PDFium has no font for them here and draws nothing

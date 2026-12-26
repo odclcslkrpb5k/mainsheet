@@ -33,13 +33,13 @@ mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 46
 mainsheet-pdf-interp::jpeg 16
 mainsheet-pdf-interp::layers 4
-mainsheet-pdf-interp::lazy 1
+mainsheet-pdf-interp::lazy 2
 mainsheet-pdf-interp::links 8
 mainsheet-pdf-interp::outline 5
 mainsheet-pdf-interp::reading 9
 mainsheet-pdf-interp::scaling 2
 mainsheet-pdf-interp::shading 11
-mainsheet-pdf-interp::standin 6
+mainsheet-pdf-interp::standin 8
 mainsheet-pdf-interp::text 33
 mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-interp::transparency 16
