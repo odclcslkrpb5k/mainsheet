@@ -72,8 +72,10 @@ What M3 established:
 - **405 known-hostile documents, 405 laughed off, now end to end.** The same 100 live malware
   samples and research corpora, through the shipped viewer and its confined helper: 1,422 pages
   rendered, none failed, no helper died ([verdicts](docs/accuracy/laugh-off.txt)).
-- **A full Letter page is on screen about 19 ms after launch** (median of 60 launches, p90
-  28–36 ms; under Xvfb with the xfwm4 window manager, measured from outside by grabbing the
+- **A full Letter page is on screen some 20 to 40 ms after launch** (medians of rounds of 20 launches;
+  measured again on 2026-12-25, when the first release and the newest did the same. Of that the page
+  takes about 4 ms once the document is open, and most of the rest is the X server's and the window
+  manager's; under Xvfb with the xfwm4 window manager, measured from outside by grabbing the
   screen). The page is rendered while the window manager maps the window, and shown on the first
   expose. The gate pins the counters behind that: one round trip to the X server before the
   window maps, and one frame presented.
@@ -139,10 +141,10 @@ What M0 established:
 | M8 | Accuracy and performance | |
 | Then | PostScript/EPS, then XPS, then EPUB | |
 
-The accuracy score is the share of test pages that match both oracles: 215 of 375 now (57%), 0
-failing. On 135 more the oracles disagree and Mainsheet sides with one or with the specification;
+The accuracy score is the share of test pages that match both oracles: 215 of 376 now (57%), 0
+failing. On 137 more the oracles disagree and Mainsheet sides with one or with the specification;
 most of those are set in fonts the document does not embed, where Mainsheet matches PDFium. The
-other 25 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
+other 24 use something not drawn yet, or cannot be read by anyone. The score grows as each milestone
 lets more pages be judged.
 
 ## Major choices

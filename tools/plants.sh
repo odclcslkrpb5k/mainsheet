@@ -284,7 +284,7 @@ plant_outline_goes_round_in_circles() {
 }
 plant_outline_shown_as_written() {
   # An entry's title reaches the window as the helper sent it.
-  sed -i 's/^                title: sanitize(&String::from_utf8_lossy(&title), MAX_TITLE),$/                title: String::from_utf8_lossy(\&title).chars().take(MAX_TITLE).collect(),/; s/^use crate::helper::{Deadlines, Fault, Helper, Spec, Started, sanitize};$/use crate::helper::{Deadlines, Fault, Helper, Spec, Started};/' crates/viewer/src/document.rs
+  sed -i 's/^                title: sanitize(&String::from_utf8_lossy(&title), MAX_TITLE),$/                title: String::from_utf8_lossy(\&title).chars().take(MAX_TITLE).collect(),/' crates/viewer/src/document.rs
 }
 plant_outline_outlives_the_viewer() {
   # Nobody ends the window when the viewer lets go of it.
@@ -317,6 +317,10 @@ plant_mark_ended_by_the_one_within() {
 plant_vertical_numbers_move_across() {
   # A number between strings moves vertical writing to the side.
   sed -i 's/^                            let down = t\.font\.as_ref()\.is_some_and(|f| f\.downwards(0)\.is_some());$/                            let down = false;/; /^                            \/\/ Code 0 stands for any: all of a font.s are written the same way\.$/d' crates/pdf-interp/src/interp/text.rs
+}
+plant_highlight_covers_the_text() {
+  # A highlight that brings no look is painted over what it marks.
+  sed -i 's/^    let blend: &\[u8\] = if kind == b"Highlight" { b"Multiply" } else { b"Normal" };$/    let blend: \&[u8] = b"Normal";/' crates/pdf-interp/src/interp/looks.rs
 }
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs

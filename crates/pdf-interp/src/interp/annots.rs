@@ -6,6 +6,7 @@ use std::rc::Rc;
 use mainsheet_pdf_syntax::{Dict, Document, Object, Page, Ref};
 use mainsheet_raster::{Exhausted, Point, Transform};
 
+use super::looks::{Look, look};
 use super::{Form, GState, Interp, XObject, number_array};
 use crate::features::Feature;
 use crate::layers::Layers;
@@ -30,7 +31,7 @@ const MAX_FIELD_DEPTH: usize = 32;
 const LEAST_SIDE: f64 = 0.001;
 
 /// A rectangle's corners: least x and y, then greatest.
-type Bounds = [f64; 4];
+pub(super) type Bounds = [f64; 4];
 
 /// The corners of `rect` in order; `None` if one is not a finite number.
 fn in_order([x0, y0, x1, y1]: [f64; 4]) -> Option<Bounds> {
@@ -130,6 +131,9 @@ impl Interp<'_, '_, '_> {
             return Ok(());
         }
         let Some(key) = self.appearance(dict) else {
+            if let Some(look) = look(self.doc, dict) {
+                return self.show_look(look, page, ctm, dict, resources);
+            }
             // A link shows only where the pointer is, and an empty field shows nothing. Anything else
             // would have been given a look by an editor.
             let blank = match dict.name(b"Subtype") {
@@ -149,15 +153,45 @@ impl Interp<'_, '_, '_> {
             self.features.add(Feature::Damaged);
             return Ok(());
         };
-        let mut place = fitted(bounds_of(bbox, &form.matrix), rect);
-        if flags(self.doc, dict) & NO_ROTATE != 0 {
-            let [left, _, _, top] = rect;
-            place = place.then(&upright(page.rotate, left, top));
-        }
-        let at = place.then(&ctm);
+        let place = fitted(bounds_of(bbox, &form.matrix), rect);
+        let at = place.then(&self.turned(page, dict, rect)).then(&ctm);
         if !at.is_finite() {
             return Ok(());
         }
+        self.aside(GState::new(at), false, |interp| interp.show_form(key, &form, resources))
+    }
+
+    /// What keeps the annotation `dict`, in `rect`, upright on a turned page, if it asks for that.
+    fn turned(&self, page: &Page, dict: &Dict, [left, _, _, top]: Bounds) -> Transform {
+        if flags(self.doc, dict) & NO_ROTATE == 0 {
+            return Transform::IDENTITY;
+        }
+        upright(page.rotate, left, top)
+    }
+
+    /// Shows an annotation without an appearance as it would look with one.
+    fn show_look(
+        &mut self,
+        look: Look,
+        page: &Page,
+        ctm: Transform,
+        dict: &Dict,
+        resources: &Rc<Resources>,
+    ) -> Result<(), Exhausted> {
+        let Look { content, bounds, resources: own } = look;
+        // Written and read: once for each byte.
+        self.budget.spend_usize(content.len())?;
+        let own = Resources::new(self.doc, Some(&own), &mut self.budget)?;
+        let form = Form {
+            data: content.into_bytes(),
+            matrix: Transform::IDENTITY,
+            bbox: Some(bounds),
+            resources: Some(Rc::new(own)),
+            group: None,
+        };
+        let at = self.turned(page, dict, bounds).then(&ctm);
+        // It is no object of the document's.
+        let key = Ref { num: 0, generation: u16::MAX };
         self.aside(GState::new(at), false, |interp| interp.show_form(key, &form, resources))
     }
 

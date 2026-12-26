@@ -146,7 +146,8 @@ fn what_carries_no_appearance_is_named_unless_nothing_is_missing() {
         assert_eq!(at(&r, 110, 110), PAPER);
         r.features.contains(Feature::Annotations)
     };
-    assert!(named("/Subtype /Ink /InkList [[0 0 9 9]]"));
+    assert!(named("/Subtype /FreeText /Contents (text)"));
+    assert!(named("/Subtype /Ink"));
     assert!(named("/Subtype /Widget /FT /Tx /T (a) /V (text)"));
     assert!(named("/Subtype /Widget /T (a) /Parent << /FT /Tx /V (text) >>"));
     assert!(named("/Subtype /Widget /FT /Tx /T (a) /MK << /BC [0] >>"));
@@ -211,4 +212,45 @@ fn a_form_that_wants_its_fields_made_anew_is_named() {
     assert!(asks("/NeedAppearances true"));
     assert!(!asks("/NeedAppearances false"));
     assert!(!asks(""));
+}
+
+#[test]
+fn lines_and_marks_without_an_appearance_are_given_one() {
+    let look = |entries: &str| {
+        let r = annotated("", "0.5 1 1 rg 0 0 612 792 re f", &format!("<< {entries} >>"), &[]);
+        assert!(r.features.is_empty(), "{entries}: {}", r.features);
+        r
+    };
+    let page = [128, 255, 255];
+    // A red line 10 wide within the rectangle, around blue.
+    let r = look("/Subtype /Square /Rect [100 100 200 200] /C [1 0 0] /IC [0 0 1] /BS << /W 10 >>");
+    assert_eq!([at(&r, 99, 150), at(&r, 105, 150), at(&r, 150, 150)], [page, RED, BLUE]);
+    // A circle leaves the corners; no colour for the line, none for the inside.
+    let r = look("/Subtype /Circle /Rect [100 100 200 200] /C [] /IC [0 1 0]");
+    assert_eq!([at(&r, 150, 150), at(&r, 105, 105), at(&r, 103, 150)], [GREEN, page, GREEN]);
+    let r = look("/Subtype /Circle /Rect [100 100 200 200]");
+    assert_eq!(at(&r, 150, 150), page);
+    assert!(at(&r, 100, 150)[1] < 10, "a black line, but for its smooth edge");
+    // Ink reaches half its width past the rectangle around its points.
+    let r = look(
+        "/Subtype /Ink /Rect [100 100 200 100] /C [1 0 0] /Border [0 0 8] /InkList [[100 100 200 100] [5]]",
+    );
+    assert_eq!([at(&r, 150, 102), at(&r, 150, 97), at(&r, 150, 105)], [RED, RED, page]);
+    // Marks on two pieces of text: a highlight lets the page through, as Multiply does.
+    let quads = "/QuadPoints [100 120 200 120 100 100 200 100 100 90 150 90 100 70 150 70]";
+    let r = look(&format!("/Subtype /Highlight {quads}"));
+    assert_eq!(
+        [at(&r, 190, 110), at(&r, 140, 80), at(&r, 190, 80)],
+        [[128, 255, 0], [128, 255, 0], page]
+    );
+    let r = look(&format!("/Subtype /StrikeOut {quads} /C [1 0 0]"));
+    assert_eq!([at(&r, 150, 115), at(&r, 190, 80)], [page; 2]);
+    assert!(at(&r, 150, 110) != page && at(&r, 120, 80) != page);
+}
+
+#[test]
+fn waves_across_an_endless_line_end() {
+    let quad = "0 9000000000 9000000000 9000000000 0 0 9000000000 0 ".repeat(200);
+    let r = annotated("", "", &format!("<< /Subtype /Squiggly /QuadPoints [{quad}] >>"), &[]);
+    assert!(r.work < 1 << 27);
 }

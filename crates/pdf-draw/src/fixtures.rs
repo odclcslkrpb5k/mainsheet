@@ -315,6 +315,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     transfer_functions(&mut v);
     annotations(&mut v);
     layers(&mut v);
+    looks(&mut v);
     faxes(&mut v);
     jbig2s(&mut v);
     jpxs(&mut v);
@@ -1395,6 +1396,42 @@ fn annotations(v: &mut Vec<Fixture>) {
             ),
             form("", "1 g 0 0 40 20 re f 0 g 10 5 20 10 re f"),
         ],
+    });
+}
+
+/// Annotations that bring no appearance and are given one: each kind, in its own colours and in the usual
+/// ones, with its line's width and dashes, at half opacity, and one that hides nothing under it.
+fn looks(v: &mut Vec<Fixture>) {
+    let mut annots = String::new();
+    let quad = |x: u32, y: u32| {
+        let (right, top) = (x + 70, y + 14);
+        format!(
+            "/QuadPoints [{x} {top} {right} {top} {x} {y} {right} {y}] /Rect [{x} {y} {right} {top}]"
+        )
+    };
+    let mut add = |more: String| put(&mut annots, format_args!("<< /Type /Annot {more} >> "));
+    add("/Subtype /Square /Rect [10 200 80 240] /C [0.8 0 0] /IC [1 0.9 0.6] /BS << /W 4 >>"
+        .to_owned());
+    add("/Subtype /Square /Rect [90 200 160 240]".to_owned());
+    add("/Subtype /Square /Rect [170 200 240 240] /C [0 0.5 0] /IC [0.5] /CA 0.5 /BS << /W 3 /S /D /D [6 3] >>".to_owned());
+    add("/Subtype /Circle /Rect [10 150 80 190] /C [0 0 0.8] /Border [0 0 3 [4 2]]".to_owned());
+    add("/Subtype /Circle /Rect [90 150 160 190] /IC [0 0.3 0.6 0.1] /BS << /W 0 >>".to_owned());
+    add("/Subtype /Ink /Rect [170 150 240 190] /C [0.6 0 0.6] /BS << /W 5 >> /InkList [[172 152 200 188 210 160 238 180] [172 185 190 185]]".to_owned());
+    for (x, y, more) in [
+        (10, 120, "/Subtype /Highlight"),
+        (90, 120, "/Subtype /Highlight /C [0.6 1 0.6] /CA 0.5"),
+        (10, 90, "/Subtype /Underline /C [1 0 0]"),
+        (90, 90, "/Subtype /StrikeOut"),
+        (170, 90, "/Subtype /Squiggly /C [0 0.5 0]"),
+    ] {
+        add(format!("{more} {}", quad(x, y)));
+    }
+    v.push(Fixture {
+        name: "annotation-looks.pdf",
+        page: format!("/MediaBox [0 0 252 252] /Resources << >> /Annots [{annots}]"),
+        content: "0.7 0.85 1 rg 0 215 252 10 re f 0 160 252 10 re f 40 80 60 60 re f 0 g 0 126 252 3 re f"
+            .to_owned(),
+        objects: Vec::new(),
     });
 }
 

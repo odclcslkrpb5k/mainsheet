@@ -239,7 +239,8 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   program that asks cannot be dumped and goes when the viewer does. `--render` and `--check` do not ask.
 - Annotations (M7, `interp/annots.rs`): the normal appearance each carries (`/AP /N`), fitted to its
   rectangle and painted over the page, form fields last. Hidden ones and popups are left out; links show
-  nothing, as in both oracles. No script runs and no form is filled in: one that carries no appearance,
+  nothing, as in both oracles. Squares, circles, ink and marks on text that carry none are given PDFium's
+  (`interp/looks.rs`, M8). No script runs and no form is filled in: any other that carries no appearance,
   or a form that wants its fields made anew (`/NeedAppearances`), is named in the title.
 - Layers (M8, `layers.rs`; optional content, §8.11) show or not as the document's default configuration says
   and as a layer says of itself, where the configuration asks for that; `/AllOn`, `/AnyOff`, `/AllOff` and

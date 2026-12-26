@@ -25,7 +25,6 @@ places: mesh_vertices_uncharged > 3
 places: path_default_not_finite > 2
 places: unsafe_crate_unreviewed > 2
 places: wrong_password_accepted > 2
-places: outline_shown_as_written > 2
 
 # The one in place rewrites what the other matches.
 strand: misspelled_lint > lint_without_canary
@@ -183,6 +182,7 @@ search_stops_at_the_last_page|keys and mouse (under Xvfb)|the next place is on
 hidden_text_is_read|tests|hidden_text_is_not_read_and_what_follows_it_stays_in_its_place
 mark_ended_by_the_one_within|tests|marks_end_where_they_should
 vertical_numbers_move_across|tests|vertical_writing_runs_down_from_the_middle_top_of_each_letter
+highlight_covers_the_text|tests|lines_and_marks_without_an_appearance_are_given_one
 password_in_a_message|tests|a_password_goes_in_pieces_and_comes_out_whole
 wrong_password_not_asked_again|asking for a password (under Xvfb)|does not say that the password was wrong
 window_outlives_the_viewer|asking for a password (under Xvfb)|the window outlived the viewer

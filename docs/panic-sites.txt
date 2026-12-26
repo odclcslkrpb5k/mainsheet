@@ -16,6 +16,8 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-25, looks of annotations (3 sites): show_look drops maps, as `annotation` beside it does.
+#
 # Reviewed 2026-12-25, vertical writing (6 sites for 3): the sort of a font's widths by CID, an integer, is
 # compiled once for /W and once for /W2.
 #
@@ -385,6 +387,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::apply_state -> cor
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::annotation::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::draw_cell::{closure#1}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::masked::{closure#2}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::aside::<<mainsheet_pdf_interp::interp::Interp>::show_look::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::device_colour -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::draw_cell -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
@@ -426,6 +429,8 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::read_tiling -> cor
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::read_tiling -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::seen -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show_look -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show_look -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through <alloc::vec::Vec>::push)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::text_operator -> core::option::unwrap_failed (through core::ptr::drop_glue)
