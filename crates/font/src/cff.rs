@@ -244,6 +244,8 @@ pub struct Font<D> {
     encoding: Vec<u16>,
     matrix: [f64; 6],
     cid: bool,
+    /// It is the outlines of an OpenType font.
+    wrapped: bool,
 }
 
 /// The CFF data inside `data`: itself, or an OpenType font's `CFF ` table. Returns its start.
@@ -345,6 +347,7 @@ impl<D: AsRef<[u8]>> Font<D> {
             encoding: vec![0; 256],
             matrix,
             cid,
+            wrapped: base != 0,
         };
         if cid {
             font.cids = font
@@ -433,6 +436,12 @@ impl<D: AsRef<[u8]>> Font<D> {
         codes
     }
 
+    /// Whether it came in an OpenType font.
+    #[must_use]
+    pub fn is_wrapped(&self) -> bool {
+        self.wrapped
+    }
+
     /// Whether this is a CID-keyed font (glyphs chosen by CID, not name).
     #[must_use]
     pub fn is_cid(&self) -> bool {
@@ -462,11 +471,12 @@ impl<D: AsRef<[u8]>> Font<D> {
         self.encoding.get(usize::from(code)).copied().filter(|&g| g != 0)
     }
 
-    /// The glyph for `cid` (0 is the missing glyph's, always glyph 0): through the charset in a CID-keyed font; a font that is not
-    /// CID-keyed, used as a CID font, takes CIDs as glyph indices.
+    /// The glyph for `cid` (0 is the missing glyph's, always glyph 0): through the charset in a CID-keyed font.
+    /// One that is not CID-keyed, used as a CID font, takes CIDs as glyph indices; so does one in an OpenType
+    /// wrapper, as `FreeType` and so both `MuPDF` and `PDFium` have it.
     #[must_use]
     pub fn glyph_by_cid(&self, cid: u16) -> Option<u16> {
-        if self.cid && cid != 0 {
+        if self.cid && !self.wrapped && cid != 0 {
             self.cids.get(&cid).copied()
         } else {
             (cid < self.glyph_count()).then_some(cid)
@@ -602,10 +612,10 @@ fn read_fd_select(data: &[u8], at: usize, glyphs: usize) -> Result<Vec<u8>, Erro
                 bounds.push((usize::from(r.u16_be()?), r.u8()?));
             }
             let sentinel = usize::from(r.u16_be()?).min(glyphs);
-            // The first range starts at glyph 0 and each starts after the last (TN 5176,
-            // §19): so the ranges are disjoint and filling them is linear in the glyphs.
+            // Each range starts after the last (TN 5176, §19): so they are disjoint and filling them is
+            // linear in the glyphs. The first should start at glyph 0; glyphs before it have the first DICT.
             let increasing = bounds.windows(2).all(|w| matches!(w, [a, b] if a.0 < b.0));
-            if bounds.first().is_some_and(|b| b.0 != 0) || !increasing {
+            if !increasing {
                 return Err(Error::Malformed);
             }
             for (i, &(start, fd)) in bounds.iter().enumerate() {

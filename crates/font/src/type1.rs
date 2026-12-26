@@ -151,11 +151,12 @@ impl Font {
     pub fn parse(data: &[u8], clear_len: Option<usize>) -> Result<Self, Error> {
         // A PFB file: segments with six-byte headers. Joined, they make the same layout.
         let joined;
-        let data = if data.first() == Some(&0x80) {
+        let (data, clear_len) = if data.first() == Some(&0x80) {
             joined = pfb_body(data)?;
-            &joined[..]
+            // What the length counts, with the headers or without, nobody can tell.
+            (&joined[..], None)
         } else {
-            data
+            (data, clear_len)
         };
         let start = match clear_len.filter(|&l| l > 0 && l < data.len()) {
             Some(l) => l,
@@ -345,7 +346,8 @@ fn pfb_body(data: &[u8]) -> Result<Vec<u8>, Error> {
         ))
         .map_err(|_e| Error::Truncated)?;
         let start = at.saturating_add(6);
-        let end = start.checked_add(len).ok_or(Error::Truncated)?;
+        // The last may promise more than there is.
+        let end = start.checked_add(len).ok_or(Error::Truncated)?.min(data.len());
         out.extend_from_slice(data.get(start..end).ok_or(Error::Truncated)?);
         at = end;
     }

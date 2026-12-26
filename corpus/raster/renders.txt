@@ -46,11 +46,11 @@ soft-masks.pdf 150 488ffa3aba03244b
 transfer-functions.pdf 72 93f81880b7172f11
 transfer-functions.pdf 150 076e63d689f3957c
 annotations.pdf 72 9a4be94ac59db647
-annotations.pdf 150 920b052e3b57514e
+annotations.pdf 150 309fb49bbd47787a
 layers.pdf 72 91d084969f90dcb8
 layers.pdf 150 19e582edaa71b43f
 annotation-looks.pdf 72 283dcf2241a269eb
-annotation-looks.pdf 150 d44e083802d7d371
+annotation-looks.pdf 150 fafa60da2c38a435
 images-fax.pdf 72 903359d561c1f793
 images-fax.pdf 150 785696eca7b6afa5
 images-jbig2.pdf 72 432830c0395e0a51

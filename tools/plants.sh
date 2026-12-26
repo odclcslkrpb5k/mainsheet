@@ -412,7 +412,7 @@ plant_layer_opacity_lost() {
 }
 plant_blend_over_bare_paper() {
   # A page in any mode but Multiply, which cannot tell, blends with the white it is drawn on.
-  sed -i 's/^            self\.paper_matters |= b != Blend::Normal \&\& /            self.paper_matters |= b == Blend::Multiply \&\& /' crates/pdf-interp/src/interp.rs
+  sed -i 's/^                b != Blend::Normal \&\& !self\.page_done/                b == Blend::Multiply \&\& !self.page_done/' crates/pdf-interp/src/interp.rs
 }
 plant_group_opacity_twice() {
   # What a group paints takes the opacity the group is shown with, and then so does the group.
@@ -697,4 +697,27 @@ plant_respawns_unbounded() {
 }
 plant_framebuffer_unsealed() {
   sed -i '/^    sys::add_seals(fd.as_raw_fd(), FRAMEBUFFER_SEALS)?;$/d' crates/sandbox/src/memfd.rs
+}
+plant_references_in_a_list_unread() {
+  # The parameters of a list of filters are read only where the whole list is a reference.
+  sed -i 's/if items\.iter()\.any(is_reference) =>/if items.is_empty() \&\& items.iter().any(is_reference) =>/' crates/pdf-syntax/src/document.rs
+}
+plant_annotations_blend_with_nothing() {
+  sed -i '/^        self\.pixmap\.lay_on(Rgb::WHITE);$/d' crates/pdf-interp/src/interp.rs
+}
+plant_uncoloured_lines_keep_their_colour() {
+  sed -i '/^                self\.gs\.stroke = self\.gs\.fill\.clone();$/d' crates/pdf-interp/src/interp.rs
+}
+plant_hairline_by_the_area() {
+  # The square root of the two scales' product: a pixel wide only where they are equal.
+  sed -i 's/f64::midpoint(ctm\.a\.hypot(ctm\.b), ctm\.c\.hypot(ctm\.d))/(ctm.a.hypot(ctm.b) * ctm.c.hypot(ctm.d)).sqrt()/' crates/raster/src/stroke.rs
+}
+plant_type3_pictures_grown() {
+  sed -i 's/if self\.type3_depth > 0 { self\.gs\.ctm } else/if self.type3_depth > 1 { self.gs.ctm } else/' crates/pdf-interp/src/interp.rs
+}
+plant_empty_text_clip_shows_all() {
+  sed -i 's/if t\.render >= 4 \&\& !string\.is_empty()/if t.render >= 8 \&\& !string.is_empty()/' crates/pdf-interp/src/interp/text.rs
+}
+plant_first_of_a_collection_unread() {
+  sed -i 's/^        if version == COLLECTION {$/        if version == COLLECTION \&\& bytes.is_empty() {/' crates/font/src/truetype.rs
 }

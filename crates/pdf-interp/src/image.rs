@@ -239,9 +239,9 @@ pub(crate) enum Unread {
     Invalid,
 }
 
-/// Reads an entry by its full name or, in an inline image, its abbreviation (§8.9.7).
+/// Reads an entry by its abbreviation (§8.9.7), which only inline images have, or else its full name.
 fn entry(doc: &Document<'_>, dict: &Dict, full: &[u8], short: &[u8]) -> Option<Object> {
-    let value = dict.get(full).or_else(|| dict.get(short))?;
+    let value = dict.get(short).or_else(|| dict.get(full))?;
     doc.resolve(value).ok().filter(|v| !matches!(v, Object::Null))
 }
 

@@ -776,7 +776,7 @@ fn a_font_dict_matrix_comes_before_the_top_one() {
 }
 
 #[test]
-fn fdselect_ranges_must_start_at_zero_and_increase() {
+fn fdselect_ranges_must_increase() {
     let line = |dx: i16, dy: i16| vec![cs(&[&n(dx), &n(dy), RLINETO, RETURN])];
     let parse = |fd_select: Vec<u8>| {
         Font::parse(assemble(&Spec {
@@ -788,9 +788,9 @@ fn fdselect_ranges_must_start_at_zero_and_increase() {
     };
     // Format 3 with ranges starting 0, 2: read.
     assert!(parse(vec![3, 0, 2, 0, 0, 1, 0, 2, 0, 0, 4]).is_ok());
-    // Starting at 1, or going back from 2 to 0 (each range refilled what came before: a
-    // quadratic read), refused.
-    assert_eq!(parse(vec![3, 0, 2, 0, 1, 1, 0, 2, 0, 0, 4]).err(), Some(Error::Malformed));
+    // Starting at 1: glyph 0 goes by the first DICT.
+    assert!(parse(vec![3, 0, 2, 0, 1, 1, 0, 2, 0, 0, 4]).is_ok());
+    // Going back from 2 to 0 (each range refilled what came before: a quadratic read), refused.
     assert_eq!(parse(vec![3, 0, 3, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 4]).err(), Some(Error::Malformed));
 }
 

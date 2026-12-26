@@ -200,6 +200,12 @@ impl Pixmap {
     /// This pixmap laid on `paper`: opaque everywhere.
     #[must_use]
     pub fn on_paper(mut self, paper: Rgb) -> Self {
+        self.lay_on(paper);
+        self
+    }
+
+    /// Lays what is drawn on `paper`; there it stays, and what is drawn next is drawn on both.
+    pub fn lay_on(&mut self, paper: Rgb) {
         if let Some(opacity) = self.opacity.take() {
             for (px, a) in self.data.as_chunks_mut::<3>().0.iter_mut().zip(opacity) {
                 for (d, p) in px.iter_mut().zip(paper.0) {
@@ -207,7 +213,6 @@ impl Pixmap {
                 }
             }
         }
-        self
     }
 
     /// The device pixels this pixmap holds.

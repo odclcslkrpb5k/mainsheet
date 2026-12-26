@@ -3,7 +3,7 @@
 //! document are read by `mainsheet-font`; a font that embeds none is drawn with a bundled
 //! stand-in ([`crate::standin`]), and says so.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -327,14 +327,11 @@ pub(crate) struct Programs {
 /// A program read, or `None` when it could not be.
 type Read = Option<Rc<Program>>;
 
-/// How a program stream is read: the same bytes read another way are another program.
+/// What a program is read for: a font of one-byte codes has no use for one keyed by CIDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Reading {
-    TrueType,
-    /// A simple font's `FontFile3`: CFF if not CID-keyed, else OpenType.
-    SimpleCff,
-    CidCff,
-    Type1,
+    Simple,
+    Cid,
 }
 
 /// What a range of a `CMap` costs to unpack and to put in its place. Measured: 160 ns at most, where two
@@ -402,15 +399,20 @@ impl Programs {
         Some(Rc::new(Program::StandIn(StandIn::new(face, choice))))
     }
 
-    /// The program at `key` of `descriptor`, read `how`, once per stream object.
-    fn get(
+    /// The program embedded for a font (`descriptor`'s `FontFile`, `FontFile2` or `FontFile3`), read once
+    /// per stream object. What kind it is, its bytes say: the key it is under is wrong too often.
+    fn embedded(
         &self,
         doc: &Document<'_>,
         descriptor: Option<&Dict>,
-        key: &[u8],
         how: Reading,
     ) -> Option<Rc<Program>> {
-        let object = descriptor?.get(key)?;
+        let keys: [&[u8]; 3] = [b"FontFile2", b"FontFile3", b"FontFile"];
+        keys.into_iter().find_map(|key| self.get(doc, descriptor?.get(key)?, how))
+    }
+
+    /// The program that `object` holds.
+    fn get(&self, doc: &Document<'_>, object: &Object, how: Reading) -> Option<Rc<Program>> {
         let id = if let Object::Ref(r) = object { Some((*r, how)) } else { None };
         if let Some(found) = id.and_then(|id| self.read.try_borrow().ok()?.get(&id).cloned()) {
             return found;
@@ -418,47 +420,26 @@ impl Programs {
         let Object::Stream(s) = doc.resolve(object).ok()? else { return None };
         let data = doc.stream_data(&s).data;
         self.decoded.set(self.decoded.get().saturating_add(data.len()));
-        // Some writers put an OpenType font with CFF outlines where a TrueType one belongs.
-        let how = if how == Reading::TrueType && data.starts_with(b"OTTO") {
-            Reading::SimpleCff
-        } else {
-            how
-        };
-        let program = match how {
-            Reading::TrueType => TrueType::parse(data).ok().map(Program::TrueType),
-            Reading::SimpleCff => match Cff::parse(data.clone()) {
-                Ok(c) if !c.is_cid() => Some(Program::Cff(c)),
-                _ => TrueType::parse(data).ok().map(Program::TrueType),
-            },
-            Reading::CidCff => Cff::parse(data).ok().map(Program::Cff),
-            Reading::Type1 => {
-                let clear = s
-                    .dict
-                    .get(b"Length1")
-                    .and_then(Object::as_int)
-                    .and_then(|l| usize::try_from(l).ok());
+        let program = match data.as_slice() {
+            // A Type 1 font as text, or in the segments of a PFB file.
+            [b'%', b'!', ..] | [0x80, ..] => {
+                let clear = s.dict.get(b"Length1").and_then(Object::as_int);
+                let clear = clear.and_then(|l| usize::try_from(l).ok());
                 Type1::parse(&data, clear).ok().map(Program::Type1)
             }
-        }
-        .map(Rc::new);
+            // CFF, in an OpenType font or by itself: its major version comes first.
+            [b'O', b'T', b'T', b'O', ..] | [1, ..] => match Cff::parse(data) {
+                Ok(c) if how == Reading::Cid || !c.is_cid() => Some(Program::Cff(c)),
+                _ => None,
+            },
+            _ => TrueType::parse(data).ok().map(Program::TrueType),
+        };
+        let program = program.map(Rc::new);
         if let (Some(id), Ok(mut read)) = (id, self.read.try_borrow_mut()) {
             read.insert(id, program.clone());
         }
         program
     }
-}
-
-/// A simple font's embedded program: TrueType (`FontFile2`), CFF or OpenType (`FontFile3`), or
-/// Type 1 (`FontFile`).
-fn embedded_program(
-    doc: &Document<'_>,
-    programs: &Programs,
-    descriptor: Option<&Dict>,
-) -> Option<Rc<Program>> {
-    programs
-        .get(doc, descriptor, b"FontFile2", Reading::TrueType)
-        .or_else(|| programs.get(doc, descriptor, b"FontFile3", Reading::SimpleCff))
-        .or_else(|| programs.get(doc, descriptor, b"FontFile", Reading::Type1))
 }
 
 /// What `font` (a simple font, or a composite one's CID font) says of the font it means, for
@@ -492,7 +473,7 @@ impl LoadedFont {
         let descriptor = descriptor.as_ref().and_then(Object::as_dict);
         let wanted = wanted(doc, font, descriptor);
         // The embedded program: TrueType (FontFile2), or CFF or OpenType (FontFile3).
-        let program = embedded_program(doc, programs, descriptor).or_else(|| {
+        let program = programs.embedded(doc, descriptor, Reading::Simple).or_else(|| {
             features.add(Feature::FontSubstituted);
             programs.stand_in(&wanted)
         });
@@ -505,10 +486,16 @@ impl LoadedFont {
         } else {
             Base::Standard
         };
+        let selector = if let Some(Program::TrueType(program)) = program.as_deref() {
+            let names = OnceCell::new();
+            Some(Selector { program, base, differences: &differences, symbolic, names })
+        } else {
+            None
+        };
         let mut glyphs = vec![None; 256];
         for (code, slot) in (0u8..=255).zip(glyphs.iter_mut()) {
             *slot = match program.as_deref() {
-                Some(Program::TrueType(tt)) => select(tt, code, base, &differences, symbolic),
+                Some(Program::TrueType(_)) => selector.as_ref().and_then(|s| s.glyph(code)),
                 Some(Program::Cff(c)) => select_cff(c, code, base, &differences),
                 Some(Program::Type1(t)) => select_type1(t, code, base, &differences),
                 Some(Program::StandIn(s)) => {
@@ -534,6 +521,11 @@ impl LoadedFont {
                 .and_then(|w| doc.resolve(w).ok())
                 .and_then(|w| w.as_number());
             let glyph = glyphs.get(usize::from(code)).copied().flatten();
+            // A stand-in without the glyph leaves a space's room.
+            let glyph = glyph.or_else(|| match program.as_deref() {
+                Some(Program::StandIn(s)) if listed.is_none() => s.by_unicode(u32::from(b' ')),
+                _ => None,
+            });
             let mut from_program = || program.as_deref()?.advance(glyph?, &mut fuel);
             *slot = from_list
                 .or(missing.filter(|_| listed.is_some()))
@@ -575,11 +567,7 @@ impl LoadedFont {
         let cid_font = cid_font.as_dict()?;
         let descriptor = cid_font.get(b"FontDescriptor").and_then(|d| doc.resolve(d).ok());
         let descriptor = descriptor.as_ref().and_then(Object::as_dict);
-        let embedded = match cid_font.name(b"Subtype") {
-            Some(b"CIDFontType2") => programs.get(doc, descriptor, b"FontFile2", Reading::TrueType),
-            Some(b"CIDFontType0") => programs.get(doc, descriptor, b"FontFile3", Reading::CidCff),
-            _ => None,
-        };
+        let embedded = programs.embedded(doc, descriptor, Reading::Cid);
         let program = embedded.or_else(|| {
             features.add(Feature::FontSubstituted);
             programs.stand_in(&wanted(doc, cid_font, descriptor))
@@ -591,6 +579,10 @@ impl LoadedFont {
             program.as_deref(),
             cid_font.get(b"CIDToGIDMap").and_then(|m| doc.resolve(m).ok()),
         ) {
+            // One with charset of its own goes by that; any other by the map, if there is one.
+            (Some(Program::Cff(c)), Some(Object::Stream(s))) if c.is_wrapped() || !c.is_cid() => {
+                CidToGlyph::Table(doc.stream_data(&s).data)
+            }
             (Some(Program::Cff(_)), _) => CidToGlyph::Program,
             (Some(Program::StandIn(_)), _) => {
                 let said = font.get(b"ToUnicode").and_then(|t| doc.resolve(t).ok());
@@ -859,58 +851,81 @@ impl LoadedFont {
     }
 }
 
-/// The glyph `code` selects in a TrueType program (§9.6.6.4).
-fn select(
-    tt: &TrueType<Vec<u8>>,
-    code: u8,
+/// The encoding of a simple TrueType font (§9.6.6.4): what its dictionary says, and what its program has.
+struct Selector<'a> {
+    program: &'a TrueType<Vec<u8>>,
     base: Option<Base>,
-    differences: &BTreeMap<u8, Vec<u8>>,
+    differences: &'a BTreeMap<u8, Vec<u8>>,
     symbolic: bool,
-) -> Option<u16> {
-    let has = |k: CmapKind| tt.cmaps().any(|c| c == k);
-    // The glyph name the encoding gives the code: a difference, else the base encoding (for a
-    // non-symbolic font, Standard if none is named).
-    let name = || -> Option<String> {
-        if let Some(n) = differences.get(&code) {
+    /// The names its glyphs have, looked for only where its character maps do not suffice.
+    names: OnceCell<BTreeMap<&'a [u8], u16>>,
+}
+
+impl Selector<'_> {
+    fn has(&self, kind: CmapKind) -> bool {
+        self.program.cmaps().any(|c| c == kind)
+    }
+
+    /// The name of the glyph that the encoding gives `code`: a difference, else the base encoding (for a
+    /// non-symbolic font, Standard if none is named).
+    fn name(&self, code: u8) -> Option<String> {
+        if let Some(n) = self.differences.get(&code) {
             return Some(String::from_utf8_lossy(n).into_owned());
         }
-        let base = base.or(if symbolic { None } else { Some(Base::Standard) })?;
+        let base = self.base.or(if self.symbolic { None } else { Some(Base::Standard) })?;
         base.glyph(code).map(str::to_owned)
-    };
-    if !symbolic
-        && has(CmapKind::WindowsUnicode)
-        && let Some(u) = name().as_deref().and_then(encoding::unicode)
-        && let Some(g) = [CmapKind::WindowsUnicode, CmapKind::Unicode]
-            .into_iter()
-            .find_map(|kind| tt.lookup(kind, u))
-    {
-        return Some(g);
     }
-    let mac = || {
-        let mac = match (base, differences.contains_key(&code)) {
-            (None, false) => Some(code),
-            _ => name().as_deref().and_then(|n| Base::MacRoman.code_of(n)),
-        };
-        mac.and_then(|c| tt.lookup(CmapKind::MacRoman, u32::from(c)))
-    };
-    let windows_symbol = || {
-        [0u32, 0xF000, 0xF100, 0xF200]
-            .into_iter()
-            .find_map(|high| tt.lookup(CmapKind::WindowsSymbol, high | u32::from(code)))
-    };
-    // A symbolic font tries (3,0) before (1,0); a non-symbolic one (1,0) first (§9.6.6.4).
-    let found =
-        if symbolic { windows_symbol().or_else(mac) } else { mac().or_else(windows_symbol) };
-    if found.is_some() {
-        return found;
-    }
-    for kind in [CmapKind::WindowsUnicode, CmapKind::Unicode] {
-        if let Some(g) = tt.lookup(kind, u32::from(code)) {
-            return Some(g);
+
+    /// The glyph `code` selects.
+    fn glyph(&self, code: u8) -> Option<u16> {
+        let unicode = self.has(CmapKind::WindowsUnicode) || self.has(CmapKind::Unicode);
+        // One that is called symbolic and yet names an encoding goes by that, if its program can.
+        let says = matches!(self.base, Some(Base::WinAnsi | Base::MacRoman));
+        let by_name = !self.symbolic || (says && self.differences.is_empty() && unicode);
+        let name = self.name(code);
+        if by_name && let Some(u) = name.as_deref().and_then(encoding::unicode) {
+            let kinds = [CmapKind::WindowsUnicode, CmapKind::Unicode];
+            if let Some(g) = kinds.into_iter().find_map(|kind| self.program.lookup(kind, u)) {
+                return Some(g);
+            }
         }
+        // Its symbols may be found by the characters they are named after.
+        let named_symbol = || {
+            let u = name.as_deref().and_then(encoding::unicode).filter(|_| !self.symbolic)?;
+            self.program.lookup(CmapKind::WindowsSymbol, u)
+        };
+        let mac = || {
+            let mac = match (self.base, self.differences.contains_key(&code)) {
+                (None, false) => Some(code),
+                _ => name.as_deref().and_then(|n| Base::MacRoman.code_of(n)),
+            };
+            mac.and_then(|c| self.program.lookup(CmapKind::MacRoman, u32::from(c)))
+        };
+        let windows_symbol = || {
+            [0u32, 0xF000, 0xF100, 0xF200].into_iter().find_map(|high| {
+                self.program.lookup(CmapKind::WindowsSymbol, high | u32::from(code))
+            })
+        };
+        // A symbolic font tries (3,0) before (1,0); a non-symbolic one (1,0) first (§9.6.6.4).
+        let mapped = if self.symbolic {
+            windows_symbol().or_else(mac)
+        } else {
+            mac().or_else(named_symbol).or_else(windows_symbol)
+        };
+        let by_its_name = || {
+            let names = self.names.get_or_init(|| self.program.names());
+            names.get(name.as_deref()?.as_bytes()).copied().filter(|g| *g != 0)
+        };
+        let by_code = || {
+            let kinds = [CmapKind::WindowsUnicode, CmapKind::Unicode];
+            kinds.into_iter().find_map(|kind| self.program.lookup(kind, u32::from(code)))
+        };
+        // No usable map: by convention the code is the glyph index.
+        let as_it_is = || {
+            let none = self.program.cmaps().next().is_none();
+            none.then(|| u16::from(code)).filter(|&g| g < self.program.glyph_count() && g != 0)
+        };
+        // The first glyph is what a font shows for a code it has nothing for.
+        mapped.or_else(by_its_name).or_else(by_code).or_else(as_it_is).or(Some(0))
     }
-    // No usable map: by convention the code is the glyph index.
-    (tt.cmaps().next().is_none())
-        .then(|| u16::from(code))
-        .filter(|&g| g < tt.glyph_count() && g != 0)
 }

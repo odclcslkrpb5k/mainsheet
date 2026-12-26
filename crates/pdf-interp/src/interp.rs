@@ -321,6 +321,8 @@ fn interpreter<'d, 'a, 'm>(
         image_room: MAX_CACHED_IMAGE_BYTES,
         origin,
         paper_matters: false,
+        page_done: false,
+        usual_font: None,
         layers: Layers::of(doc),
         marks: Marks::default(),
         reading: None,
@@ -565,6 +567,10 @@ struct Interp<'d, 'a, 'm> {
     /// group of its own, laid on the paper last (§11.4.7), so what is bare does not blend. The page
     /// has to be drawn on a clear sheet instead, and this drawing of it ends.
     paper_matters: bool,
+    /// The page's own content is drawn, and lies on the paper.
+    page_done: bool,
+    /// The font for text whose own the document does not have, once asked for.
+    usual_font: Option<Rc<LoadedFont>>,
     layers: Layers,
     marks: Marks,
     /// The page is read, not drawn: what its text says goes here, and nothing is painted.
@@ -640,6 +646,9 @@ impl Interp<'_, '_, '_> {
         // What the content left open (saves, a clip, a text object) does not reach the annotations.
         self.gs = start;
         self.stack.clear();
+        // Those are laid on the finished page: what blends there blends with the paper too.
+        self.pixmap.lay_on(Rgb::WHITE);
+        self.page_done = true;
         self.annotations(page, self.gs.ctm, &resources)
     }
 
@@ -719,7 +728,12 @@ impl Interp<'_, '_, '_> {
                 }
             }
             // A Type 3 glyph's metrics: d1 makes it uncoloured; d0 changes nothing (the wildcard).
-            b"d1" => self.uncolored = self.type3_depth > 0,
+            b"d1" if self.type3_depth > 0 => {
+                self.uncolored = true;
+                // That colour is the text's, for lines as for areas.
+                self.gs.stroke = self.gs.fill.clone();
+                self.gs.stroke_alpha = self.gs.fill_alpha;
+            }
             // XObjects, shadings, images (§8.8, §8.7.4.2, §8.9).
             b"Do" => {
                 if let Some(name) = last_name(o) {
@@ -1240,7 +1254,8 @@ impl Interp<'_, '_, '_> {
         }
         if let Some(b) = params.blend {
             self.gs.blend = b;
-            self.paper_matters |= b != Blend::Normal && self.pixmap.shows_paper();
+            self.paper_matters |=
+                b != Blend::Normal && !self.page_done && self.pixmap.shows_paper();
         }
         if let Some(a) = params.stroke_alpha {
             self.gs.stroke_alpha = a;
@@ -1516,10 +1531,16 @@ impl Interp<'_, '_, '_> {
         })
     }
 
+    /// Where an image goes: onto whole pixels, but for the pictures that a Type 3 font's letters are made of.
+    /// A pixel more on each side would make bold of those. (As `MuPDF`.)
+    fn image_place(&self) -> Transform {
+        if self.type3_depth > 0 { self.gs.ctm } else { mainsheet_raster::gridfit(&self.gs.ctm) }
+    }
+
     /// The scale an image is decoded at under the current transform: the smallest whose output
     /// still covers the device pixels it is drawn over.
     fn scale(&self, codec: &Codec) -> Scale {
-        let place = mainsheet_raster::gridfit(&self.gs.ctm);
+        let place = self.image_place();
         let (w, h) = (place.a.hypot(place.b).ceil(), place.c.hypot(place.d).ceil());
         let (w, h) = (whole(w, 1, u32::MAX), whole(h, 1, u32::MAX));
         match codec {
@@ -1654,7 +1675,7 @@ impl Interp<'_, '_, '_> {
         if self.gs.ctm.invert().is_none() {
             return Ok(());
         }
-        let place = mainsheet_raster::gridfit(&self.gs.ctm);
+        let place = self.image_place();
         let Some([u0, v0, u1, v1]) =
             mainsheet_raster::visible_unit(&self.pixmap, &self.gs.clip, &place)
         else {

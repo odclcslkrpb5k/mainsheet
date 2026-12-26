@@ -16,6 +16,11 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-26, fonts that break the rules: read_names and what calls it fill and drop a BTreeMap of
+# names; std's own checks on its nodes, as above. An addition that could overflow (counting glyphs past the last
+# number a u16 has) was found here and is gone. OnceCell::get_or_init: names() does not come back to its own
+# cell. The sort of the names is by bytes, which are totally ordered. resolve_list copies an array already read. usual_font: as font_named beside it.
+#
 # Reviewed 2026-12-26, predefined CMaps (7 sites): fonts::once puts what it read into a BTreeMap by name; std's
 # own checks on its nodes, as above. Reading the packed data has none.
 #
@@ -356,6 +361,15 @@ mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse ->
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::option::unwrap_failed (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::panicking::panic (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::panicking::panic_fmt (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::cmap::ToUnicode>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::finding::PageText>::nearest -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -379,6 +393,8 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Programs>::stand_in -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Selector>::glyph::{closure#4} -> core::option::unwrap_failed (through <core::cell::once::OnceCell>::get_or_init)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::Selector>::glyph::{closure#4} -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::GState as core::clone::Clone>::clone -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::annotation -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::appearance_form -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -419,6 +435,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::op
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <core::option::Option>::filter)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through <core::option::Option>::map)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::masked -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::operator -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through <alloc::vec::Vec>::clear)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::page -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -437,6 +454,8 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::show_look -> core:
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through <alloc::vec::Vec>::push)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::state -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::text_operator -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::usual_font -> core::option::unwrap_failed (through <alloc::rc::Rc>::new)
+mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::usual_font -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::interp::Interp>::xobject -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -582,13 +601,14 @@ mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> cor
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(usize, u32)]>::sort_unstable)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::security -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec::{closure#0} -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::stream_data -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
-mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::stream_data -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::trailer -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::unlock -> alloc::alloc::handle_alloc_error (through <core::option::Option>::map)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::unlock -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)

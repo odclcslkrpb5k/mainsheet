@@ -95,6 +95,24 @@ fn a_declared_inline_length_is_used_when_it_fits() {
 }
 
 #[test]
+fn an_unfiltered_inline_image_is_as_long_as_its_samples() {
+    // Nine by two samples of a bit each: two bytes a row. No white space before EI, and one that stands
+    // alone among the samples.
+    for dict in ["/W 9 /H 2 /IM true", "/Width 1 /Height 1 /BPC 8 /CS /DeviceCMYK"] {
+        let content = format!("BI {dict} ID  EI EI Q");
+        let got = ok(content.as_bytes());
+        assert_eq!(got[0].inline_data, Some(&b" EI "[..]), "{dict}");
+        assert_eq!(got[1].operator, b"Q", "{dict}");
+    }
+    // Where its colours are named elsewhere, or a filter packs it, the white space tells.
+    for dict in ["/W 1 /H 1 /BPC 8 /CS /Own", "/W 1 /H 1 /IM true /F /Fl"] {
+        let content = format!("BI {dict} ID abEI EI Q");
+        let got = ok(content.as_bytes());
+        assert_eq!(got[0].inline_data, Some(&b"abEI"[..]), "{dict}");
+    }
+}
+
+#[test]
 fn an_inline_image_without_its_end_runs_to_the_end() {
     let got = ok(b"BI /W 1 ID abc");
     assert_eq!(got[0].inline_data, Some(&b"abc"[..]));

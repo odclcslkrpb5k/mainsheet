@@ -63,12 +63,17 @@ fn box_elements_may_be_references_and_user_unit_scales() {
 
 #[test]
 fn a_page_with_no_box_anywhere_is_letter() {
-    let mut pdf = Pdf::new();
-    pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
-        .object(2, "<</Type /Pages /Kids [3 0 R] /Count 1>>")
-        .object(3, "<</Type /Page /Parent 2 0 R>>");
-    pdf.classic_xref("<</Size 4 /Root 1 0 R>>", 0);
-    assert_eq!(open(&pdf.bytes).pages().unwrap()[0].media_box, Rect::LETTER);
+    // Nor does a box without an inside say anything.
+    for boxes in ["", "/MediaBox [0 0 0 0]", "/MediaBox [0 0 0 9] /CropBox [5 5 5 5]"] {
+        let mut pdf = Pdf::new();
+        pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
+            .object(2, "<</Type /Pages /Kids [3 0 R] /Count 1>>")
+            .object(3, &format!("<</Type /Page /Parent 2 0 R {boxes}>>"));
+        pdf.classic_xref("<</Size 4 /Root 1 0 R>>", 0);
+        let document = open(&pdf.bytes);
+        let page = &document.pages().unwrap()[0];
+        assert_eq!((page.media_box, page.crop_box), (Rect::LETTER, Rect::LETTER), "{boxes}");
+    }
 }
 
 #[test]

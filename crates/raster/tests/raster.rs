@@ -1101,8 +1101,8 @@ fn a_stroke_that_cannot_be_measured_draws_nothing_and_costs_nothing() {
 
 #[test]
 fn a_hairline_under_uneven_scaling_takes_the_mean_scale() {
-    // Width 0 under 4× in x and 1× in y: the line is 1 / sqrt(4 · 1) = 1/2 unit wide, so a
-    // horizontal one is half a pixel thick and 24 px long.
+    // Width 0 under 4× in x and 1× in y: the line is 1 / ((4 + 1) / 2) = 2/5 unit wide, so a
+    // horizontal one is 0.4 pixels thick and 24 px long.
     let style = StrokeStyle { width: 0.0, ..StrokeStyle::default() };
     let mut p = blank(24, 10);
     let clip = Clip::none();
@@ -1110,5 +1110,26 @@ fn a_hairline_under_uneven_scaling_takes_the_mean_scale() {
     stroke(&mut p, &line(0.0, 5.0, 6.0, 5.0), &ctm, &style, &black(&clip), &mut Budget::new(BIG))
         .unwrap();
     let area = area(&p);
-    assert!((area - 12.0).abs() < 0.5, "area {area}");
+    assert!((area - 9.6).abs() < 0.5, "area {area}");
+    // Under 100× and 1×, a vertical one is two pixels thick, not ten.
+    let mut p = blank(24, 10);
+    let ctm = Transform::new(100.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    stroke(&mut p, &line(0.1, 0.0, 0.1, 10.0), &ctm, &style, &black(&clip), &mut Budget::new(BIG))
+        .unwrap();
+    let area = self::area(&p);
+    assert!((area - 19.8).abs() < 0.5, "area {area}");
+}
+
+#[test]
+fn a_dash_that_would_start_where_the_line_ends_is_none() {
+    // 20 on, 20 off along 40: one dash, and no cap at the end.
+    let dash = Dash { array: vec![20.0, 20.0], phase: 0.0 };
+    let style =
+        StrokeStyle { width: 4.0, cap: Cap::Square, dash: Some(dash), ..StrokeStyle::default() };
+    let p = stroked(&line(10.0, 10.0, 50.0, 10.0), &style, 60, 20);
+    assert_eq!(ink(&p, 20, 10), 255);
+    assert_eq!(ink(&p, 51, 10), 0);
+    // A line of no length has its dot still.
+    let p = stroked(&line(10.0, 10.0, 10.0, 10.0), &style, 60, 20);
+    assert_eq!(ink(&p, 10, 10), 255);
 }

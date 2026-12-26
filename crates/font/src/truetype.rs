@@ -5,8 +5,11 @@
 //! components nest at most [`MAX_COMPOSITE_DEPTH`] deep, so a glyph that includes itself ends
 //! there. Hinting instructions are skipped, never run.
 
+use std::collections::BTreeMap;
+
 use mainsheet_bytes::Reader;
 
+use crate::tables::STANDARD_ORDER;
 use crate::{Error, Fuel, Op, Outline, Point};
 
 /// How deep composite glyphs may nest. Real fonts use one or two levels (an accented letter is a
@@ -35,6 +38,19 @@ const WE_HAVE_A_TWO_BY_TWO: u16 = 0x0080;
 /// The sfnt versions of a TrueType font: 1.0 and Apple's `true`.
 const VERSION_1: u32 = 0x0001_0000;
 const VERSION_TRUE: u32 = u32::from_be_bytes(*b"true");
+
+/// The tag of a collection of fonts, instead of a version.
+const COLLECTION: u32 = u32::from_be_bytes(*b"ttcf");
+
+/// What every `head` table has at its twelfth byte.
+const HEAD_MAGIC: u32 = 0x5F0F_3CF5;
+
+/// The units an em may have (OpenType spec, `head`).
+const UNITS_PER_EM: std::ops::RangeInclusive<u16> = 16..=16384;
+
+/// The versions of `post` that name the glyphs: all in the standard order, or each.
+const POST_STANDARD: u32 = 0x0001_0000;
+const POST_NAMED: u32 = 0x0002_0000;
 
 /// A table's place in the data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -68,6 +84,7 @@ pub struct Font<D> {
     hmtx: Span,
     long_metrics: u16,
     cmaps: Vec<(CmapKind, Span)>,
+    post: Span,
 }
 
 /// The `len` bytes at `offset` of `data`, or [`Error::Truncated`].
@@ -89,12 +106,19 @@ impl<D: AsRef<[u8]>> Font<D> {
     /// Parses the table directory and the tables a renderer needs.
     ///
     /// # Errors
-    /// [`Error::Unsupported`] for a CFF-flavoured or collection font; [`Error::Malformed`] or
+    /// [`Error::Unsupported`] for a CFF-flavoured font; [`Error::Malformed`] or
     /// [`Error::Truncated`] when a needed table is missing or lies outside the data.
     pub fn parse(data: D) -> Result<Self, Error> {
         let bytes = data.as_ref();
         let mut r = Reader::new(bytes);
-        let version = r.u32_be()?;
+        let mut version = r.u32_be()?;
+        if version == COLLECTION {
+            // Its first font, whose place follows the collection's version and count.
+            r.skip(8)?;
+            let first = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
+            r.seek(first)?;
+            version = r.u32_be()?;
+        }
         if version != VERSION_1 && version != VERSION_TRUE {
             return Err(Error::Unsupported);
         }
@@ -115,8 +139,15 @@ impl<D: AsRef<[u8]>> Font<D> {
         };
         let head = table(b"head")?;
         let mut h = Reader::new(slice(bytes, head)?);
-        h.skip(18)?;
+        h.skip(12)?;
+        let magic = h.u32_be()?;
+        h.skip(2)?;
         let units_per_em = h.u16_be()?;
+        let sound = UNITS_PER_EM.contains(&units_per_em);
+        if magic != HEAD_MAGIC && !sound {
+            // What is here is not the header: the tables are not where they are said to be.
+            return Err(Error::Malformed);
+        }
         h.skip(30)?;
         let long_offsets = i16_at(&mut h)? != 0;
         let maxp = table(b"maxp")?;
@@ -131,16 +162,18 @@ impl<D: AsRef<[u8]>> Font<D> {
         let hmtx = table(b"hmtx").unwrap_or_default();
         let cmaps =
             table(b"cmap").ok().and_then(|cmap| read_cmaps(bytes, cmap).ok()).unwrap_or_default();
+        let post = table(b"post").unwrap_or_default();
         Ok(Self {
             data,
             glyf,
             loca,
             long_offsets,
             glyphs,
-            units_per_em: if (16..=16384).contains(&units_per_em) { units_per_em } else { 1000 },
+            units_per_em: if sound { units_per_em } else { 1000 },
             hmtx,
             long_metrics,
             cmaps,
+            post,
         })
     }
 
@@ -166,6 +199,47 @@ impl<D: AsRef<[u8]>> Font<D> {
         let span = self.cmaps.iter().find(|(k, _)| *k == kind)?.1;
         let gid = cmap_lookup(slice(self.data.as_ref(), span).ok()?, code)?;
         (gid != 0 && gid < self.glyphs).then_some(gid)
+    }
+
+    /// The names the font gives its glyphs, each with the first glyph that has it; empty if it gives none.
+    #[must_use]
+    pub fn names(&self) -> BTreeMap<&[u8], u16> {
+        self.read_names().unwrap_or_default()
+    }
+
+    fn read_names(&self) -> Option<BTreeMap<&[u8], u16>> {
+        let table = slice(self.data.as_ref(), self.post).ok()?;
+        let mut r = Reader::new(table);
+        let version = r.u32_be().ok()?;
+        let standard =
+            || (0..=u16::MAX).zip(&STANDARD_ORDER).map(|(gid, name)| (name.as_bytes(), gid));
+        if version == POST_STANDARD {
+            return Some(standard().filter(|(_, gid)| *gid < self.glyphs).collect());
+        }
+        if version != POST_NAMED {
+            return None;
+        }
+        r.seek(32).ok()?;
+        let count = r.u16_be().ok()?.min(self.glyphs);
+        let indices: Vec<u16> = (0..count).map_while(|_| r.u16_be().ok()).collect();
+        // The names that are not standard follow, each after its length.
+        let own: Vec<&[u8]> = std::iter::from_fn(|| {
+            let length = r.array::<1>().ok()?;
+            r.take(usize::from(length[0])).ok()
+        })
+        .collect();
+        let mut names = BTreeMap::new();
+        for (gid, index) in (0..=u16::MAX).zip(indices) {
+            let index = usize::from(index);
+            let name = match STANDARD_ORDER.get(index) {
+                Some(name) => Some(name.as_bytes()),
+                None => index.checked_sub(STANDARD_ORDER.len()).and_then(|i| own.get(i)).copied(),
+            };
+            if let Some(name) = name {
+                names.entry(name).or_insert(gid);
+            }
+        }
+        Some(names)
     }
 
     /// The advance width of glyph `gid`, in font units.
@@ -194,15 +268,16 @@ impl<D: AsRef<[u8]>> Font<D> {
             let (a, b) = (r.u16_be()?, r.u16_be()?);
             (u32::from(a).saturating_mul(2), u32::from(b).saturating_mul(2))
         };
-        if end <= start {
+        if end == start {
             return Ok(&[]);
         }
         let glyf = slice(self.data.as_ref(), self.glyf)?;
-        let (start, end) = (
-            usize::try_from(start).map_err(|_e| Error::Truncated)?,
-            usize::try_from(end).map_err(|_e| Error::Truncated)?,
-        );
-        glyf.get(start..end).ok_or(Error::Truncated)
+        let start = usize::try_from(start).map_err(|_e| Error::Truncated)?;
+        // Some subsets keep their glyphs out of order: the next entry then says nothing of where this one
+        // ends. As FreeType, it is read as far as it goes, and none past the table's end.
+        let rest = glyf.get(start..).unwrap_or_default();
+        let len = usize::try_from(end).ok().and_then(|end| end.checked_sub(start));
+        Ok(len.and_then(|len| rest.get(..len)).unwrap_or(rest))
     }
 
     /// The outline of glyph `gid`, in font units.
@@ -516,6 +591,10 @@ fn format4(table: &[u8], code: u16) -> Option<u16> {
         w.seek(at).ok()?;
         w.u16_be().ok()
     };
+    let segment = |i: usize| -> Option<(u16, u16)> {
+        let i2 = i.checked_mul(2)?;
+        Some((word(starts_at.checked_add(i2)?)?, word(ends_at.checked_add(i2)?)?))
+    };
     // The first segment whose end is at or past `code` (ends are sorted).
     let (mut low, mut high) = (0usize, segments);
     while low < high {
@@ -526,11 +605,21 @@ fn format4(table: &[u8], code: u16) -> Option<u16> {
             high = mid;
         }
     }
-    let i2 = low.checked_mul(2)?;
-    let start = word(starts_at.checked_add(i2)?)?;
-    if low >= segments || code < start {
+    let holds = |i: usize| segment(i).is_some_and(|(start, end)| (start..=end).contains(&code));
+    // Some are not sorted: then every one is looked at.
+    let sorted = || {
+        let ends = (0..segments).map_while(|i| Some(segment(i)?.1));
+        ends.is_sorted()
+    };
+    let found = if low < segments && holds(low) {
+        low
+    } else if sorted() {
         return None;
-    }
+    } else {
+        (0..segments).find(|i| holds(*i))?
+    };
+    let i2 = found.checked_mul(2)?;
+    let start = word(starts_at.checked_add(i2)?)?;
     let delta = word(deltas_at.checked_add(i2)?)?;
     let offset_at = ranges_at.checked_add(i2)?;
     let range = word(offset_at)?;

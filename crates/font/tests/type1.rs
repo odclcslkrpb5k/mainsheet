@@ -387,8 +387,19 @@ fn a_pfb_file_reads_like_the_plain_one() {
         pfb.extend_from_slice(part);
     }
     pfb.extend_from_slice(&[0x80, 3]);
-    let font = Font::parse(&pfb, None).unwrap();
-    assert!(font.outline(font.glyph_by_name(b"A").unwrap(), &mut fuel()).is_ok());
+    let reads = |pfb: &[u8], clear: Option<usize>| {
+        let font = Font::parse(pfb, clear).unwrap();
+        assert!(font.outline(font.glyph_by_name(b"A").unwrap(), &mut fuel()).is_ok());
+    };
+    reads(&pfb, None);
+    // The length of the clear part is found, whatever is said of it.
+    reads(&pfb, Some(split + 6));
+    reads(&pfb, Some(3));
+    // The last segment may promise more than there is.
+    let second = 6 + split;
+    let len = (plain.len() - split) as u32 + 1000;
+    pfb[second + 2..second + 6].copy_from_slice(&len.to_le_bytes());
+    reads(&pfb, None);
 }
 
 #[test]

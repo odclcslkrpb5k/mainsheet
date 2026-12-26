@@ -219,9 +219,14 @@ fn a_glyph_that_includes_itself_stops_at_the_depth_limit() {
 
 #[test]
 fn offsets_and_counts_past_the_data_are_refused() {
-    // loca points past glyf.
+    // loca points past glyf: where the glyph ends is no matter, where it starts is.
+    let whole = tiny(&[triangle()], None);
+    let whole = Font::parse(&whole).unwrap().outline(0, &mut fuel());
     let data = tiny(&[triangle()], Some(vec![0, 1_000_000]));
-    assert_eq!(Font::parse(&data).unwrap().outline(0, &mut fuel()), Err(Error::Truncated));
+    assert_eq!(Font::parse(&data).unwrap().outline(0, &mut fuel()), whole);
+    // One that starts past it is empty.
+    let data = tiny(&[triangle()], Some(vec![1_000_000, 1_000_001]));
+    assert_eq!(Font::parse(&data).unwrap().outline(0, &mut fuel()).unwrap().ops, []);
     // A glyph claiming 65535 points with a few bytes of data.
     let mut g = vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xfe, 0, 0, 1];
     g.extend_from_slice(&[0; 4]);
@@ -234,6 +239,101 @@ fn offsets_and_counts_past_the_data_are_refused() {
     let data = liberation("LiberationSans-Regular.ttf");
     assert!(Font::parse(&data[..200]).is_err());
     assert_eq!(Font::parse(b"OTTO and then nothing").err(), Some(Error::Unsupported));
+}
+
+#[test]
+fn a_glyph_ends_at_the_tables_end_where_the_next_one_starts_before_it() {
+    let len = triangle().len() as u32;
+    let data = tiny(&[triangle(), triangle()], Some(vec![0, len, 0]));
+    let font = Font::parse(&data).unwrap();
+    assert_eq!(font.outline(1, &mut fuel()), font.outline(0, &mut fuel()));
+    assert_ne!(font.outline(1, &mut fuel()).unwrap().ops, []);
+}
+
+#[test]
+fn the_first_font_of_a_collection_is_read() {
+    // The font's own offsets count from the start of the file, so they move with it.
+    const HEADER: u32 = 16;
+    let mut font = tiny(&[triangle()], None);
+    for record in font[12..12 + 6 * 16].as_chunks_mut::<16>().0 {
+        let at = u32::from_be_bytes(record[8..12].try_into().unwrap()) + HEADER;
+        record[8..12].copy_from_slice(&at.to_be_bytes());
+    }
+    let mut data = b"ttcf".to_vec();
+    for word in [0x0001_0000, 1, HEADER] {
+        data.extend_from_slice(&word.to_be_bytes()); // version, count, the first font's place
+    }
+    data.extend_from_slice(&font);
+    let font = Font::parse(&data).unwrap();
+    assert_ne!(font.outline(0, &mut fuel()).unwrap().ops, []);
+    // Cut off before that place, or with a place past the end.
+    assert!(Font::parse(&data[..12]).is_err());
+    assert!(Font::parse(b"ttcf\0\x01\0\0\0\0\0\x01\xff\xff\xff\xff").is_err());
+}
+
+#[test]
+fn a_font_whose_head_says_nothing_usable_is_refused() {
+    let data = tiny(&[triangle()], None);
+    let head = data.windows(4).position(|w| w == b"head").unwrap();
+    let at = u32::from_be_bytes(data[head + 8..head + 12].try_into().unwrap()) as usize;
+    let with = |magic: u32, units: u16| {
+        let mut data = data.clone();
+        data[at + 12..at + 16].copy_from_slice(&magic.to_be_bytes());
+        data[at + 18..at + 20].copy_from_slice(&units.to_be_bytes());
+        Font::parse(&data).map(|f| f.units_per_em())
+    };
+    assert_eq!(with(0x5F0F_3CF5, 1000), Ok(1000));
+    assert_eq!(with(0, 1000), Ok(1000), "only the magic is wrong");
+    assert!(with(0x5F0F_3CF5, 5).is_ok(), "only the units are");
+    assert_eq!(with(0, 5), Err(Error::Malformed), "it is no head");
+}
+
+#[test]
+fn glyphs_have_the_names_that_post_gives_them() {
+    let with = |post: &[u8], count: u16| {
+        let mut data = sfnt(&[triangle()], None, None, Some(count));
+        let at = data.len() as u32;
+        data.extend_from_slice(post);
+        let tables = usize::from(u16::from_be_bytes([data[4], data[5]]));
+        let mut out = data[..4].to_vec();
+        out.extend_from_slice(&(tables as u16 + 1).to_be_bytes());
+        out.extend_from_slice(&data[6..12]);
+        // One record more moves every table down by its length.
+        for record in data[12..12 + 16 * tables].as_chunks::<16>().0 {
+            let to = u32::from_be_bytes(record[8..12].try_into().unwrap()) + 16;
+            out.extend_from_slice(&record[..8]);
+            out.extend_from_slice(&to.to_be_bytes());
+            out.extend_from_slice(&record[12..]);
+        }
+        out.extend_from_slice(b"post\0\0\0\0");
+        out.extend_from_slice(&(at + 16).to_be_bytes());
+        out.extend_from_slice(&(post.len() as u32).to_be_bytes());
+        out.extend_from_slice(&data[12 + 16 * tables..]);
+        out
+    };
+    let mut post = 0x0001_0000u32.to_be_bytes().to_vec();
+    post.resize(32, 0);
+    // Version 1: the standard order, as far as there are glyphs. A is the 37th.
+    let data = with(&post, 40);
+    let font = Font::parse(&data).unwrap();
+    assert_eq!(font.names().get(&b"A"[..]), Some(&36));
+    assert_eq!(font.names().get(&b"Z"[..]), None);
+    // Version 2: by number, from 258 on the font's own names. The last is cut off.
+    post[0..4].copy_from_slice(&0x0002_0000u32.to_be_bytes());
+    for word in [4u16, 0, 259, 36, 260] {
+        post.extend_from_slice(&word.to_be_bytes()); // a count, then a number for each glyph
+    }
+    post.extend_from_slice(b"\x03one\x03two\x09thr");
+    let data = with(&post, 4);
+    let font = Font::parse(&data).unwrap();
+    let names = font.names();
+    assert_eq!(names.get(&b"two"[..]), Some(&1));
+    assert_eq!(names.get(&b"A"[..]), Some(&2));
+    assert_eq!(names.get(&b"one"[..]), None, "no glyph has it");
+    assert_eq!(names.len(), 3, "{names:?}");
+    // Version 3 has none.
+    post[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
+    assert!(Font::parse(&with(&post, 4)).unwrap().names().is_empty());
 }
 
 #[test]
@@ -835,6 +935,22 @@ fn format_4_maps_by_delta_and_through_the_glyph_array() {
     for (code, expected) in cases {
         assert_eq!(font.lookup(CmapKind::WindowsUnicode, code), expected, "{code:#x}");
     }
+}
+
+#[test]
+fn format_4_out_of_order_is_read_all_the_same() {
+    // The last segment comes first: a search by halves finds nothing after it.
+    let one = |code: u16, glyph: u16| Segment {
+        start: code,
+        end: code,
+        delta: glyph.wrapping_sub(code),
+        glyphs: None,
+    };
+    let table = format4(&[terminator(), one(0x41, 7), one(0x30, 5)]);
+    let font = with_cmap(&[(3, 1, table)], MANY_GLYPHS);
+    let font = Font::parse(&font).unwrap();
+    let got = [0x41, 0x30, 0x31].map(|c| font.lookup(CmapKind::WindowsUnicode, c));
+    assert_eq!(got, [Some(7), Some(5), None]);
 }
 
 #[test]

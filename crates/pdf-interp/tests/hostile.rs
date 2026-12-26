@@ -187,7 +187,7 @@ type Case = (&'static [u8], &'static str, Vec<Vec<u8>>, Feature);
 #[test]
 fn what_is_not_drawn_yet_is_named() {
     let cases: [Case; 3] = [
-        (b"BT /F1 12 Tf (x) Tj ET", "<< >>", vec![], Feature::Text),
+        (b"BT (x) Tj ET", "<< >>", vec![], Feature::Text),
         (
             b"/Im Do",
             "<< /XObject << /Im 5 0 R >> >>",

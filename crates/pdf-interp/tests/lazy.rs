@@ -6,7 +6,8 @@
     reason = "a test reads committed files, and what the kernel says of itself"
 )]
 
-use std::os::unix::fs::FileExt;
+use std::io::Write;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::Path;
 
 use mainsheet_pdf_interp::{Options, PageText, render_page};
@@ -16,8 +17,32 @@ use mainsheet_pdf_syntax::{Document, Limits};
 const PAGE: usize = 4096;
 
 /// The kernel brings up to this many pages along with one that is asked for (its "fault around"), so
-/// that many at each end may be there for what lies beside.
+/// that many at each end may be there for what lies beside. This holds where it keeps the file in single
+/// pages ([`in_single_pages`]).
 const AROUND: usize = 16;
+
+/// Set where this program is its own copy.
+const COPY: &str = "MAINSHEET_LAZY_COPY";
+
+/// Runs `test` in a copy of this program that was written page by page. The kernel keeps a file in pieces
+/// as large as it was written or read in, and brings a whole piece at once: with those of a program just
+/// linked, dozens of pages come along with one of their neighbours.
+fn in_single_pages(test: &str) {
+    let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lazy-{}", std::process::id()));
+    let program = std::fs::read("/proc/self/exe").unwrap();
+    {
+        let mut file = std::fs::File::create(&copy).unwrap();
+        for page in program.chunks(PAGE) {
+            file.write_all(page).unwrap();
+        }
+        file.set_permissions(std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let done = std::process::Command::new(&copy).args(["--exact", test]).env(COPY, "1").output();
+    std::fs::remove_file(&copy).unwrap();
+    let done = done.unwrap();
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(done.status.success() && said.contains("1 passed"), "{said}");
+}
 
 /// Where the packed `CMaps` lie in this process: the program's own file holds them once.
 fn place() -> std::ops::Range<usize> {
@@ -76,6 +101,11 @@ fn use_document(name: &str) {
 
 #[test]
 fn the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one() {
+    if std::env::var_os(COPY).is_none() {
+        return in_single_pages(
+            "the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one",
+        );
+    }
     let place = place();
     assert_eq!(present(&place), 0, "before any document");
     // Fonts of every other kind, in the document and not.

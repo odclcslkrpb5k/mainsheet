@@ -386,12 +386,29 @@ impl<'a> Document<'a> {
     pub fn stream_data(&self, stream: &Stream) -> Decoded {
         let mut resolved = stream.clone();
         for key in [&b"Filter"[..], b"DecodeParms"] {
-            if let Some(value @ Object::Ref(_)) = stream.dict.get(key) {
-                let value = self.resolve(value).unwrap_or(Object::Null);
-                resolved.dict.0.push((Name(key.to_vec()), value));
-            }
+            self.resolve_list(&mut resolved.dict, key);
         }
         self.decode(self.data, &resolved)
+    }
+
+    /// Puts what `dict` has under `key` in the place of a reference to it, and of those in it if it is an
+    /// array.
+    fn resolve_list(&self, dict: &mut Dict, key: &[u8]) {
+        let whole = |o: &Object| self.resolve(o).unwrap_or(Object::Null);
+        let is_reference = |o: &Object| matches!(o, Object::Ref(_));
+        let value = match dict.get(key) {
+            Some(value) if is_reference(value) => whole(value),
+            Some(Object::Array(items)) if items.iter().any(is_reference) => {
+                Object::Array(items.clone())
+            }
+            _ => return,
+        };
+        let value = if let Object::Array(items) = value {
+            Object::Array(items.iter().map(whole).collect())
+        } else {
+            value
+        };
+        dict.0.push((Name(key.to_vec()), value));
     }
 
     /// An inline image's data (§8.9.7), decoded through the filters its dictionary names: by
@@ -433,7 +450,8 @@ impl<'a> Document<'a> {
         for (full, short) in
             [(&b"Filter"[..], &b"F"[..]), (b"DecodeParms", b"DP"), (b"Height", b"H")]
         {
-            if let Some(value) = dict.get(full).or_else(|| dict.get(short)) {
+            // An image that has both means the short one, as `MuPDF` and `PDFium` read it.
+            if let Some(value) = dict.get(short).or_else(|| dict.get(full)) {
                 let value = self.resolve(value).unwrap_or(Object::Null);
                 entries.push((Name(full.to_vec()), value));
             }
@@ -461,6 +479,9 @@ impl<'a> Document<'a> {
             Some(b"JPXDecode") => ImageCodec::Jpx,
             Some(b"JBIG2Decode") => ImageCodec::Jbig2,
             _ => {
+                for key in [&b"Filter"[..], b"DecodeParms"] {
+                    self.resolve_list(&mut stream.dict, key);
+                }
                 return ImageData { data: self.decode(data, &stream), codec: None };
             }
         };

@@ -148,17 +148,18 @@ impl<'a> Content<'a> {
     }
 
     /// Where an inline image's data ends, and where its `EI` is: at its declared length (`/L`,
-    /// PDF 2.0) if `EI` follows after white space, otherwise before the white space ahead of the
-    /// first `EI` that stands alone.
+    /// PDF 2.0) if `EI` follows after white space; at the length its samples have, if `EI` follows that at all;
+    /// otherwise before the white space ahead of the first `EI` that stands alone.
     fn inline_end(&self, dict: &Dict, data: &[u8], start: usize) -> Result<(usize, usize), Error> {
         let stands_alone = |at: usize| {
             data.get(at..).is_some_and(|r| r.starts_with(b"EI"))
                 && data.get(at.saturating_add(2)).is_none_or(|&b| is_white(b) || is_delimiter(b))
         };
         let declared = dict.int(b"L").or_else(|| dict.int(b"Length"));
-        if let Some(len) = declared.and_then(|l| usize::try_from(l).ok())
-            && let Some(end) = start.checked_add(len)
-        {
+        let declared = declared.and_then(|l| usize::try_from(l).ok()).map(|len| (len, 1));
+        // The least white space there has to be after each.
+        for (len, least) in declared.into_iter().chain(samples_length(dict).map(|len| (len, 0))) {
+            let Some(end) = start.checked_add(len) else { continue };
             let gap = data
                 .get(end..)
                 .unwrap_or_default()
@@ -166,7 +167,7 @@ impl<'a> Content<'a> {
                 .take(8)
                 .take_while(|&&b| is_white(b))
                 .count();
-            if gap > 0 && stands_alone(end.saturating_add(gap)) && self.meter.work(len) {
+            if gap >= least && stands_alone(end.saturating_add(gap)) && self.meter.work(len) {
                 return Ok((end, end.saturating_add(gap)));
             }
         }
@@ -191,6 +192,29 @@ impl<'a> Content<'a> {
             at = candidate.saturating_add(2);
         }
     }
+}
+
+/// How many bytes the samples of an inline image take that has no filter, where its dictionary alone says so.
+fn samples_length(dict: &Dict) -> Option<usize> {
+    let either = |short: &[u8], full: &[u8]| dict.get(short).or_else(|| dict.get(full));
+    let number = |short, full| usize::try_from(either(short, full)?.as_int()?).ok();
+    if either(b"F", b"Filter").is_some() {
+        return None;
+    }
+    let bits = if matches!(either(b"IM", b"ImageMask"), Some(Object::Bool(true))) {
+        1
+    } else {
+        let components = match either(b"CS", b"ColorSpace")?.as_name()? {
+            b"G" | b"DeviceGray" => 1,
+            b"RGB" | b"DeviceRGB" => 3,
+            b"CMYK" | b"DeviceCMYK" => 4,
+            _ => return None,
+        };
+        number(b"BPC", b"BitsPerComponent")?.checked_mul(components)?
+    };
+    // Each row fills whole bytes (§8.9.3).
+    let row = number(b"W", b"Width")?.checked_mul(bits)?.div_ceil(8);
+    row.checked_mul(number(b"H", b"Height")?)
 }
 
 impl<'a> Iterator for Content<'a> {

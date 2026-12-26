@@ -531,6 +531,30 @@ q 100 0 0 100 100 300 cm BI /W 1 /H 1 /BPC 8 /CS /P ID \x01 EI Q";
 }
 
 #[test]
+fn an_inline_images_short_names_win_over_its_full_ones() {
+    let content = b"q 100 0 0 100 100 100 cm BI /W 1 /Width 2 /Height 9 /H 1 /BPC 8 \
+/BitsPerComponent 4 /ColorSpace /DeviceGray /CS /RGB /F /AHx /Filter /A85 ID ff0000> EI Q";
+    let r = render(&document(content, "<< >>", &[]), &Options::default());
+    assert!(r.features.is_empty(), "{}", r.features);
+    assert_eq!(at(&r, 150, 150), [255, 0, 0]);
+}
+
+#[test]
+fn a_filters_parameters_may_be_a_reference_in_a_list() {
+    // One row of two pixels, each byte the difference from the one before it (predictor 11, Sub).
+    let r = draw_with(
+        "",
+        "/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null 6 0 R]",
+        // The stored block: 01 ff0000 00ff00, that is a tag, red, and then a row's differences.
+        b"7801010700f8ff01ff000001ff00>",
+        [100.0, 100.0, 200.0],
+        &[b"<< /Predictor 15 /Colors 3 /Columns 2 >>".to_vec()],
+    );
+    assert_eq!(at(&r, 150, 200), [255, 0, 0]);
+    assert_eq!(at(&r, 250, 200), [0, 255, 0]);
+}
+
+#[test]
 fn an_inline_image_in_a_format_not_decoded_yet_is_named() {
     let bytes = document(b"BI /W 1 /H 1 /BPC 8 /CS /G /F /NoSuchDecode ID \x00 EI", "<< >>", &[]);
     let r = render(&bytes, &Options::default());

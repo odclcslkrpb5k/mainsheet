@@ -48,6 +48,23 @@ fn an_appearance_fills_its_rectangle_over_the_page() {
 }
 
 #[test]
+fn an_appearance_blends_with_the_paper_and_the_page_with_itself_only() {
+    let form = stream(
+        "/Subtype /Form /BBox [0 0 10 10] /Resources << /ExtGState << /D << /BM /Difference >> >> >>",
+        b"/D gs 1 1 0 rg 0 0 10 10 re f",
+    );
+    let r = annotated(
+        "/Resources << /ExtGState << /D << /BM /Difference >> >> >>",
+        "/D gs 1 1 0 rg 300 300 100 100 re f",
+        "<< /Subtype /Square /Rect [100 100 200 200] /AP << /N 8 0 R >> >>",
+        &[form],
+    );
+    assert_eq!(at(&r, 150, 150), BLUE, "white less yellow");
+    assert_eq!(at(&r, 350, 350), [255, 255, 0], "nothing less yellow");
+    assert_eq!(at(&r, 50, 50), PAPER);
+}
+
+#[test]
 fn the_appearances_matrix_is_undone_by_the_fit() {
     // Turned a quarter and moved far off: its box still lands on the rectangle, turned. The upper
     // half is green.

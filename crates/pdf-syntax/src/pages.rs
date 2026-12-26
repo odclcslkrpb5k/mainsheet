@@ -34,7 +34,9 @@ impl Rect {
         let n: Vec<f64> =
             a.iter().map(|e| resolve(e).and_then(|e| e.as_number())).collect::<Option<_>>()?;
         let [x0, y0, x1, y1] = <[f64; 4]>::try_from(n).ok()?;
-        Some(Self { x0: x0.min(x1), y0: y0.min(y1), x1: x0.max(x1), y1: y0.max(y1) })
+        let r = Self { x0: x0.min(x1), y0: y0.min(y1), x1: x0.max(x1), y1: y0.max(y1) };
+        // A box without an inside says nothing.
+        (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
     }
 
     /// The overlap of two rectangles; `None` if they do not overlap.

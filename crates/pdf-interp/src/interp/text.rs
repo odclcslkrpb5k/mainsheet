@@ -9,7 +9,7 @@
 use std::rc::Rc;
 
 use mainsheet_font::{Fuel, Op, Outline, Point as FontPoint};
-use mainsheet_pdf_syntax::{Object, Ref};
+use mainsheet_pdf_syntax::{Dict, Name, Object, Ref};
 use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 
 use super::{Interp, MAX_PATH_SEGMENTS, numbers};
@@ -264,20 +264,43 @@ impl Interp<'_, '_, '_> {
         self.move_line(0.0, -leading);
     }
 
+    /// The font for text whose own the document does not have: Helvetica, as `PDFium`.
+    fn usual_font(&mut self) -> Result<Option<Rc<LoadedFont>>, Exhausted> {
+        if self.usual_font.is_none() {
+            self.budget.spend(FONT_COST)?;
+            let entries: [(&[u8], &[u8]); 3] = [
+                (b"Subtype", b"Type1"),
+                (b"BaseFont", b"Helvetica"),
+                (b"Encoding", b"WinAnsiEncoding"),
+            ];
+            let name = |n: &[u8]| Name(n.to_vec());
+            let dict = entries.map(|(key, value)| (name(key), Object::Name(name(value))));
+            let dict = Dict(dict.to_vec());
+            let font = LoadedFont::load(self.doc, &self.programs, &dict);
+            let font = if self.reading.is_some() {
+                font.meaning_read(self.doc, &self.programs, &dict)
+            } else {
+                font
+            };
+            self.usual_font = Some(Rc::new(font));
+        }
+        Ok(self.usual_font.clone())
+    }
+
     /// The font resource `name`, read once per font object.
     fn font_named(
         &mut self,
         name: &[u8],
         resources: &Resources,
     ) -> Result<Option<Rc<LoadedFont>>, Exhausted> {
-        let Some(object) = resources.font(name).cloned() else { return Ok(None) };
+        let Some(object) = resources.font(name).cloned() else { return self.usual_font() };
         let key =
             if let Object::Ref(r) = object { r } else { Ref { num: 0, generation: u16::MAX } };
         if let Some(found) = self.fonts.get(&key) {
             return Ok(found.clone());
         }
         self.budget.spend(FONT_COST)?;
-        let Ok(Object::Dict(dict)) = self.doc.resolve(&object) else { return Ok(None) };
+        let Ok(Object::Dict(dict)) = self.doc.resolve(&object) else { return self.usual_font() };
         let before = (self.programs.decoded.get(), self.programs.worked.get());
         let font = match dict.name(b"Subtype") {
             Some(b"Type1" | b"TrueType" | b"MMType1") => {
@@ -325,6 +348,9 @@ impl Interp<'_, '_, '_> {
             0.0,
             t.rise,
         ));
+        if t.render >= 4 && !string.is_empty() && self.reading.is_none() {
+            self.text.clip.get_or_insert_with(Path::new);
+        }
         let mut rest = string;
         while !rest.is_empty() {
             let (code, len) = font.next_code(rest);
@@ -487,9 +513,8 @@ impl Interp<'_, '_, '_> {
 
     /// Ends the text object: glyphs shown in a clipping mode clip what follows.
     fn end_text(&mut self) -> Result<(), Exhausted> {
-        if let Some(clip) = self.text.clip.take()
-            && !clip.is_empty()
-        {
+        // One that no glyph has a shape in lets nothing through.
+        if let Some(clip) = self.text.clip.take() {
             let (w, h) = self.pixmap.reach();
             let (old, ctm, rule) = (&self.gs.clip, &self.gs.ctm, FillRule::NonZero);
             let clip = old.intersect_path(w, h, &clip, ctm, rule, &mut self.budget)?;

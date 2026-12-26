@@ -161,7 +161,7 @@ struct Size {
 impl Size {
     /// `None` when nothing can be drawn with it.
     fn of(style: &StrokeStyle, ctm: &Transform) -> Option<Self> {
-        let (stretch, shrink) = ctm.singular_values();
+        let (stretch, _) = ctm.singular_values();
         if !ctm.is_finite()
             || stretch.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
             || !style.width.is_finite()
@@ -169,9 +169,8 @@ impl Size {
             return None;
         }
         // The thinnest line a device can show is one pixel wide (§8.4.3.2 says so for width 0);
-        // thinner lines are drawn that wide.
-        let mean = (stretch * shrink).sqrt();
-        let expansion = if mean > 0.0 { mean } else { stretch };
+        // thinner lines are drawn that wide. Where the axes differ in scale, by their mean, as `PDFium`.
+        let expansion = f64::midpoint(ctm.a.hypot(ctm.b), ctm.c.hypot(ctm.d));
         let half = style.width.abs().max(1.0 / expansion) / 2.0;
         let limit = style.miter_limit;
         let miter_limit = if limit.is_finite() { limit.max(1.0) } else { 10.0 };
@@ -420,7 +419,10 @@ fn dash_line(
             left = pattern.lengths.get(index).copied().unwrap_or(0.0);
         }
     }
-    if on(index) && !piece.points.is_empty() {
+    // A dash that would start where the line ends is none.
+    let ends = points.last().map(|p| p.0);
+    let moved = points.iter().any(|p| Some(p.0) != ends);
+    if on(index) && piece.points.iter().any(|p| !moved || Some(*p) != ends) {
         out.push(piece);
     }
     Ok(())

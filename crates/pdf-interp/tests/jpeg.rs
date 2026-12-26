@@ -101,6 +101,28 @@ fn an_adobe_marker_decides_the_transform_over_colour_transform() {
 }
 
 #[test]
+fn components_called_r_g_and_b_are_that_without_a_marker() {
+    // The Adobe segment goes (its marker, and its length), and the components get their names: in the
+    // frame after its six bytes, three bytes each; in the scan after its count, two bytes each.
+    let find = |data: &[u8], marker: u8| data.windows(2).position(|w| w == [0xff, marker]).unwrap();
+    let mut data = RGB.to_vec();
+    let adobe = find(&data, 0xee);
+    let len = usize::from(u16::from_be_bytes([data[adobe + 2], data[adobe + 3]]));
+    data.drain(adobe..adobe + 2 + len);
+    let (frame, scan) = (find(&data, 0xc0), find(&data, 0xda));
+    for (i, name) in b"RGB".iter().enumerate() {
+        data[frame + 10 + 3 * i] = *name;
+        data[scan + 5 + 2 * i] = *name;
+    }
+    let raw = reference(RGB, Scale::Full, Transform::None);
+    for dict in ["", "/DecodeParms << /ColorTransform 1 >>"] {
+        let r = page(&data, &format!("/ColorSpace /DeviceRGB {dict}"), W, H, &[], 1);
+        let (drawn, expected) = pair(&r, H, &raw, 200, 100);
+        assert_eq!(drawn, expected, "{dict}");
+    }
+}
+
+#[test]
 fn a_viewport_of_a_page_with_a_jpeg_is_exactly_that_part_of_the_whole() {
     // Drawn 2.08 times enlarged: sample positions step in MuPDF's fixed point, so where the
     // stepping starts must not depend on what is visible.

@@ -116,6 +116,9 @@ fn clipping_text_clips_what_follows_until_restored() {
     // After Q the clip is gone.
     let r = page("q BT 7 Tr /F1 200 Tf 10 100 Td (W) Tj ET Q 0 0 612 792 re f", b"");
     assert!(ink(&r, 0, 0, 612, 100) > 0);
+    // Letters without a shape let nothing through.
+    let r = page("q BT 7 Tr /F1 200 Tf 10 100 Td ( ) Tj ET 0 0 612 792 re f Q", b"");
+    assert_eq!(ink(&r, 0, 0, 612, 792), 0);
     // A clipping mode with nothing shown leaves the clip alone.
     let r = page("q BT 7 Tr ET 0 0 612 792 re f Q", b"");
     assert!(ink(&r, 0, 0, 612, 100) > 0);
@@ -488,6 +491,79 @@ fn a_symbolic_font_prefers_the_windows_symbol_map() {
     assert_eq!(symbolic_ink(&sans_with_cmaps(&[(3, 0, a), (1, 0, x)])), as_a);
 }
 
+/// The ink of `(A)` shown 40 pt in a TrueType font with `program`, its dictionary's `entries` and `flags`.
+fn embedded_ink(program: &[u8], flags: u32, entries: &str) -> u64 {
+    let font = format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /S /FontDescriptor 7 0 R {entries} >>"
+    );
+    let descriptor =
+        format!("<< /Type /FontDescriptor /FontName /S /Flags {flags} /FontFile2 8 0 R >>");
+    let objects = [HELVETICA.to_vec(), font.into(), descriptor.into(), stream("", program)];
+    let r = render(
+        &document(
+            b"BT /F2 40 Tf 10 100 Td (A) Tj ET",
+            "<< /Font << /F1 5 0 R /F2 6 0 R >> >>",
+            &objects,
+        ),
+        &Options::default(),
+    );
+    assert!(r.features.is_empty(), "{}", r.features);
+    ink(&r, 0, 600, 300, 700)
+}
+
+#[test]
+fn a_code_is_looked_for_by_every_way_its_font_has() {
+    let (a, x) = (gid('A'), gid('x'));
+    let (as_a, as_x) = (
+        symbolic_ink(&sans_with_cmaps(&[(3, 0, a)])),
+        symbolic_ink(&sans_with_cmaps(&[(3, 0, x)])),
+    );
+    let win = "/Encoding /WinAnsiEncoding";
+    // Called symbolic, and with an encoding: its Unicode map goes by that before the symbols do.
+    assert_eq!(embedded_ink(&sans_with_cmaps(&[(3, 0, x), (3, 1, a)]), 4, win), as_a);
+    assert_eq!(embedded_ink(&sans_with_cmaps(&[(3, 0, x), (3, 1, a)]), 4, ""), as_x);
+    // No map that has the code: by the name the font gives a glyph (Liberation has them in post).
+    let named = "/Encoding << /Differences [65 /x] >>";
+    assert_eq!(embedded_ink(&sans_with_cmaps(&[]), 32, named), as_x);
+    // Symbols named after characters are found by them: B is /A, which the map has at 0x41.
+    let shown_as_a = "/Encoding << /Differences [66 /x 65 /A] >>";
+    assert_eq!(embedded_ink(&sans_with_cmaps(&[(3, 0, a)]), 32, shown_as_a), as_a);
+}
+
+#[test]
+fn a_code_its_font_has_nothing_for_shows_the_fonts_first_glyph() {
+    // Liberation's is a box.
+    let boxed = embedded_ink(&sans_with_cmaps(&[(3, 0, 0)]), 4, "");
+    let zero = composite("BT /F2 40 Tf 10 100 Td <0000> Tj ET", "/Identity-H", "", b"");
+    assert!(boxed > 0);
+    assert_eq!(boxed, ink(&zero, 0, 600, 300, 700));
+}
+
+#[test]
+fn text_whose_font_the_document_lacks_is_drawn_in_helvetica() {
+    let expected = page("BT /F1 24 Tf 10 100 Td (Hello) Tj ET", b"").pixmap.to_ppm();
+    for missing in ["/F9", "/F2"] {
+        // No such name; a name for nothing.
+        let r = page(&format!("BT {missing} 24 Tf 10 100 Td (Hello) Tj ET"), b"null");
+        assert_eq!(r.pixmap.to_ppm(), expected, "{missing}");
+        assert!(r.features.contains(Feature::FontSubstituted), "{}", r.features);
+    }
+}
+
+#[test]
+fn a_code_that_a_stand_in_has_nothing_for_leaves_a_spaces_room() {
+    let bare = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    let after = |hidden: &str| pen("", &format!("/F2 20 Tf 3 Tr ({hidden}) Tj 0 Tr (x) Tj"), bare);
+    assert!(after(" ") > after(""));
+    assert_eq!(after("\\t"), after(" "));
+    // Where the document gives widths, one it leaves out is none.
+    let listed =
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /Widths [500] >>";
+    let after =
+        |hidden: &str| pen("", &format!("/F2 20 Tf 3 Tr ({hidden}) Tj 0 Tr (x) Tj"), listed);
+    assert_eq!(after("\\t"), after(""));
+}
+
 #[test]
 fn overlapping_cid_ranges_resolve_as_defined_later_wins() {
     // A broad range over every code, then exceptions: 41 is CID 10 (width 1000), and 42 keeps
@@ -644,6 +720,30 @@ fn an_uncoloured_glyph_takes_the_shown_colour_and_a_coloured_one_keeps_its_own()
     let r = type3("BT /F2 100 Tf 10 100 Td (B) Tj ET 300 100 50 50 re f", SQUARE, coloured);
     assert_eq!(colour_at(&r, 50, 150), (0, 255), "blue");
     assert_eq!(colour_at(&r, 320, 120), (255, 0), "red again");
+}
+
+#[test]
+fn an_uncoloured_glyphs_lines_are_the_texts_colour_too() {
+    let lines = "1000 0 0 0 1000 1000 d1 1000 w 0 500 m 1000 500 l S";
+    let r = type3("0 0 1 RG BT /F2 100 Tf 10 100 Td (A) Tj ET", lines, "");
+    assert_eq!(colour_at(&r, 50, 150), (255, 0), "the text's red, not the lines' blue");
+    let r = type3(
+        "0 0 1 RG BT /F2 100 Tf 10 100 Td (B) Tj ET",
+        SQUARE,
+        "1000 0 d0 1000 w 0 500 m 1000 500 l S",
+    );
+    assert_eq!(colour_at(&r, 50, 150), (0, 255), "a coloured one keeps the lines'");
+}
+
+#[test]
+fn the_pictures_a_type3_font_is_made_of_are_not_grown() {
+    // A picture of 10.5 by 10.5 pixels at (10.25, 100.25): its edges are half there, where one on the page
+    // is put on whole pixels.
+    let picture = "1000 0 0 0 1000 1000 d1 1050 0 0 1050 25 25 cm BI /W 1 /H 1 /IM true ID \0 EI";
+    let r = type3("0 g BT /F2 10 Tf 10 100 Td (A) Tj ET", picture, "");
+    let edge = r.pixmap.pixel(10, 686).unwrap().0[0];
+    assert!((1..255).contains(&edge), "{edge}");
+    assert_eq!(r.pixmap.pixel(15, 686).unwrap().0[0], 0);
 }
 
 #[test]

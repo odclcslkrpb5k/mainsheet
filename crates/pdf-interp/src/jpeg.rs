@@ -17,7 +17,7 @@
 
 use mainsheet_pdf_syntax::{Dict, Object};
 use mainsheet_raster::{Budget, Exhausted};
-use paranoid_jpeg::{Error, Info, Limits, Scale, Transform};
+use paranoid_jpeg::{ColorSpace, Error, Info, Limits, Scale, Transform};
 
 /// Budget per decode, besides its work: setting it up and taking its result.
 const DECODE_COST: u64 = 256;
@@ -89,6 +89,8 @@ fn transform(info: &Info, params: &Dict) -> Transform {
         (None, Some(Object::Int(1))) => true,
         (None, _) => info.components.len() == 3,
     };
+    // Three components called R, G and B are that, as libjpeg has it.
+    let wanted = wanted && info.color_space() != ColorSpace::Rgb;
     if wanted { Transform::Force } else { Transform::None }
 }
 

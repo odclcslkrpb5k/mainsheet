@@ -90,7 +90,7 @@ fn several_pages_each_with_what_it_uses() {
         [
             "open: 3 pages",
             "page 1: ok 200x200",
-            "page 2: ok 200x200 [text]",
+            "page 2: ok 200x200 [font-substituted]",
             "page 3: ok 200x200",
             "summary: 3 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns",
         ]
