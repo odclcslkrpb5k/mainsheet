@@ -2,7 +2,8 @@
 //! selected.
 //!
 //! A drag moves the page if there is more of it than the window shows, and selects text if there is not, or
-//! if Shift is held. Pressing twice selects a word, three times a line.
+//! if Shift is held. Pressing twice selects a word, three times a line. A selection drawn past the window's
+//! edge brings more of the page in, for as long as it is held there.
 
 use mainsheet_display::Pointer;
 use mainsheet_ipc::Unit;
@@ -29,6 +30,8 @@ enum Grip {
 #[derive(Debug, Clone, PartialEq)]
 struct Held {
     at: (i32, i32),
+    /// The page it went down on.
+    page: u32,
     grip: Grip,
     /// It has gone further than a click does.
     dragged: bool,
@@ -111,7 +114,7 @@ impl Hand {
         let link = if clicks == 1 && !shift { link_at(at, view, doc) } else { None };
         self.at = Some(at);
         // A word is selected by the press itself.
-        self.held = Some(Held { at, grip, dragged: clicks > 1, link });
+        self.held = Some(Held { at, page: view.page(), grip, dragged: clicks > 1, link });
         if clicks > 1 {
             self.select(at, view, doc);
         }
@@ -167,12 +170,23 @@ impl Hand {
     }
 
     /// The page moved under the pointer: what is held is taken hold of anew, as it lies now, and is no
-    /// longer a click.
+    /// longer a click. A selection goes on, to what is under the pointer now, unless its page has gone.
     pub(crate) fn regrip(&mut self, view: &View, doc: &mut Document) {
-        if let (Some(held), Some(at)) = (&mut self.held, self.at) {
-            let grip = Grip::Page(view.hold(doc.size(view.page())));
-            *held = Held { at, grip, dragged: true, link: None };
+        let (Some(held), Some(at)) = (&mut self.held, self.at) else { return };
+        let page = view.page();
+        if held.dragged && held.page == page && matches!(held.grip, Grip::Text(..)) {
+            self.select(at, view, doc);
+        } else {
+            let grip = Grip::Page(view.hold(doc.size(page)));
+            *held = Held { at, page, grip, dragged: true, link: None };
         }
+    }
+
+    /// The view a moment on, if a selection is being drawn past the window's edge and there is more there.
+    pub(crate) fn pulled(&self, view: &View, doc: &mut Document) -> Option<View> {
+        let held = self.held.as_ref().filter(|held| held.dragged && held.page == view.page())?;
+        let Grip::Text(..) = held.grip else { return None };
+        view.pulled(self.at?, doc.size(view.page()))
     }
 
     /// Looks what the pointer is over now; whether that is something else than before.

@@ -18,6 +18,13 @@ pub(crate) fn text(string: &[u8]) -> String {
     }
 }
 
+/// What `string` says on one line: its white space made single spaces, and no more than `most` characters.
+pub(crate) fn line(string: &[u8], most: usize) -> String {
+    let said = text(string);
+    let words = said.split_whitespace().flat_map(|word| [" ", word]).skip(1);
+    words.flat_map(str::chars).take(most).collect()
+}
+
 fn utf_16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
     let units = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair));
     char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()

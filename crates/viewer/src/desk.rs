@@ -2,15 +2,19 @@
 //! Each event changes them, and says what is left to be done about the screen.
 
 use std::path::Path;
+use std::time::Duration;
 
 use mainsheet_display::{Display, Event, Key, Owned, Tint};
 use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
 
+use crate::clock::{self, Instant};
 use crate::contents::{Contents, Said};
 use crate::document::{Bounds, Document, Link, Outcome};
 use crate::finder::{Finder, Step};
 use crate::hand::{Hand, Press, Released, Selection};
+use crate::layers::Layers;
 use crate::run::Shown;
+use crate::trail::{Leap, Trail};
 use crate::view::{Action, Layout, View};
 
 /// What marks look like: selected text blue, the place a search went to orange, the other places yellow.
@@ -18,6 +22,10 @@ use crate::view::{Action, Layout, View};
 const SELECTED: Tint = Tint { colour: 0x0020_60ff, opacity: 80 };
 const FOUND: Tint = Tint { colour: 0x00ff_7000, opacity: 120 };
 const OTHERS: Tint = Tint { colour: 0x00ff_e000, opacity: 100 };
+
+/// How often a selection drawn past the window's edge brings more of the page in: as often as looks smooth,
+/// and leaves time to draw it.
+const PULL_EVERY: Duration = Duration::from_millis(25);
 
 /// What a burst of events leaves to be done, once for all of them.
 #[derive(Debug, Default)]
@@ -41,6 +49,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) hand: Hand,
     pub(crate) contents: Option<Contents>,
     pub(crate) finder: Option<Finder>,
+    pub(crate) layers: Option<Layers>,
+    pub(crate) trail: Trail,
+    /// When a selection past the window's edge next brings more of the page in.
+    pub(crate) pull: Option<Instant>,
     /// `mainsheet-ask`, and the name of the document.
     pub(crate) asker: &'a Path,
     pub(crate) name: &'a str,
@@ -67,7 +79,7 @@ impl Desk<'_> {
             Event::Move { x, y } => hand.moved(Some((x, y))),
             Event::Leave => hand.moved(None),
             Event::Release { .. } => match hand.release() {
-                Released::Link(Link::Page { page, top }) => self.jump((page, top)),
+                Released::Link(Link::Page { page, top }) => self.jump((page, top), Leap::Single),
                 Released::Link(Link::Address(address)) => {
                     todo.trouble = crate::address::open(&address).err();
                 }
@@ -84,6 +96,7 @@ impl Desk<'_> {
             Key::Quit => return todo.quit = true,
             Key::Copy => return todo.copy = Some(Owned::Clipboard),
             Key::Outline => return todo.trouble = self.toggle_outline().err(),
+            Key::Layers => return todo.trouble = self.toggle_layers().err(),
             Key::Find => {
                 todo.represent = true;
                 return todo.trouble = self.toggle_finder().err();
@@ -94,6 +107,7 @@ impl Desk<'_> {
                 let step = self.finder.as_mut().map(|f| f.next(back, showing, pages));
                 return self.follow(step.unwrap_or(Step::Nothing), todo);
             }
+            Key::Back | Key::Forward => return self.retrace(key == Key::Back),
             Key::NextPage => Action::NextPage,
             Key::PreviousPage => Action::PreviousPage,
             Key::FirstPage => Action::FirstPage,
@@ -106,14 +120,29 @@ impl Desk<'_> {
             Key::ZoomOut => Action::ZoomOut,
             Key::ZoomFit => Action::ZoomFit,
         };
-        let Self { doc, view, hand, .. } = self;
+        let Self { doc, view, hand, trail, .. } = self;
+        let from = view.place();
         view.act(act, doc.size(view.page()));
+        if matches!(act, Action::FirstPage | Action::LastPage) {
+            trail.leapt(from, view.place(), Leap::Single);
+        }
         hand.regrip(view, doc);
     }
 
-    fn jump(&mut self, (page, top): (u32, f64)) {
-        let size = self.doc.size(page);
+    fn jump(&mut self, (page, top): (u32, f64), leap: Leap) {
+        let (size, from) = (self.doc.size(page), self.view.place());
         self.view.jump(page, top, size);
+        self.trail.leapt(from, self.view.place(), leap);
+    }
+
+    /// Goes back to where the last leap was made from, or there again.
+    fn retrace(&mut self, back: bool) {
+        let Self { doc, view, hand, trail, .. } = self;
+        let now = view.place();
+        if let Some(place) = if back { trail.back(now) } else { trail.forward(now) } {
+            view.return_to(place);
+            hand.regrip(view, doc);
+        }
     }
 
     /// Opens the window with the document's outline, or closes it.
@@ -127,6 +156,32 @@ impl Desk<'_> {
         }
         let opened = Contents::open(self.asker, self.name, &entries);
         self.contents = Some(opened.map_err(|e| format!("cannot show the outline: {e}"))?);
+        Ok(())
+    }
+
+    /// Opens the window with the document's layers, or closes it.
+    fn toggle_layers(&mut self) -> Result<(), String> {
+        if self.layers.take().is_some() {
+            return Ok(());
+        }
+        let layers = self.doc.layers().map_err(|e| format!("cannot read the layers: {e}"))?;
+        if layers.is_empty() {
+            return Err("this document has no layers".to_owned());
+        }
+        let opened = Layers::open(self.asker, self.name, layers);
+        self.layers = Some(opened.map_err(|e| format!("cannot show the layers: {e}"))?);
+        Ok(())
+    }
+
+    /// Shows and hides layers, as the window with their list has said; it is told how they all are then.
+    fn switch(&mut self, wishes: &[(u32, bool)]) -> Result<(), String> {
+        for (line, shown) in wishes {
+            self.doc.switch(*line, *shown)?;
+        }
+        let layers = self.doc.layers()?;
+        if let Some(window) = &mut self.layers {
+            window.now(layers);
+        }
         Ok(())
     }
 
@@ -155,6 +210,7 @@ impl Desk<'_> {
                 let before = self.view.clone();
                 let size = self.doc.size(page);
                 self.view.reveal(page, place, size);
+                self.trail.leapt(before.place(), self.view.place(), Leap::OneOfARow);
                 todo.rerender |= self.view != before;
                 todo.represent = true;
             }
@@ -214,28 +270,67 @@ impl Desk<'_> {
         Ok(())
     }
 
+    /// Brings more of the page in under a selection held past the window's edge, once it is time to. How long
+    /// it is until then, in milliseconds as `poll` takes them: below zero if there is nothing to bring.
+    fn pull(&mut self, todo: &mut Todo) -> i32 {
+        let Self { doc, view, hand, pull, .. } = self;
+        let Some(next) = hand.pulled(view, doc) else {
+            *pull = None;
+            return -1;
+        };
+        let left = clock::remaining_ms(*pull.get_or_insert_with(|| clock::after(PULL_EVERY)));
+        left.unwrap_or_else(|| {
+            // Counted anew once this is on the screen.
+            *pull = None;
+            *view = next;
+            hand.regrip(view, doc);
+            todo.rerender = true;
+            0
+        })
+    }
+
     /// Waits for the display or for one of the windows beside; not at all while a search is under way.
     pub(crate) fn wait(&mut self, display: &Display, todo: &mut Todo) -> Result<(), String> {
         // The kernel passes over a negative descriptor.
         let contents = self.contents.as_ref().map_or(-1, Contents::fd);
         let finder = self.finder.as_ref().map_or(-1, Finder::fd);
-        let mut fds =
-            [display.fd(), contents, finder].map(|fd| PollFd { fd, events: POLLIN, revents: 0 });
+        let layers = self.layers.as_ref().map_or(-1, Layers::fd);
+        let mut fds = [display.fd(), contents, finder, layers].map(|fd| PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        });
         let searching = self.finder.as_ref().is_some_and(Finder::is_searching);
-        match sys::poll(&mut fds, if searching { 0 } else { -1 }) {
+        let patience = self.pull(todo);
+        match sys::poll(&mut fds, if searching { 0 } else { patience }) {
             Ok(_) | Err(sys::Errno::EINTR) => {}
             Err(e) => return Err(e.to_string()),
         }
-        let [_, contents, finder] = fds.map(|fd| fd.revents != 0);
+        let [_, contents, finder, layers] = fds.map(|fd| fd.revents != 0);
         if let Some(window) = self.contents.as_mut().filter(|_| contents) {
             match window.hear() {
                 Said::Place(Some(place)) => {
                     let before = self.view.clone();
-                    self.jump(place);
+                    self.jump(place, Leap::OneOfARow);
                     todo.rerender |= self.view != before;
                 }
                 Said::Place(None) => {}
                 Said::Closed => self.contents = None,
+            }
+        }
+        if let Some(window) = self.layers.as_mut().filter(|_| layers) {
+            match window.hear() {
+                None => self.layers = None,
+                Some(wishes) if wishes.is_empty() => {}
+                Some(wishes) => {
+                    todo.trouble = self.switch(&wishes).err();
+                    // What was marked may be hidden now, and the text has changed.
+                    self.hand.selection = None;
+                    if let Some(finder) = &mut self.finder {
+                        finder.forget();
+                    }
+                    todo.rerender = true;
+                }
             }
         }
         if let Some(window) = self.finder.as_mut().filter(|_| finder) {

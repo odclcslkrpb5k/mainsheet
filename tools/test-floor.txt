@@ -17,7 +17,7 @@ mainsheet-font::encoding 2
 mainsheet-font::fuel 2
 mainsheet-font::truetype 30
 mainsheet-font::type1 23
-mainsheet-ipc::frames 13
+mainsheet-ipc::frames 14
 mainsheet-jbig2::meter 1
 mainsheet-jbig2::suite 14
 mainsheet-jpx::meter 1
@@ -32,7 +32,7 @@ mainsheet-pdf-interp::fields 14
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 46
 mainsheet-pdf-interp::jpeg 16
-mainsheet-pdf-interp::layers 4
+mainsheet-pdf-interp::layers 9
 mainsheet-pdf-interp::lazy 2
 mainsheet-pdf-interp::links 8
 mainsheet-pdf-interp::outline 5
@@ -45,15 +45,15 @@ mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-interp::transparency 16
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
 mainsheet-pdf-render::end_to_end 6
-mainsheet-pdf-render::session 8
+mainsheet-pdf-render::session 9
 mainsheet-pdf-syntax::content 14
 mainsheet-pdf-syntax::document 46
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
 mainsheet-raster::raster 54
-mainsheet-red-helper::supervision 15
+mainsheet-red-helper::supervision 16
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4
-mainsheet-viewer::view 25
+mainsheet-viewer::view 30

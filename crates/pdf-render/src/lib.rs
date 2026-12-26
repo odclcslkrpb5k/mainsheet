@@ -20,11 +20,12 @@ use std::cell::{OnceCell, RefCell};
 
 use crate::reading::{Reading, points, unit_of};
 use mainsheet_ipc::{
-    Failure, MAX_ADDRESS, MAX_TITLE, Piece, Place, Refusal, Reply, Request, feature_bit,
+    Failure, LayerState, MAX_ADDRESS, MAX_NAME, MAX_TITLE, Piece, Place, Refusal, Reply, Request,
+    feature_bit,
 };
 use mainsheet_pdf_interp::{
-    Entry, Features, Links, Options, PageText, RenderError, Target, Viewport, outline, page_extent,
-    render_page,
+    Entry, Features, Layer, Links, Listed, Options, PageText, RenderError, Switched, Target,
+    Viewport, layers, outline, page_extent, render_switched,
 };
 use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
 
@@ -51,6 +52,9 @@ pub struct Session<'a> {
     /// Read when it is first asked for.
     outline: OnceCell<Vec<Entry>>,
     reading: RefCell<Reading>,
+    /// What the reader has switched, and the list of layers as it is then, once it was asked for.
+    switched: RefCell<Switched>,
+    layers: RefCell<Option<Vec<Listed>>>,
 }
 
 /// What was last asked about links: a pointer that moves over a page asks again and again.
@@ -102,6 +106,8 @@ pub fn open<'a>(bytes: &'a [u8], password: &[u8]) -> Result<Session<'a>, Refusal
         links: RefCell::new(None),
         outline: OnceCell::new(),
         reading: RefCell::default(),
+        switched: RefCell::default(),
+        layers: RefCell::default(),
     })
 }
 
@@ -189,6 +195,12 @@ impl Session<'_> {
             }
             Request::Entry { entry } => Some(self.entry(entry)),
             Request::Title { entry, from } => Some(self.title(entry, from)),
+            Request::Layer { line } => Some(self.layer(line)),
+            Request::LayerName { line, from } => Some(self.layer_name(line, from)),
+            Request::Switch { line, shown } => {
+                self.switch(line, shown);
+                Some(self.layer(line))
+            }
             Request::Address { page, link, from } => Some(self.address(page, link, from)),
             Request::Render { id, page, dpi_milli, x, y, width, height } => {
                 let viewport = Viewport { x, y, width, height };
@@ -207,7 +219,8 @@ impl Session<'_> {
         let mut known = self.links.try_borrow_mut().ok()?;
         if known.as_ref().is_none_or(|k| k.page != page) {
             self.doc.begin_render();
-            *known = Some(Known { page, links: Links::of(&self.doc, place), target: None });
+            let links = Links::switched(&self.doc, place, &*self.switched.try_borrow().ok()?);
+            *known = Some(Known { page, links, target: None });
         }
         let known = known.as_mut()?;
         Some(question(known))
@@ -226,11 +239,11 @@ impl Session<'_> {
     fn read(&self, page: u32, answer: impl FnOnce(&mut Reading) -> Reply) -> Reply {
         let nowhere = Reply::Failed { id: page, why: Failure::NoSuchPage };
         // Never busy: one request is answered at a time.
-        let (Some(place), Ok(mut reading)) = (self.page(page), self.reading.try_borrow_mut())
-        else {
+        let busy = (self.reading.try_borrow_mut(), self.switched.try_borrow());
+        let (Some(place), (Ok(mut reading), Ok(switched))) = (self.page(page), busy) else {
             return nowhere;
         };
-        reading.turn_to(page, || PageText::of(&self.doc, place));
+        reading.turn_to(page, || PageText::switched(&self.doc, place, &switched));
         answer(&mut reading)
     }
 
@@ -258,6 +271,57 @@ impl Session<'_> {
         let rest = usize::try_from(from).ok().and_then(|from| title.get(from..));
         let bad = Reply::Failed { id: entry, why: Failure::BadRequest };
         rest.and_then(Piece::first).map_or(bad, Reply::Text)
+    }
+
+    /// Asks `question` of line `line` of the list of layers.
+    fn of_layers<T>(&self, line: u32, question: impl FnOnce(&Listed) -> T) -> Option<T> {
+        // Never busy: one request is answered at a time.
+        let mut known = self.layers.try_borrow_mut().ok()?;
+        if known.is_none() {
+            self.doc.begin_render();
+            *known = Some(layers(&self.doc, &*self.switched.try_borrow().ok()?));
+        }
+        known.as_ref()?.get(usize::try_from(line).ok()?).map(question)
+    }
+
+    fn layer(&self, line: u32) -> Reply {
+        let answer = self.of_layers(line, |listed| {
+            let state = match listed.layer {
+                None => LayerState::Heading,
+                Some(Layer { shown, locked, .. }) => LayerState::Layer { shown, locked },
+            };
+            // Its characters are counted where it is read, 4 bytes each at most.
+            let len = u32::try_from(listed.name.len().min(MAX_NAME)).unwrap_or(0);
+            Reply::Layer { line, depth: listed.depth, len, state }
+        });
+        answer.unwrap_or(Reply::NoLayer { line })
+    }
+
+    fn layer_name(&self, line: u32, from: u32) -> Reply {
+        let piece = self.of_layers(line, |listed| {
+            Piece::first(listed.name.as_bytes().get(usize::try_from(from).ok()?..)?)
+        });
+        piece.flatten().map_or(bad(line), Reply::Text)
+    }
+
+    /// Has the layer on line `line` shown, or not, in all that is asked from now on.
+    fn switch(&self, line: u32, shown: bool) {
+        let Some(Some(layer)) = self.of_layers(line, |listed| listed.layer) else { return };
+        if let Ok(mut switched) = self.switched.try_borrow_mut() {
+            self.doc.begin_render();
+            switched.switch(&self.doc, layer, shown);
+        }
+        // What was read before may hold what is hidden now, or lack what shows.
+        // (Never busy, here either.)
+        if let Ok(mut layers) = self.layers.try_borrow_mut() {
+            *layers = None;
+        }
+        if let Ok(mut links) = self.links.try_borrow_mut() {
+            *links = None;
+        }
+        if let Ok(mut reading) = self.reading.try_borrow_mut() {
+            *reading = Reading::default();
+        }
     }
 
     fn link_at(&self, page: u32, x: f64, y: f64) -> Reply {
@@ -326,7 +390,9 @@ impl Session<'_> {
             max_pixels: u64::try_from(capacity).unwrap_or(u64::MAX),
             ..Options::default()
         };
-        let rendered = render_page(&self.doc, p, &options).map_err(|e| match e {
+        // Never busy: one request is answered at a time.
+        let switched = self.switched.try_borrow().map_err(|_e| Failure::BadRequest)?;
+        let rendered = render_switched(&self.doc, p, &options, &switched).map_err(|e| match e {
             RenderError::TooLarge => Failure::TooLarge,
             RenderError::OutOfMemory => Failure::OutOfMemory,
         })?;

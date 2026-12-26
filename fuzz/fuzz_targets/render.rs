@@ -1,4 +1,4 @@
-//! The outline and every page's text and links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
+//! The outline, the layers, and every page's text and links read, and every page rendered under a small budget: the interpreter and the raster core on any bytes.
 //!
 //! The budget is the renderer's only defence against time, so it is set small (about 4 M units,
 //! tens of milliseconds) and the soak gives this target a 2 s timeout: an input that still runs
@@ -6,7 +6,10 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use mainsheet_pdf_interp::{Links, Options, PageText, Unit, Viewport, outline, render_page};
+use mainsheet_pdf_interp::{
+    Links, Options, PageText, Switched, Unit, Viewport, layers, outline, render_page,
+    render_switched,
+};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 fuzz_target!(|data: &[u8]| {
@@ -59,5 +62,14 @@ fuzz_target!(|data: &[u8]| {
                 u64::from(rendered.pixmap.width()) * u64::from(rendered.pixmap.height()) <= 1 << 20
             );
         }
+    }
+    // The first few layers switched, one after another; what is switched stays so, unless it is locked.
+    let mut switched = Switched::default();
+    let few = layers(&doc, &switched);
+    for layer in few.iter().take(4).filter_map(|listed| listed.layer) {
+        switched.switch(&doc, layer, !layer.shown);
+    }
+    if let Some(page) = pages.first().filter(|_| few.iter().any(|listed| listed.layer.is_some())) {
+        let _rendered = render_switched(&doc, page, &options, &switched);
     }
 });

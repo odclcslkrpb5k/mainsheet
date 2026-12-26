@@ -6,6 +6,7 @@ use std::ops::Range;
 use mainsheet_pdf_syntax::{Document, Page};
 use mainsheet_raster::Point;
 
+use crate::layers::Switched;
 use crate::reading::Letter;
 
 /// Places one search finds on a page, at most.
@@ -38,7 +39,13 @@ impl PageText {
     /// Reads `page`, at the cost of no more than a page drawn at the default resolution.
     #[must_use]
     pub fn of(doc: &Document<'_>, page: &Page) -> Self {
-        Self { letters: crate::interp::read_page(doc, page) }
+        Self::switched(doc, page, &Switched::default())
+    }
+
+    /// The same, with the layers that were `switched` as they are now.
+    #[must_use]
+    pub fn switched(doc: &Document<'_>, page: &Page, switched: &Switched) -> Self {
+        Self { letters: crate::interp::read_page(doc, page, switched) }
     }
 
     /// How many letters it has, spaces and line ends included.

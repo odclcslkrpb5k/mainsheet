@@ -28,6 +28,14 @@ const ZOOM_IN_STEPS: i32 = 15;
 const MIN_POINTS: f64 = 0.72;
 const MAX_POINTS: f64 = 14_400.0 * 75.0;
 
+/// How far a selection that is drawn past the window's edge pulls the page along at a time, in pixels: at the
+/// edge itself, where a pointer on a full screen can go no further, and at most.
+const PULL: u32 = 8;
+const MAX_PULL: u32 = 60;
+
+/// Pixels past the edge that pull it by one more.
+const PULL_BY: u32 = 4;
+
 /// The share of the window one scroll step moves.
 const SCROLL_SHARE: f64 = 0.1;
 
@@ -63,6 +71,13 @@ pub struct Layout {
 pub struct Hold {
     /// The viewport's top left then, in page pixels.
     start: (u32, u32),
+}
+
+/// A place in the document, to come back to: a page, and the part of it at the window's top left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    page: u32,
+    scroll: (f64, f64),
 }
 
 /// The navigation state.
@@ -131,6 +146,17 @@ impl View {
     #[must_use]
     pub fn pages(&self) -> u32 {
         self.pages
+    }
+
+    /// What shows now, to [`View::return_to`].
+    #[must_use]
+    pub fn place(&self) -> Place {
+        Place { page: self.page, scroll: self.scroll }
+    }
+
+    /// Shows `place` again, at the present zoom.
+    pub fn return_to(&mut self, place: Place) {
+        self.go(place.page.min(self.pages.saturating_sub(1)), place.scroll);
     }
 
     pub fn resize(&mut self, window: (u32, u32)) {
@@ -277,6 +303,31 @@ impl View {
             side(full.0, self.window.0, hold.start.0, by.0, self.scroll.0),
             side(full.1, self.window.1, hold.start.1, by.1, self.scroll.1),
         );
+    }
+
+    /// The view a moment on, while a selection is drawn to `at` (window pixels) at or past the window's edge:
+    /// more of the page has come in there. `None` if there is no more, or `at` is within.
+    #[must_use]
+    pub fn pulled(&self, at: (i32, i32), page: (f64, f64)) -> Option<Self> {
+        let pull = |at: i32, window: u32| {
+            let last = i32::try_from(window.saturating_sub(1)).unwrap_or(i32::MAX);
+            let past =
+                if at <= 0 { at.unsigned_abs() } else { at.saturating_sub(last).unsigned_abs() };
+            let by = PULL.saturating_add(past / PULL_BY).min(MAX_PULL);
+            let by = i32::try_from(by).unwrap_or(0);
+            // The page goes the other way.
+            if at <= 0 {
+                by
+            } else if at >= last {
+                by.saturating_neg()
+            } else {
+                0
+            }
+        };
+        let by = (pull(at.0, self.window.0), pull(at.1, self.window.1));
+        let mut next = self.clone();
+        next.drag(self.hold(page), by, page);
+        (next.layout(page) != self.layout(page)).then_some(next)
     }
 
     /// Where page `page` (its size in points) goes in the window, now.

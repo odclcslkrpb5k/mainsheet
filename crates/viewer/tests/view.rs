@@ -2,7 +2,8 @@
 //! page size a helper reports can make the arithmetic go wrong.
 
 use mainsheet_viewer::{
-    Action, FRAMEBUFFER_SIDE, Layout, MARGIN, View, describe, opening_window, sanitize,
+    Action, FRAMEBUFFER_SIDE, Layout, Leap, MARGIN, Place, Trail, View, describe, opening_window,
+    sanitize,
 };
 
 const LETTER: (f64, f64) = (612.0, 792.0);
@@ -476,4 +477,115 @@ fn what_was_found_is_brought_into_sight_and_not_moved_if_it_is() {
     let before = view.clone();
     view.reveal(3, place, LETTER);
     assert_eq!(view, before, "no such page");
+}
+
+#[test]
+fn a_selection_past_the_edge_pulls_the_page_and_faster_further_out() {
+    let mut view = View::new(1, (800, 600));
+    for _ in 0..8 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    let start = |view: &View| {
+        let (x, y, _, _) = view.layout(LETTER).viewport;
+        (i64::from(x), i64::from(y))
+    };
+    let (x, y) = start(&view);
+    let by = |at: (i32, i32)| view.pulled(at, LETTER).map(|v| (start(&v).0 - x, start(&v).1 - y));
+    // Within the window, up to a pixel from its edges, nothing moves.
+    assert_eq!((by((1, 1)), by((798, 598)), by((400, 300))), (None, None, None));
+    // At the edge itself it does: a pointer cannot leave a window that fills the screen.
+    assert_eq!((by((0, 300)), by((400, 0))), (Some((-8, 0)), Some((0, -8))));
+    assert_eq!((by((799, 300)), by((400, 599))), (Some((8, 0)), Some((0, 8))));
+    // Four pixels further, one more; both ways at once; and 60 at most.
+    assert_eq!((by((-4, 300)), by((400, 607))), (Some((-9, 0)), Some((0, 10))));
+    assert_eq!(by((i32::MIN, i32::MAX)), Some((-60, 60)));
+    // To the page's end and no further, and never to another page.
+    let mut steps = 0;
+    while let Some(next) = view.pulled((400, 5000), LETTER) {
+        view = next;
+        steps += 1;
+        assert!(steps < 1000, "it never ends");
+    }
+    let (_, y, _, height) = view.layout(LETTER).viewport;
+    view.act(Action::Up, LETTER);
+    view.act(Action::Down, LETTER);
+    let (_, end, _, _) = view.layout(LETTER).viewport;
+    assert!(height == 600 && y.abs_diff(end) <= 1, "{y} is not the end, {end}");
+    // A page that fits has nothing to bring in.
+    assert_eq!(View::new(3, (800, 1000)).pulled((-50, 2000), LETTER), None);
+}
+
+/// The place at the top of each page.
+fn tops(pages: u32) -> Vec<Place> {
+    let mut view = View::new(pages, (800, 1000));
+    let place = |page| {
+        view.jump(page, 0.0, LETTER);
+        view.place()
+    };
+    (0..pages).map(place).collect()
+}
+
+#[test]
+fn a_leap_is_gone_back_from_and_made_again() {
+    let [a, b, c, d] = *tops(4).as_slice() else { panic!("four pages") };
+    let mut trail = Trail::default();
+    assert_eq!((trail.back(a), trail.forward(a)), (None, None));
+    trail.leapt(a, b, Leap::Single);
+    trail.leapt(b, b, Leap::Single); // to where it was: none
+    // Pages were turned since: back from where that led to, to where the leap was made.
+    trail.leapt(c, d, Leap::Single);
+    assert_eq!((trail.back(d), trail.back(c), trail.back(a)), (Some(c), Some(a), None));
+    assert_eq!((trail.forward(a), trail.forward(c), trail.forward(d)), (Some(c), Some(d), None));
+    // A new leap from the middle leaves nothing ahead.
+    assert_eq!(trail.back(d), Some(c));
+    trail.leapt(c, a, Leap::Single);
+    assert_eq!((trail.forward(a), trail.back(a)), (None, Some(c)));
+}
+
+#[test]
+fn an_outline_gone_through_is_one_leap() {
+    let [a, b, c, d] = *tops(4).as_slice() else { panic!("four pages") };
+    let mut trail = Trail::default();
+    trail.leapt(a, b, Leap::OneOfARow);
+    trail.leapt(b, c, Leap::OneOfARow);
+    trail.leapt(c, d, Leap::OneOfARow);
+    assert_eq!((trail.back(d), trail.back(a)), (Some(a), None));
+    // A page turned between two of them, or another leap, ends the row.
+    let mut trail = Trail::default();
+    trail.leapt(a, b, Leap::OneOfARow);
+    trail.leapt(c, d, Leap::OneOfARow);
+    trail.leapt(d, a, Leap::Single);
+    trail.leapt(a, b, Leap::OneOfARow);
+    let back = [trail.back(b), trail.back(a), trail.back(d), trail.back(c), trail.back(a)];
+    assert_eq!(back, [Some(a), Some(d), Some(c), Some(a), None]);
+}
+
+#[test]
+fn only_so_many_leaps_are_kept() {
+    let places = tops(150);
+    let mut trail = Trail::default();
+    for pair in places.windows(2) {
+        trail.leapt(pair[0], pair[1], Leap::Single);
+    }
+    let mut now = places[149];
+    let mut back = 0;
+    while let Some(place) = trail.back(now) {
+        now = place;
+        back += 1;
+    }
+    assert_eq!((back, now), (100, places[49]));
+}
+
+#[test]
+fn a_place_is_returned_to_as_it_was() {
+    let mut view = View::new(3, (800, 600));
+    for _ in 0..6 {
+        view.act(Action::ZoomIn, LETTER);
+    }
+    view.act(Action::Down, LETTER);
+    let (place, before) = (view.place(), view.clone());
+    view.act(Action::LastPage, LETTER);
+    assert_ne!(view, before);
+    view.return_to(place);
+    assert_eq!(view, before);
 }

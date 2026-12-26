@@ -4,7 +4,8 @@
 use std::io::{Read, Write as _};
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::mpsc;
 
 /// Bytes read at a time.
 const CHUNK: usize = 1024;
@@ -16,8 +17,8 @@ const MAX_LINE: usize = 4096;
 #[derive(Debug)]
 pub(crate) struct Companion {
     child: Child,
-    /// To say things to it; gone for one that is told all at once.
-    told: Option<ChildStdin>,
+    /// What it is told goes this way; gone for one that is told all at once.
+    told: Option<mpsc::Sender<String>>,
     says: ChildStdout,
     /// The start of a line whose end is still to come.
     begun: Vec<u8>,
@@ -36,24 +37,30 @@ impl Companion {
             .stdout(Stdio::piped())
             .spawn()
             .map_err(failed)?;
-        let told = child.stdin.take();
+        // On the side: a pipe holds less than a long outline, and the viewer waits for nobody. If the window
+        // goes, so does the need.
+        let told = child.stdin.take().map(|mut stdin| {
+            let (told, lines) = mpsc::channel::<String>();
+            std::thread::spawn(move || {
+                lines.iter().try_for_each(|lines| stdin.write_all(lines.as_bytes()))
+            });
+            told
+        });
         let says = child.stdout.take().ok_or_else(|| format!("{}: no pipe", program.display()))?;
         Ok(Self { child, told, says, begun: Vec::new() })
     }
 
     /// Tells it `lines`, and that this is all.
     pub(crate) fn tell_all(&mut self, lines: String) {
-        if let Some(mut told) = self.told.take() {
-            // On the side: a pipe holds less than a long outline. If the window goes, so does the need.
-            std::thread::spawn(move || told.write_all(lines.as_bytes()));
-        }
+        self.tell(lines);
+        self.told = None;
     }
 
-    /// Tells it one short line.
-    pub(crate) fn tell(&mut self, line: &str) {
-        if let Some(told) = &mut self.told {
+    /// Tells it `lines`, each with its end.
+    pub(crate) fn tell(&mut self, lines: String) {
+        if let Some(told) = &self.told {
             // One that has gone is found out when it is next listened to.
-            let _ignored = writeln!(told, "{line}");
+            let _ignored = told.send(lines);
         }
     }
 

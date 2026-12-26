@@ -10,9 +10,13 @@
 #    began on a link, does nothing.
 # 5. `o` shows the outline in a window of its own; choosing an entry there goes to its page, Escape or
 #    another `o` puts it away, and it goes when the viewer does.
+#    Alt+Left and the thumb's button go back to where a link or the outline was followed, Alt+Right there again;
 # 6. text dragged over is marked and handed to other programs; a press twice takes a word; a click lets go
-#    of it; on a zoomed page a drag moves the page, and one with Shift selects;
+#    of it; on a zoomed page a drag moves the page, and one with Shift selects, and brings in more of the page
+#    for as long as it is held below the window;
 # 7. `/` asks what to find, and Enter, `n` and `N` go from place to place, around the document's ends.
+# 8. `l` lists the layers; one is shown or hidden there by Space, Enter or a click, and stays so when the render
+#    helper dies and another takes over.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -24,6 +28,7 @@ probe=$target_dir/release/mainsheet-probe
 doc=corpus/raster/many-shapes.pdf
 links=corpus/fixtures/links.pdf
 words=corpus/fixtures/words.pdf
+layers=corpus/fixtures/layers.pdf
 # The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
 dash='.*'
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
@@ -137,6 +142,15 @@ xdotool click 1
 there() { [[ $(title) == 'links.pdf'*' 2/2 '* ]]; }
 await there || fail "a click on the link to page 2 led to: $(title)"
 told || fail "more was opened than was clicked: $(cat "$opened")"
+first() { [[ $(title) == 'links.pdf'*' 1/2 '* ]]; }
+xdotool mousemove 1 1 key alt+Left
+await first || fail "Alt+Left after a link led to: $(title)"
+xdotool key alt+Right
+await there || fail "Alt+Right led to: $(title)"
+xdotool mousemove $((X + 1)) $((Y + 1)) click 8
+await first || fail "the thumb's button led to: $(title)"
+xdotool click 9
+await there || fail "the thumb's other button led to: $(title)"
 
 # The outline: the first page, one below it that leads to the second, and a program to start.
 listed() { timeout 20 xdotool search --sync --onlyvisible --name "^Contents $dash links.pdf\$" | tail -n1; }
@@ -144,7 +158,6 @@ lister() { pgrep -f 'mainsheet-ask --outline'; }
 put_away() { ! lister >/dev/null; }
 # Off the window, or the title says where the link under the pointer leads.
 xdotool mousemove 1 1 key Home
-first() { [[ $(title) == 'links.pdf'*' 1/2 '* ]]; }
 await first || fail "Home led to: $(title)"
 xdotool key o
 list=$(listed)
@@ -208,6 +221,22 @@ primary brown || fail "dragging a zoomed page selected: $(owned PRIMARY)"
 xdotool keydown shift mousemove $((X + 10)) $((Y + 10)) mousedown 1 mousemove $((X + WIDTH - 10)) $((Y + HEIGHT - 10)) mouseup 1 keyup shift
 changed() { ! primary brown; }
 await changed || fail "dragging with Shift selected nothing"
+# From the page's top left, where the second line lies below the window: held there, it comes.
+timeout 0.5 tail -f /dev/null || true
+for _ in {1..15}; do xdotool key Up key Left; done
+xdotool keydown shift mousemove $((X + 5)) $((Y + 5)) mousedown 1 mousemove $((X + WIDTH - 1)) $((Y + HEIGHT / 2))
+xdotool mousemove $((X + WIDTH + 40)) $((Y + HEIGHT + 40))
+spots=()
+for ((i = 20; i < HEIGHT; i += 10)); do spots+=("$((X + 60)),$((Y + i))" "$((X + 150)),$((Y + i))"); done
+settled() {
+  local was
+  was=$("$probe" pixels "${spots[@]}")
+  timeout 0.5 tail -f /dev/null || true
+  [[ $("$probe" pixels "${spots[@]}") == "$was" ]]
+}
+await settled || fail "a selection held past the edge goes on for ever"
+xdotool mouseup 1 keyup shift
+await primary $'The quick brown fox\njumps over it.' || fail "a selection held past the edge took: $(owned PRIMARY)"
 xdotool key 0
 
 on() { [[ $(title) == 'words.pdf'*" $1/2 "* ]]; }
@@ -238,7 +267,54 @@ await sought || fail "Escape left the search open"
 timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+
+# Layers: a red square or a blue one in the middle of a page 200 points square, of which one at a time shows.
+"$viewer" --helper "$helper" "$layers" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^layers.pdf' | tail -n1)
+[[ -n $window ]] || fail "no window for the layers: $(cat "$said")"
+timeout 10 xdotool windowfocus --sync "$window"
+placed
+middle="$((X + WIDTH / 2)),$((Y + HEIGHT / 2))"
+# The list may lie over the page: the page is put on top to be looked at.
+is() {
+  xdotool windowraise "$window"
+  [[ $("$probe" pixels "$middle") == "$1" ]]
+}
+await is cc0000 || fail "the red square does not show: $("$probe" pixels "$middle")"
+xdotool key l
+list=$(timeout 20 xdotool search --sync --onlyvisible --name "^Layers $dash layers.pdf\$" | tail -n1)
+[[ -n $list ]] || fail "l showed no layers: $(title)"
+timeout 10 xdotool windowfocus --sync "$list"
+timeout 0.5 tail -f /dev/null || true # until it has its rows
+xdotool key Down key Down key space
+await is 0000cc || fail "Space on the blue layer showed: $("$probe" pixels "$middle")"
+timeout 10 xdotool windowfocus --sync "$window"
+pkill -KILL -P "$!" -f mainsheet-pdf-render || fail "the viewer has no helper"
+xdotool key End
+lost() { [[ $(title) == *'could not be drawn'* ]]; }
+await lost || fail "the page whose helper was gone is titled: $(title)"
+xdotool key Home
+await is 0000cc || fail "after another helper took over the page showed: $("$probe" pixels "$middle")"
+timeout 10 xdotool windowfocus --sync "$list"
+xdotool key Return
+await is ffffff || fail "Enter on the blue layer showed: $("$probe" pixels "$middle")"
+# From the top of the list: its heading, which does nothing, and then the red layer.
+xdotool windowraise "$list"
+for ((row = 4; row < 100; row += 8)); do
+  xdotool windowraise "$list" mousemove --window "$list" 60 "$row" click 1
+  timeout 0.4 tail -f /dev/null || true
+  if is cc0000; then break; fi
+done
+is cc0000 || fail "clicks down the list showed: $("$probe" pixels "$middle")"
+timeout 10 xdotool windowfocus --sync "$list"
+xdotool key Escape
+unlisted() { ! pgrep -f 'mainsheet-ask --layers' >/dev/null; }
+await unlisted || fail "Escape left the layers open"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
 rm -r "$scratch"
+printf 'window-check: layers are shown and hidden\n'
 printf 'window-check: text is selected, copied and found\n'
 printf 'window-check: links and the outline say where they lead, and lead there\n'
 printf 'window-check: zoom %s%% to %s%%, a drag of %s,%s, and back\n' "$fitted" "$zoomed" "$dx" "$dy"

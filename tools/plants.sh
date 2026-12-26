@@ -762,3 +762,23 @@ plant_droid_read_for_every_letter() {
 plant_brotli_dictionary_of_its_own_ignored() {
   sed -i 's/^        if filter == Filter::Brotli \&\& dict\.and_then(|d| d\.get(b"D"))\.is_some() {$/        if filter == Filter::Brotli \&\& dict.and_then(|d| d.get(b"Dictionary")).is_some() {/' crates/pdf-syntax/src/document.rs
 }
+plant_layers_in_circles() {
+  # A list of layers that begins with itself.
+  sed -i 's/^                    self\.level(&inner, under, within\.saturating_add(1));$/                    self.level(\&inner, under, within);/' crates/pdf-interp/src/layers.rs
+}
+plant_locked_layer_switched() {
+  sed -i 's/^        if layer\.locked {$/        if layer.locked \&\& shown {/' crates/pdf-interp/src/layers.rs
+}
+plant_layer_name_shown_as_written() {
+  sed -i 's/^            let name = sanitize(&String::from_utf8_lossy(&name), MAX_TITLE);$/            let name = String::from_utf8_lossy(\&name).chars().take(MAX_TITLE).collect();/' crates/viewer/src/document.rs
+}
+plant_switches_forgotten_with_the_helper() {
+  # The one that takes over is told of the later switches only.
+  sed -i 's/^                    for &(line, shown) in &self\.switched {$/                    for \&(line, shown) in self.switched.iter().skip(1) {/' crates/viewer/src/document.rs
+}
+plant_selection_stops_at_the_edge() {
+  sed -i 's/^const PULL_EVERY: Duration = Duration::from_millis(25);$/const PULL_EVERY: Duration = Duration::from_hours(25);/' crates/viewer/src/desk.rs
+}
+plant_leap_keeps_what_was_ahead() {
+  sed -i 's/^        self\.ahead\.clear();$/        self.ahead.truncate(1);/' crates/viewer/src/trail.rs
+}

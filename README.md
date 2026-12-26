@@ -193,9 +193,14 @@ fits the page, `q` or Escape quits. While a page is larger than the window, drag
 title says the page and the zoom, in percent of the printed size. Over a link it says where that leads: a
 click goes there, or opens an `http`, `https` or `mailto` address with `xdg-open`, exactly as the title
 shows it. Nothing else a document may ask for is done. `o` shows the document's outline beside it, where
-a click or the arrow keys turn to an entry's page.
+a click or the arrow keys turn to an entry's page. Alt+Left, or the mouse's thumb button, goes back to where a
+link, the outline, a search, Home or End was followed, and Alt+Right there again.
+
+`l` lists the document's layers, if it has any: a click, Space or Enter shows or hides one. Nothing of that is
+written to the file.
 
 To select text, drag over it; on a page larger than the window hold Shift, since a drag alone moves the page.
+Held past the window's edge, the selection brings in more of the page.
 Two presses take a word, three a line. What is selected can be put in elsewhere with the middle button, and
 Ctrl+C copies it to the clipboard. `/` or Ctrl+F asks what to find: Enter goes to the next place, as do `n`
 and `N` (back) in the page's window. Case, line ends and hyphens at them do not matter. `--render` writes PNG unless the output ends in `.ppm` or

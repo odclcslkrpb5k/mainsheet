@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use mainsheet_pdf_syntax::{Dict, Document, Object, Page};
 
 use crate::links::{Places, Target};
-use crate::strings::text;
+use crate::strings::line;
 
 /// Entries that are read: the longest books have some thousands.
 const MAX_ENTRIES: usize = 1 << 14;
@@ -63,9 +63,7 @@ pub fn outline(doc: &Document<'_>, pages: &[Page]) -> Vec<Entry> {
 
 fn title(doc: &Document<'_>, item: &Dict) -> String {
     let written = item.get(b"Title").and_then(|t| doc.resolve(t).ok());
-    let title = written.as_ref().and_then(Object::as_string).map_or_default(text);
-    let words = title.split_whitespace().flat_map(|word| [" ", word]).skip(1);
-    words.flat_map(str::chars).take(MAX_TITLE).collect()
+    line(written.as_ref().and_then(Object::as_string).unwrap_or_default(), MAX_TITLE)
 }
 
 fn place(places: &Places<'_, '_>, item: &Dict) -> Option<(usize, f64)> {

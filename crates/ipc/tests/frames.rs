@@ -2,9 +2,9 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, MAX_ADDRESS, MAX_BOXES, MAX_FOUND, MAX_PASSWORD,
-    MAX_SELECTED, MAX_TITLE, Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_bit,
-    feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, LayerState, MAX_ADDRESS, MAX_BOXES, MAX_FOUND,
+    MAX_NAME, MAX_PASSWORD, MAX_SELECTED, MAX_TITLE, Piece, Place, Refusal, Reply, Request, Spot,
+    Unit, feature_bit, feature_names,
 };
 use proptest::prelude::*;
 
@@ -48,6 +48,9 @@ fn request() -> impl Strategy<Value = Request> {
         }),
         any::<[u32; 3]>().prop_map(|[page, link, from]| Request::Address { page, link, from }),
         any::<u32>().prop_map(|entry| Request::Entry { entry }),
+        any::<u32>().prop_map(|line| Request::Layer { line }),
+        any::<[u32; 2]>().prop_map(|[line, from]| Request::LayerName { line, from }),
+        any::<(u32, bool)>().prop_map(|(line, shown)| Request::Switch { line, shown }),
         (any::<u32>(), spot(), spot(), unit()).prop_map(|(page, from, to, unit)| Request::Select {
             page,
             from,
@@ -116,6 +119,18 @@ fn reply() -> impl Strategy<Value = Reply> {
             }
         ),
         any::<u32>().prop_map(|entry| Reply::NoEntry { entry }),
+        any::<u32>().prop_map(|line| Reply::NoLayer { line }),
+        (any::<[u32; 2]>(), 0..=number(MAX_NAME), any::<Option<(bool, bool)>>()).prop_map(
+            |([line, depth], len, layer)| Reply::Layer {
+                line,
+                depth,
+                len,
+                state: layer.map_or(LayerState::Heading, |(shown, locked)| LayerState::Layer {
+                    shown,
+                    locked
+                })
+            }
+        ),
         (any::<u32>(), 0..=number(MAX_BOXES), 0..=number(MAX_SELECTED))
             .prop_map(|(page, boxes, len)| Reply::Part { page, boxes, len }),
         (any::<u32>(), 0..=number(MAX_FOUND))
@@ -324,4 +339,31 @@ fn a_part_a_count_and_a_box_are_within_reason() {
         *byte = 4;
     }
     assert_eq!(Request::decode(&f), Err(Error::BadField));
+}
+
+#[test]
+fn a_layer_is_one_thing_and_its_name_within_reason() {
+    let state = LayerState::Layer { shown: true, locked: false };
+    let of = |len| Reply::Layer { line: 1, depth: 0, len, state }.encode();
+    let longest = number(MAX_NAME);
+    assert!(Reply::decode(&of(longest)).is_ok());
+    assert_eq!(Reply::decode(&of(longest + 1)), Err(Error::BadField));
+    // The fourth word says what it is: shown or locked without being a layer is nothing, nor is a further bit.
+    let mut frame = of(1);
+    for (code, whole) in [
+        (0, true),
+        (1, true),
+        (2, false),
+        (4, false),
+        (6, false),
+        (7, true),
+        (8, false),
+        (9, false),
+    ] {
+        frame[16] = code;
+        assert_eq!(Reply::decode(&frame).is_ok(), whole, "{code}");
+    }
+    let mut switch = Request::Switch { line: 1, shown: true }.encode();
+    switch[8] = 2;
+    assert_eq!(Request::decode(&switch), Err(Error::BadField));
 }

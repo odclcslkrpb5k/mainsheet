@@ -187,12 +187,17 @@ pub enum Key {
     ZoomFit,
     /// The document's outline, shown or put away.
     Outline,
+    /// The list of the document's layers, shown or put away.
+    Layers,
     /// The selected text to the clipboard.
     Copy,
     /// A search, begun or ended; its next place, and the one before.
     Find,
     FindNext,
     FindPrevious,
+    /// To where the last leap was made from, and there again.
+    Back,
+    Forward,
     Quit,
 }
 
@@ -234,6 +239,7 @@ mod keysym {
     pub(super) const CAPITAL_N: u32 = 0x4e;
     pub(super) const C: u32 = 0x63;
     pub(super) const F: u32 = 0x66;
+    pub(super) const L: u32 = 0x6c;
     pub(super) const N: u32 = 0x6e;
     pub(super) const O: u32 = 0x6f;
     pub(super) const Q: u32 = 0x71;
@@ -260,10 +266,19 @@ fn control_key_of(sym: u32) -> Option<Key> {
     }
 }
 
+/// The keys that mean something with Alt held, as in browsers.
+fn alt_key_of(sym: u32) -> Option<Key> {
+    match sym {
+        keysym::LEFT => Some(Key::Back),
+        keysym::RIGHT => Some(Key::Forward),
+        _ => None,
+    }
+}
+
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
-        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, LEFT, MINUS, N,
-        O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, UP, ZERO,
+        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, L, LEFT, MINUS,
+        N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, UP, ZERO,
     };
     Some(match sym {
         PAGE_DOWN | SPACE => Key::NextPage,
@@ -278,6 +293,7 @@ fn key_of(sym: u32) -> Option<Key> {
         MINUS | KP_SUBTRACT => Key::ZoomOut,
         ZERO => Key::ZoomFit,
         O => Key::Outline,
+        L => Key::Layers,
         SLASH => Key::Find,
         N => Key::FindNext,
         CAPITAL_N => Key::FindPrevious,
@@ -784,6 +800,9 @@ impl Display {
                 // Buttons 4 and 5 are the wheel's up and down.
                 4 => Some(Event::Key(Key::Up)),
                 5 => Some(Event::Key(Key::Down)),
+                // The thumb's buttons, which go back and forward in browsers.
+                8 => Some(Event::Key(Key::Back)),
+                9 => Some(Event::Key(Key::Forward)),
                 _ => None,
             },
             XEvent::ButtonRelease(e) if e.detail == 1 => {
@@ -799,9 +818,16 @@ impl Display {
             XEvent::KeyPress(e) => {
                 let shifted = u16::from(e.state) & u16::from(KeyButMask::SHIFT) != 0;
                 self.time = e.time;
-                let held = u16::from(e.state) & u16::from(KeyButMask::CONTROL) != 0;
-                let meaning = if held { control_key_of } else { key_of };
-                self.keysym(e.detail, shifted && !held)?.and_then(meaning).map(Event::Key)
+                let held = |mask: KeyButMask| u16::from(e.state) & u16::from(mask) != 0;
+                // Alt is the first modifier wherever it is one (X11's convention, not its rule).
+                let (control, alt) = (held(KeyButMask::CONTROL), held(KeyButMask::MOD1));
+                let meaning = match (control, alt) {
+                    (true, _) => control_key_of,
+                    (false, true) => alt_key_of,
+                    (false, false) => key_of,
+                };
+                let shifted = shifted && !control && !alt;
+                self.keysym(e.detail, shifted)?.and_then(meaning).map(Event::Key)
             }
             XEvent::SelectionRequest(e) => {
                 self.hand_over(e)?;

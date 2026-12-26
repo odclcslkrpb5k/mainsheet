@@ -48,6 +48,9 @@ mod strings;
 pub use exercise::{exercise_shading, exercise_tiling, exercise_transparency};
 pub use features::{Feature, Features};
 pub use finding::{Bounds, PageText, Unit};
-pub use interp::{Options, RenderError, Rendered, Viewport, page_extent, render_page};
+pub use interp::{
+    Options, RenderError, Rendered, Viewport, page_extent, render_page, render_switched,
+};
+pub use layers::{Layer, Listed, Switched, layers};
 pub use links::{Links, Target};
 pub use outline::{Entry, outline};

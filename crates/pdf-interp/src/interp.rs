@@ -20,7 +20,7 @@ use crate::colour::{Functions, Lookup, Space};
 use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
-use crate::layers::Layers;
+use crate::layers::{Layers, Switched};
 use crate::reading::{Letter, Reader};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
@@ -208,6 +208,19 @@ pub fn render_page(
     page: &Page,
     options: &Options,
 ) -> Result<Rendered, RenderError> {
+    render_switched(doc, page, options, &Switched::default())
+}
+
+/// The same, with the layers that were `switched` as they are now.
+///
+/// # Errors
+/// As [`render_page`].
+pub fn render_switched(
+    doc: &Document<'_>,
+    page: &Page,
+    options: &Options,
+    switched: &Switched,
+) -> Result<Rendered, RenderError> {
     let (page_ctm, page_width, page_height) =
         device(page, options.dpi).ok_or(RenderError::TooLarge)?;
     // The viewport, cut to the page: at least one pixel, so every render has a pixmap.
@@ -231,11 +244,14 @@ pub fn render_page(
     let pixels = u64::from(width).saturating_mul(u64::from(height));
     let units = options.budget.saturating_add(pixels.saturating_mul(options.budget_per_pixel));
     let budget = Budget::new(units).with_codecs(options.codec_budget);
-    let origin = (
-        i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
-        i32::try_from(y).map_or(i32::MIN, i32::saturating_neg),
-    );
-    let mut drawn = draw_page(doc, page, ctm, origin, pixmap, budget, &meter);
+    let place = Place {
+        ctm,
+        origin: (
+            i32::try_from(x).map_or(i32::MIN, i32::saturating_neg),
+            i32::try_from(y).map_or(i32::MIN, i32::saturating_neg),
+        ),
+    };
+    let mut drawn = draw_page(doc, page, place, switched, pixmap, budget, &meter);
     if drawn.paper_matters {
         // Again on a clear sheet, laid on the paper after, out of what is left of the budget. Only
         // pages that blend pay for keeping every pixel's opacity.
@@ -244,7 +260,7 @@ pub fn render_page(
         // The sheet costs what a layer does; if that is more than is left, nothing more is drawn.
         let mut left = drawn.budget;
         let _paid = left.spend(pixels.saturating_mul(tiling::LAYER_PIXEL_COST));
-        drawn = draw_page(doc, page, ctm, origin, sheet, left, &meter);
+        drawn = draw_page(doc, page, place, switched, sheet, left, &meter);
     }
     let work = units.saturating_sub(drawn.budget.remaining());
     Ok(Rendered { pixmap: drawn.pixmap.on_paper(Rgb::WHITE), features: drawn.features, work })
@@ -259,17 +275,26 @@ struct Drawn {
     paper_matters: bool,
 }
 
+/// Where a page lies on its pixmap.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    ctm: Transform,
+    /// The pixmap's place on the whole page as rendered, below zero.
+    origin: (i32, i32),
+}
+
 /// Draws `page` onto `pixmap`: white paper, or a clear sheet.
 fn draw_page(
     doc: &Document<'_>,
     page: &Page,
-    ctm: Transform,
-    origin: (i32, i32),
+    place: Place,
+    switched: &Switched,
     pixmap: Pixmap,
     budget: Budget,
     meter: &ContentMeter,
 ) -> Drawn {
-    let mut interp = interpreter(doc, ctm, origin, pixmap, budget, meter);
+    let layers = Layers::of(doc, switched);
+    let mut interp = interpreter(doc, place, layers, pixmap, budget, meter);
     if interp.page(page).is_err() {
         interp.features.add(Feature::Exhausted);
     }
@@ -278,14 +303,15 @@ fn draw_page(
 }
 
 /// The letters of `page`, as far as the default allowance reaches.
-pub(crate) fn read_page(doc: &Document<'_>, page: &Page) -> Vec<Letter> {
+pub(crate) fn read_page(doc: &Document<'_>, page: &Page, switched: &Switched) -> Vec<Letter> {
     let options = Options::default();
     // Nothing is painted, so a pixel is enough to paint on.
     let page_device = device(page, options.dpi).zip(Pixmap::new(1, 1, Rgb::WHITE));
     let Some(((ctm, _, _), pixmap)) = page_device else { return Vec::new() };
     doc.begin_render();
     let meter = ContentMeter::new(options.content_work);
-    let mut interp = interpreter(doc, ctm, (0, 0), pixmap, Budget::new(options.budget), &meter);
+    let (place, layers) = (Place { ctm, origin: (0, 0) }, Layers::of(doc, switched));
+    let mut interp = interpreter(doc, place, layers, pixmap, Budget::new(options.budget), &meter);
     interp.reading = Some(Reader::default());
     // Where it stops early, what was read is still what the page says.
     let _enough = interp.page(page);
@@ -294,8 +320,8 @@ pub(crate) fn read_page(doc: &Document<'_>, page: &Page) -> Vec<Letter> {
 
 fn interpreter<'d, 'a, 'm>(
     doc: &'d Document<'a>,
-    ctm: Transform,
-    origin: (i32, i32),
+    Place { ctm, origin }: Place,
+    layers: Layers,
     pixmap: Pixmap,
     budget: Budget,
     meter: &'m ContentMeter,
@@ -327,7 +353,7 @@ fn interpreter<'d, 'a, 'm>(
         paper_matters: false,
         page_done: false,
         usual_font: None,
-        layers: Layers::of(doc),
+        layers,
         marks: Marks::default(),
         reading: None,
     }

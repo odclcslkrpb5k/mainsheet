@@ -70,6 +70,9 @@ pub const MAX_ADDRESS: usize = 4096;
 /// The longest title of an entry of the outline, in bytes: 200 characters of four.
 pub const MAX_TITLE: usize = 800;
 
+/// The longest name of a layer, in bytes: 200 characters of four.
+pub const MAX_NAME: usize = 800;
+
 /// The most of a search's words that is sent, in bytes.
 pub const MAX_NEEDLE: usize = 1024;
 
@@ -169,6 +172,13 @@ pub enum Request {
     Entry { entry: u32 },
     /// The title of entry `entry`, from byte `from` on.
     Title { entry: u32, from: u32 },
+    /// Line `line` of the list of the document's layers, from 0.
+    Layer { line: u32 },
+    /// The name on that line, from byte `from` on.
+    LayerName { line: u32, from: u32 },
+    /// Has the layer on that line shown from now on, or not. It is answered as `Layer` is, as things are then:
+    /// others may have changed with it.
+    Switch { line: u32, shown: bool },
     /// What the text says between two places of `page`, each in thousandths of a point from the top left
     /// of the page as shown.
     Select { page: u32, from: Spot, to: Spot, unit: Unit },
@@ -255,6 +265,36 @@ pub struct Place {
     pub top_milli: u32,
 }
 
+/// What stands on a line of the list of layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerState {
+    /// Words above the lines that follow, and no layer.
+    Heading,
+    /// A layer; one that is locked cannot be switched.
+    Layer { shown: bool, locked: bool },
+}
+
+impl LayerState {
+    fn code(self) -> u32 {
+        match self {
+            Self::Heading => 0,
+            Self::Layer { shown, locked } => {
+                LAYER | if shown { SHOWN } else { 0 } | if locked { LOCKED } else { 0 }
+            }
+        }
+    }
+
+    fn from_code(code: u32) -> Result<Self, Error> {
+        if code == 0 {
+            return Ok(Self::Heading);
+        }
+        if code & LAYER == 0 || code & !(LAYER | SHOWN | LOCKED) != 0 {
+            return Err(Error::BadField);
+        }
+        Ok(Self::Layer { shown: code & SHOWN != 0, locked: code & LOCKED != 0 })
+    }
+}
+
 /// What the helper answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {
@@ -283,6 +323,11 @@ pub enum Reply {
     Entry { entry: u32, depth: u32, len: u32, place: Option<Place> },
     /// The outline has no entry `entry`, and none after it.
     NoEntry { entry: u32 },
+    /// Line `line` of the list of layers: how deep it lies, the bytes of its name (at most [`MAX_NAME`]), and
+    /// what it is.
+    Layer { line: u32, depth: u32, len: u32, state: LayerState },
+    /// The list of layers has no line `line`, and none after it.
+    NoLayer { line: u32 },
     /// A part of `page`'s text: the boxes that show it (at most [`MAX_BOXES`]), and the bytes of its
     /// text (at most [`MAX_SELECTED`]).
     Part { page: u32, boxes: u32, len: u32 },
@@ -397,6 +442,9 @@ const FIND: u8 = 12;
 const MATCH: u8 = 13;
 const BOX: u8 = 14;
 const SELECTED: u8 = 15;
+const LAYER_AT: u8 = 16;
+const LAYER_NAME: u8 = 17;
+const SWITCH: u8 = 18;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -415,10 +463,17 @@ const NO_ENTRY: u8 = 13;
 const PART: u8 = 14;
 const FOUND: u8 = 15;
 const BOX_REPLY: u8 = 16;
+const LAYER_REPLY: u8 = 17;
+const NO_LAYER: u8 = 18;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
 const ENCRYPTED: u32 = 2;
+
+// Bits of a `LayerState`: that it is a layer, and how it is.
+const LAYER: u32 = 1;
+const SHOWN: u32 = 2;
+const LOCKED: u32 = 4;
 
 impl Request {
     #[must_use]
@@ -445,6 +500,9 @@ impl Request {
             Self::Selected { from } => frame(SELECTED, [from, 0, 0, 0, 0, 0, 0]),
             Self::Entry { entry } => frame(ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
             Self::Title { entry, from } => frame(TITLE, [entry, from, 0, 0, 0, 0, 0]),
+            Self::Layer { line } => frame(LAYER_AT, [line, 0, 0, 0, 0, 0, 0]),
+            Self::LayerName { line, from } => frame(LAYER_NAME, [line, from, 0, 0, 0, 0, 0]),
+            Self::Switch { line, shown } => frame(SWITCH, [line, u32::from(shown), 0, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -481,6 +539,17 @@ impl Request {
             SELECTED => spare_zero(&w, 1).map(|()| Self::Selected { from: w0 }),
             ENTRY => spare_zero(&w, 1).map(|()| Self::Entry { entry: w0 }),
             TITLE => spare_zero(&w, 2).map(|()| Self::Title { entry: w0, from: w1 }),
+            LAYER_AT => spare_zero(&w, 1).map(|()| Self::Layer { line: w0 }),
+            LAYER_NAME => spare_zero(&w, 2).map(|()| Self::LayerName { line: w0, from: w1 }),
+            SWITCH => {
+                spare_zero(&w, 2)?;
+                let shown = match w1 {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(Error::BadField),
+                };
+                Ok(Self::Switch { line: w0, shown })
+            }
             LINK_AT => {
                 spare_zero(&w, 3)?;
                 Ok(Self::LinkAt { page: w0, x_milli: w1, y_milli: w2 })
@@ -574,6 +643,10 @@ impl Reply {
             Self::Box { index, from, to } => {
                 frame(BOX_REPLY, [index, from.x_milli, from.y_milli, to.x_milli, to.y_milli, 0, 0])
             }
+            Self::Layer { line, depth, len, state } => {
+                frame(LAYER_REPLY, [line, depth, len, state.code(), 0, 0, 0])
+            }
+            Self::NoLayer { line } => frame(NO_LAYER, [line, 0, 0, 0, 0, 0, 0]),
             Self::NoEntry { entry } => frame(NO_ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
             Self::Text(piece) => piece.encode(TEXT),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
@@ -662,6 +735,13 @@ impl Reply {
                 }
                 Ok(Self::Box { index: w0, from, to })
             }
+            LAYER_REPLY => {
+                spare_zero(&w, 4)?;
+                at_most(w2, MAX_NAME)?;
+                let state = LayerState::from_code(w3)?;
+                Ok(Self::Layer { line: w0, depth: w1, len: w2, state })
+            }
+            NO_LAYER => spare_zero(&w, 1).map(|()| Self::NoLayer { line: w0 }),
             NO_ENTRY => spare_zero(&w, 1).map(|()| Self::NoEntry { entry: w0 }),
             TEXT => Piece::decode(f, w0).map(Self::Text),
             other => Err(Error::UnknownKind(other)),

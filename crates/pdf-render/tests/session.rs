@@ -2,7 +2,7 @@
 //! what it writes into the framebuffer.
 
 use mainsheet_ipc::{
-    FEATURES, Failure, Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_names,
+    FEATURES, Failure, LayerState, Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_names,
 };
 use mainsheet_pdf_interp::{Feature, Features};
 use mainsheet_pdf_render::{feature_bits, looks_like_pdf, open};
@@ -246,4 +246,55 @@ fn text_is_selected_and_found_and_told_in_pieces() {
         "nothing is nowhere"
     );
     assert_eq!(ask(Request::Find { page: 7 }), Reply::Failed { id: 7, why: Failure::NoSuchPage });
+}
+
+#[test]
+fn layers_are_told_line_by_line_and_switched() {
+    let session = open(include_bytes!("../../../corpus/fixtures/layers.pdf"), b"").unwrap();
+    let ask = |request| session.handle(request, &mut []).unwrap();
+    let state = |shown, locked| LayerState::Layer { shown, locked };
+    let line = |line, depth, len, state| Reply::Layer { line, depth, len, state };
+    let all = |states: [LayerState; 5]| {
+        let told: Vec<Reply> = (0..6).map(|line| ask(Request::Layer { line })).collect();
+        let [heading, red, blue, notes, frame] = states;
+        assert_eq!(
+            told,
+            [
+                line(0, 0, 7, heading),
+                line(1, 1, 3, red),
+                line(2, 1, 4, blue),
+                line(3, 0, 49, notes),
+                line(4, 0, 5, frame),
+                Reply::NoLayer { line: 5 }
+            ]
+        );
+    };
+    let heading = LayerState::Heading;
+    let (on, off, fixed) = (state(true, false), state(false, false), state(true, true));
+    all([heading, on, off, on, fixed]);
+    let mut name = Vec::new();
+    while name.len() < 49 {
+        let from = u32::try_from(name.len()).unwrap();
+        let reply = ask(Request::LayerName { line: 3, from });
+        let Reply::Text(piece) = reply else { panic!("{reply:?}") };
+        name.extend_from_slice(piece.bytes());
+    }
+    assert_eq!(name, b"Notes, and a name that takes more than two pieces");
+    for (line, from) in [(3, 49), (9, 0)] {
+        let failed = Reply::Failed { id: line, why: Failure::BadRequest };
+        assert_eq!(ask(Request::LayerName { line, from }), failed);
+    }
+    let find = || {
+        session.handle(Request::Needle(Piece::first(b"note").unwrap()), &mut []);
+        ask(Request::Find { page: 0 })
+    };
+    assert_eq!(find(), Reply::Found { page: 0, count: 1 });
+    // The one that is on goes off with it; a heading and one that is locked stay as they are.
+    assert_eq!(ask(Request::Switch { line: 2, shown: true }), line(2, 1, 4, on));
+    assert_eq!(ask(Request::Switch { line: 3, shown: false }), line(3, 0, 49, off));
+    assert_eq!(ask(Request::Switch { line: 0, shown: true }), line(0, 0, 7, heading));
+    assert_eq!(ask(Request::Switch { line: 4, shown: false }), line(4, 0, 5, fixed));
+    assert_eq!(ask(Request::Switch { line: 9, shown: true }), Reply::NoLayer { line: 9 });
+    all([heading, off, on, off, fixed]);
+    assert_eq!(find(), Reply::Found { page: 0, count: 0 });
 }

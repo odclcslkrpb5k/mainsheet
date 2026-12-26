@@ -7,7 +7,8 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
 
 use mainsheet_ipc::{
-    Failure, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit, feature_names,
+    Failure, LayerState, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit,
+    feature_names,
 };
 use mainsheet_sandbox::memfd;
 
@@ -99,6 +100,19 @@ pub struct Entry {
     pub place: Option<(u32, f64)>,
 }
 
+/// Lines of the list of layers that are asked for: as many as the helper lists.
+const MAX_LAYERS: u32 = 1 << 12;
+
+/// A line of the list of the document's layers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layer {
+    /// How deep it lies: 0 for the first level.
+    pub depth: u32,
+    /// Safe to show: see [`sanitize`].
+    pub name: String,
+    pub state: LayerState,
+}
+
 /// A part of a page: its least x and y, then its greatest, in points from the top left as shown.
 pub type Bounds = [f64; 4];
 
@@ -137,6 +151,9 @@ pub struct Document {
     pub encrypted: bool,
     poisoned: BTreeMap<u32, String>,
     sizes: BTreeMap<u32, (f64, f64)>,
+    /// The layers that were switched, one after another, by their line and whether they show: a helper that
+    /// has to start over is told again.
+    switched: Vec<(u32, bool)>,
     /// The address last asked for, by its page and link: a pointer moving over a link asks often.
     address: Option<((u32, u32), Link)>,
     next_id: u32,
@@ -217,6 +234,7 @@ impl Pending {
                         encrypted,
                         poisoned: BTreeMap::new(),
                         sizes: BTreeMap::new(),
+                        switched: Vec::new(),
                         address: None,
                         next_id: 0,
                     });
@@ -268,7 +286,12 @@ impl Document {
                     h.open(self.password.bytes(), d.ready, d.open)
                 });
             match started {
-                Ok(Started::Opened { helper, pages, .. }) if pages == self.pages => {
+                Ok(Started::Opened { mut helper, pages, .. }) if pages == self.pages => {
+                    for &(line, shown) in &self.switched {
+                        let by = clock::after(self.spec.deadlines.geometry);
+                        let told = helper.ask(Request::Switch { line, shown }, by);
+                        told.map_err(|fault| fault.to_string())?;
+                    }
                     self.helper = Some(helper);
                 }
                 Ok(Started::Opened { helper, .. }) => {
@@ -361,6 +384,46 @@ impl Document {
             });
         }
         Ok(entries)
+    }
+
+    /// The document's layers and the headings between them, as they are now: empty if it has none.
+    ///
+    /// # Errors
+    /// Why the helper could not say.
+    pub fn layers(&mut self) -> Result<Vec<Layer>, String> {
+        let mut layers = Vec::new();
+        let by = clock::after(self.spec.deadlines.render);
+        for line in 0..MAX_LAYERS {
+            let left = clock::remaining_ms(by).ok_or("the layers take too long to read")?;
+            let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
+            let (depth, len, state) = match self.ask_of(Request::Layer { line }, left) {
+                Ok(Reply::NoLayer { line: l }) if l == line => break,
+                Ok(Reply::Layer { line: l, depth, len, state }) if l == line => (depth, len, state),
+                Ok(other) => return Err(self.broken(&format!("{other:?} for a layer"))),
+                Err(why) => return Err(why),
+            };
+            let name = self.text(len, |from| Request::LayerName { line, from })?;
+            let name = sanitize(&String::from_utf8_lossy(&name), MAX_TITLE);
+            layers.push(Layer { depth: depth.min(MAX_DEPTH), name, state });
+        }
+        Ok(layers)
+    }
+
+    /// Has the layer on `line` of that list shown from now on, or not.
+    ///
+    /// # Errors
+    /// Why the helper could not.
+    pub fn switch(&mut self, line: u32, shown: bool) -> Result<(), String> {
+        let by = self.spec.deadlines.geometry;
+        match self.ask_of(Request::Switch { line, shown }, by) {
+            Ok(Reply::Layer { line: l, .. }) if l == line => {
+                self.switched.push((line, shown));
+                self.address = None;
+                Ok(())
+            }
+            Ok(other) => Err(self.broken(&format!("{other:?} for a switch"))),
+            Err(why) => Err(why),
+        }
     }
 
     /// Page `page`'s size in points; Letter if it cannot be had.

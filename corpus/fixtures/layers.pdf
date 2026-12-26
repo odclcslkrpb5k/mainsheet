@@ -1,0 +1,55 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R 9 0 R 10 0 R] /D << /OFF [8 0 R] /Order [[(Squares) 7 0 R 8 0 R] 9 0 R 10 0 R] /RBGroups [[7 0 R 8 0 R]] /Locked [10 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Courier >> >> /Properties << /R 7 0 R /B 8 0 R /N 9 0 R /F 10 0 R >> >> >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>
+endobj
+5 0 obj
+<< /Length 177 >>
+stream
+/OC /R BDC 0.8 0 0 rg 50 50 100 100 re f EMC /OC /B BDC 0 0 0.8 rg 50 50 100 100 re f EMC /OC /N BDC 0 g BT /F 10 Tf 60 170 Td (a note) Tj ET EMC /OC /F BDC 5 5 190 190 re S EMC
+endstream
+endobj
+6 0 obj
+<< /Length 29 >>
+stream
+0 0.6 0 rg 50 50 100 100 re f
+endstream
+endobj
+7 0 obj
+<< /Type /OCG /Name (Red) >>
+endobj
+8 0 obj
+<< /Type /OCG /Name (Blue) >>
+endobj
+9 0 obj
+<< /Type /OCG /Name (Notes, and a name that takes more than two pieces) >>
+endobj
+10 0 obj
+<< /Type /OCG /Name (Frame) >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000222 00000 n 
+0000000449 00000 n 
+0000000512 00000 n 
+0000000575 00000 n 
+0000000803 00000 n 
+0000000882 00000 n 
+0000000926 00000 n 
+0000000971 00000 n 
+0000001061 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+1108
+%%EOF

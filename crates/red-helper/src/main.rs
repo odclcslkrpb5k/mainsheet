@@ -8,7 +8,9 @@
 
 use std::os::fd::AsFd;
 
-use mainsheet_ipc::{FRAME, Failure, Frame, Piece, Place, Refusal, Reply, Request, Spot};
+use mainsheet_ipc::{
+    FRAME, Failure, Frame, LayerState, Piece, Place, Refusal, Reply, Request, Spot,
+};
 use mainsheet_sandbox::lockdown::{self, Limits};
 use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
 use mainsheet_sandbox::sys;
@@ -240,6 +242,28 @@ fn main() {
                     None => Reply::Failed { id: entry, why: Failure::BadRequest },
                 });
             }
+            // One honest layer, or a lie about them.
+            Request::Layer { line } => {
+                let state = LayerState::Layer { shown: true, locked: false };
+                let of = |depth, len| Reply::Layer { line, depth, len, state };
+                send(&match mode.as_str() {
+                    "layers-endless" => of(0, 6),
+                    "layers-of-another" => Reply::NoLayer { line: line + 1 },
+                    "layers-end-early" => of(0, 9),
+                    _ if line == 0 => of(u32::MAX, 6),
+                    _ => Reply::NoLayer { line },
+                });
+            }
+            Request::LayerName { line, from } => {
+                let rest = usize::try_from(from)
+                    .ok()
+                    .and_then(|from| "O\u{202e}ne".as_bytes().get(from..));
+                send(&match rest.and_then(Piece::first) {
+                    Some(piece) => Reply::Text(piece),
+                    None => Reply::Failed { id: line, why: Failure::BadRequest },
+                });
+            }
+            Request::Switch { line, .. } => send(&Reply::NoLayer { line }),
             // Selections by where they begin, 100 points apart, each its own lie; the last is honest.
             Request::Select { page, from, .. } => {
                 selection = from.x_milli / 100_000;

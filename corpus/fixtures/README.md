@@ -9,6 +9,8 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
   the second page, and a program to start; and an outline that leads to the same.
 - `words.pdf`: two pages with a few words in Courier, whose letters are 12 points wide there, for
   `tools/window-check` to select and to find.
+- `layers.pdf`: two pages 200 points square; on the first a red and a blue square in one place, of which one at a
+  time shows, a note and a locked frame, each a layer, for `tools/window-check` and the helper's tests.
 - `two-page-sizes.pdf`: a Letter page with a stroked frame, then a 300×200 pt green page.
 
 The accuracy corpus itself is not committed: `corpus/manifest.tsv` names each file by sha256 and

@@ -101,7 +101,7 @@ impl Finder {
     fn go(&mut self, to: usize) -> Step {
         self.current = to;
         let (at, all) = (to.saturating_add(1), self.places.len());
-        self.window.tell(&format!("{at} of {all} on page {}", self.page.saturating_add(1)));
+        self.window.tell(format!("{at} of {all} on page {}\n", self.page.saturating_add(1)));
         let first = self.places.get(to).and_then(|boxes| boxes.first()).copied();
         first.map_or(Step::Marks, |place| Step::Go(self.page, place))
     }
@@ -111,13 +111,13 @@ impl Finder {
         let Some(Scan { page, left, back }) = self.scan.take() else { return Step::Nothing };
         if left == 0 {
             self.places.clear();
-            self.window.tell("not found");
+            self.window.tell("not found\n".to_owned());
             return Step::Marks;
         }
         let count = doc.find(page, &self.wanted).min(MAX_MARKED);
         if count == 0 {
             if left.is_multiple_of(WORD_EVERY) {
-                self.window.tell(&format!("page {} …", page.saturating_add(1)));
+                self.window.tell(format!("page {} …\n", page.saturating_add(1)));
             }
             let page = beside(page, back, doc.pages());
             self.scan = Some(Scan { page, left: left.saturating_sub(1), back });
@@ -126,6 +126,11 @@ impl Finder {
         self.page = page;
         self.places = (0..count).map(|index| doc.found(page, index)).collect();
         self.go(if back { self.places.len().saturating_sub(1) } else { 0 })
+    }
+
+    /// Forgets where it was found: what the pages say has changed.
+    pub(crate) fn forget(&mut self) {
+        self.places.clear();
     }
 
     /// The places to mark on `page`: the current one's boxes, and the others'.

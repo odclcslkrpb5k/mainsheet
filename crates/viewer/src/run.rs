@@ -9,6 +9,7 @@ use crate::desk::{Desk, Todo};
 use crate::document::{self, OpenError};
 use crate::hand::Hand;
 use crate::helper::Spec;
+use crate::trail::Trail;
 use crate::view::{View, opening_window};
 
 /// The placeholder for a page that cannot be shown, and its border: the viewer's own chrome,
@@ -74,8 +75,18 @@ pub(crate) fn run(
     let framebuffer = doc.framebuffer().map_err(|e| e.to_string())?;
     display.attach_framebuffer(framebuffer).map_err(|e| e.to_string())?;
     let view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
-    let mut desk =
-        Desk { doc, view, hand: Hand::default(), contents: None, finder: None, asker, name };
+    let mut desk = Desk {
+        doc,
+        view,
+        hand: Hand::default(),
+        contents: None,
+        finder: None,
+        layers: None,
+        trail: Trail::default(),
+        pull: None,
+        asker,
+        name,
+    };
     // The helper renders while the window manager maps the window; the frame is shown on the
     // first expose, when it can be seen. Pixels sent to a window not yet mapped are lost.
     let (mut shown, mut title) = desk.render();

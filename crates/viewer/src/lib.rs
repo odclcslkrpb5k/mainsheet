@@ -38,8 +38,10 @@ mod finder;
 mod hand;
 mod helper;
 mod image;
+mod layers;
 mod render;
 mod run;
+mod trail;
 mod view;
 
 use std::io::Read;
@@ -47,9 +49,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub use address::address;
-pub use document::{Bounds, Document, Entry, Link, OpenError, Outcome};
+pub use document::{Bounds, Document, Entry, Layer, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
-pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, View, opening_window};
+pub use trail::{Leap, Trail};
+pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, Place, View, opening_window};
 
 /// Renders page `page` (from 0) of `bytes` at `dpi` through `spec`'s helper, as a PNG file.
 ///
@@ -133,6 +136,20 @@ pub fn outline(spec: Spec, bytes: &[u8]) -> Result<Vec<Entry>, String> {
     let outline = doc.outline();
     doc.close();
     outline
+}
+
+/// The layers of `bytes` after those on `switched` lines were shown or hidden, one after another, as the
+/// window shows them, through `spec`'s helper.
+///
+/// # Errors
+/// Why the document or its layers cannot be read.
+pub fn layers(spec: Spec, bytes: &[u8], switched: &[(u32, bool)]) -> Result<Vec<Layer>, String> {
+    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| e.to_string())?;
+    let done = switched.iter().try_for_each(|(line, shown)| doc.switch(*line, *shown));
+    let layers = done.and_then(|()| doc.layers());
+    doc.close();
+    layers
 }
 
 /// What a format's viewer needs to know.

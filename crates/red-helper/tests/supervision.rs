@@ -5,7 +5,10 @@
 
 use std::time::Duration;
 
-use mainsheet_viewer::{Deadlines, Entry, Link, Spec, check, find, links, outline, select};
+use mainsheet_ipc::LayerState;
+use mainsheet_viewer::{
+    Deadlines, Entry, Layer, Link, Spec, check, find, layers, links, outline, select,
+};
 
 #[expect(clippy::disallowed_types, reason = "a test bounds its own duration")]
 type Clock = std::time::Instant;
@@ -211,6 +214,26 @@ fn a_lie_about_the_outline_is_an_error_or_harmless() {
     let start = Clock::now();
     if let Ok(entries) = ask("outline-endless") {
         assert_eq!(entries.len(), 1 << 14);
+    }
+    assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
+}
+
+#[test]
+fn a_lie_about_the_layers_is_an_error_or_harmless() {
+    let ask = |mode: &str| layers(spec(), format!("%PDF-red:{mode}").as_bytes(), &[]);
+    // Deeper than there are levels, and a name that turns letters around.
+    let state = LayerState::Layer { shown: true, locked: false };
+    assert_eq!(ask("good"), Ok(vec![Layer { depth: 32, name: "One".to_owned(), state }]));
+    for mode in ["layers-of-another", "layers-end-early"] {
+        let why = ask(mode).unwrap_err();
+        assert!(why.contains("broke the protocol"), "{mode}: {why}");
+    }
+    let switched = layers(spec(), b"%PDF-red:good", &[(0, false)]);
+    assert!(switched.is_err_and(|why| why.contains("broke the protocol")));
+    // As many as are ever asked for, or none if that takes too long.
+    let start = Clock::now();
+    if let Ok(layers) = ask("layers-endless") {
+        assert_eq!(layers.len(), 1 << 12);
     }
     assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
 }

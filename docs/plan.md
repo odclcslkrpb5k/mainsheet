@@ -257,7 +257,10 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
 - Layers (M8, `layers.rs`; optional content, §8.11) show or not as the document's default configuration says
   and as a layer says of itself, where the configuration asks for that; `/AllOn`, `/AnyOff`, `/AllOff` and
   `/VE` are kept. What is hidden is not drawn, not read and no link, but still clips and moves what follows
-  it. There is no way yet to switch one on or off.
+  it. The reader may switch them (`Request::Switch`): the helper keeps what was switched and goes by it in all
+  it draws and reads, before what the document says; one of a set of which one shows (`/RBGroups`) hides the
+  others, and a locked one stays. The list is the document's own (`/Order`), 4096 lines at most. The viewer
+  keeps the switches too, and tells a helper that takes over; the list is a window of `mainsheet-ask`.
 - Transfer functions (`/TR`, `/TR2`, §10.5) change red, green and blue last, before painting, as in
   PDFium (MuPDF ignores them): one for all, or an array's first three. Overprint is not simulated, as in
   PDFium: it has no effect to give on an RGB device.

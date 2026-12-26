@@ -8,7 +8,7 @@ use mainsheet_pdf_syntax::{Dict, Document, Object, Page, Ref};
 use mainsheet_raster::{Point, Transform};
 
 use crate::interp::{annots, device, page_extent};
-use crate::layers::Layers;
+use crate::layers::{Layers, Switched};
 
 /// Links of a page that are looked at: far more than fit on one, and a bound on what is kept.
 const MAX_LINKS: usize = 1 << 16;
@@ -47,9 +47,15 @@ impl Links {
     /// The links of `page` that can be seen on a screen.
     #[must_use]
     pub fn of(doc: &Document<'_>, page: &Page) -> Self {
+        Self::switched(doc, page, &Switched::default())
+    }
+
+    /// The same, with the layers that were `switched` as they are now.
+    #[must_use]
+    pub fn switched(doc: &Document<'_>, page: &Page, switched: &Switched) -> Self {
         let annotations = page.dict.get(b"Annots").and_then(|a| doc.resolve(a).ok());
         let Some(Object::Array(annotations)) = annotations else { return Self::default() };
-        let mut layers = Layers::of(doc);
+        let mut layers = Layers::of(doc, switched);
         let links = annotations
             .iter()
             .filter_map(|annotation| {
