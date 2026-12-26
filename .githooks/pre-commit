@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Refuses a commit whose added lines name something the author keeps private.
-#
-# `agora` is a private tool of the author's, and holds the list of names. Without it there is
-# nothing to check against, so the hook does nothing on any other computer.
+# Refuses a commit whose added lines name something the author keeps private; see private-names.
 set -euo pipefail
-command -v agora >/dev/null || exit 0
-exec agora guard check
+exec "$(dirname "$0")/private-names"

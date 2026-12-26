@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Refuses a commit message that names something the author keeps private; see pre-commit.
+# Refuses a commit message that names something the author keeps private; see private-names.
 #
 # git passes the path of the file that holds the message.
 set -euo pipefail
-command -v agora >/dev/null || exit 0
-exec agora guard check --message "$1"
+exec "$(dirname "$0")/private-names" --message "$1"

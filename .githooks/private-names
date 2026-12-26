@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Refuses a commit that names something the author keeps private: called by pre-commit for the
+# added lines, and by commit-msg with `--message FILE` for the message.
+#
+# `agora` is a private tool of the author's, and holds the list of names. On a computer that never
+# had it there is nothing to check against, and the hook does nothing. Where its data is but the
+# program is not, the commit is refused: an update once moved it, and the check was silently off.
+set -euo pipefail
+data=${XDG_DATA_HOME:-$HOME/.local/share}/agora
+# The copy in its data folder stays where it is when the tool itself is updated.
+for tool in "$(command -v agora || true)" "$data/guard-agora"; do
+  if [[ -x "$tool" ]]; then
+    exec "$tool" guard check "$@"
+  fi
+done
+if [[ -d "$data" ]]; then
+  echo "private-names: agora's data is in $data, but the program was not found, so names cannot be checked." >&2
+  exit 1
+fi
