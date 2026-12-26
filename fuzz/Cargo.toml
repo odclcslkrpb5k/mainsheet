@@ -17,7 +17,6 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 mainsheet-bytes = { path = "../crates/bytes" }
-mainsheet-brotli = { path = "../crates/brotli" }
 mainsheet-filters = { path = "../crates/filters" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
@@ -124,13 +123,6 @@ bench = false
 [[bin]]
 name = "transparency"
 path = "fuzz_targets/transparency.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "brotli"
-path = "fuzz_targets/brotli.rs"
 test = false
 doc = false
 bench = false

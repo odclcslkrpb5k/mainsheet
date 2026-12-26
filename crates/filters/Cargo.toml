@@ -12,7 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
-mainsheet-brotli.workspace = true
+paranoid-brotli.workspace = true
 paranoid-ccitt.workspace = true
 paranoid-inflate.workspace = true
 paranoid-lzw.workspace = true

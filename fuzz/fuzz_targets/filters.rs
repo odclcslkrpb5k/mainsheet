@@ -25,6 +25,14 @@ fuzz_target!(|data: &[u8]| {
         assert!(out.data.len() <= limit);
         return;
     }
+    // The top four bits set, and not the fifth: Brotli, whose own fuzzer is in paranoid-codecs.
+    if (0xF0..0xF8).contains(&choice) {
+        let (limit, mut work) = (1 << 18, 0);
+        let out =
+            decode_metered(Filter::Brotli, &Params::default(), rest, limit, 1 << 22, &mut work);
+        assert!(out.data.len() <= limit);
+        return;
+    }
     let filter = match choice % 5 {
         0 => Filter::Flate,
         1 => Filter::Lzw,

@@ -1,8 +1,6 @@
 # Tests per test binary, ignored ones apart (rust-checks test-floor): exactly as many as there are.
 # `./dev rust-checks test-floor --record` writes them; a lower count is a decision to record in the
 # commit message.
-mainsheet-brotli::brotli 22
-mainsheet-brotli::meter 1
 mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
 mainsheet-color::cie 3

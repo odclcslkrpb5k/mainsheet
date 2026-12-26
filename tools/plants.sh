@@ -759,17 +759,6 @@ plant_droid_read_for_every_letter() {
   # The large font is opened as soon as Liberation is, whether or not it is needed.
   sed -i 's/^        if let Some(found) = self\.wide()\.and_then(look) {$/        if let Some(found) = self.far().and(self.wide()).and_then(look) {/' crates/pdf-interp/src/standin.rs
 }
-plant_brotli_commands_free() {
-  # A command may take no bits and write nothing.
-  sed -i 's/^            self\.meter\.charge(COMMAND_WORK)?;$/            self.meter.charge(COMMAND_WORK \/ 32)?;/' crates/brotli/src/meta.rs
-}
-plant_brotli_words_not_counted() {
-  # A word is taken to be as long as the copy that names it, whatever its shape adds.
-  sed -i 's/^                self\.out\.word(copy, number, left)?$/                self.out.word(copy, number, left)?.min(copy)/' crates/brotli/src/meta.rs
-}
-plant_brotli_any_window() {
-  sed -i 's/^                    1 => return Err(Error::BadWindow),$/                    1 => 9,/' crates/brotli/src/meta.rs
-}
 plant_brotli_dictionary_of_its_own_ignored() {
   sed -i 's/^        if filter == Filter::Brotli \&\& dict\.and_then(|d| d\.get(b"D"))\.is_some() {$/        if filter == Filter::Brotli \&\& dict.and_then(|d| d.get(b"Dictionary")).is_some() {/' crates/pdf-syntax/src/document.rs
 }

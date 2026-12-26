@@ -80,7 +80,7 @@ impl Default for Params {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Flate(paranoid_inflate::Error),
-    Brotli(mainsheet_brotli::Error),
+    Brotli(paranoid_brotli::Error),
     /// The input ended without its end-of-data marker; everything before it was kept.
     MissingEnd,
     /// A byte that the encoding does not allow.
@@ -174,7 +174,7 @@ pub fn decode_metered(
             Decoded::new(out.data, problem)
         }
         Filter::Brotli => {
-            let out = mainsheet_brotli::decode_metered(input, limit, max_work, work);
+            let out = paranoid_brotli::decode_metered(input, limit, max_work, work);
             Decoded::new(out.data, out.problem.map(Error::Brotli))
         }
         Filter::Lzw => {

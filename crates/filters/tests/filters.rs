@@ -101,7 +101,7 @@ fn brotli_with_a_predictor_and_an_allowance() {
     assert_eq!(decode(Filter::Brotli, &params, &packed, BIG), whole);
     let mut work = 0;
     let out = decode_metered(Filter::Brotli, &params, &packed, BIG, 0, &mut work);
-    assert_eq!(out.problem, Some(Error::Brotli(mainsheet_brotli::Error::WorkLimit)));
+    assert_eq!(out.problem, Some(Error::Brotli(paranoid_brotli::Error::WorkLimit)));
     assert_eq!(work, 0);
 }
 
@@ -359,6 +359,11 @@ fn every_fuzz_seed_decodes_cleanly() {
             assert_eq!(out.problem, None, "{}", path.display());
             continue;
         }
+        if choice >= 0xF0 {
+            let out = decode(Filter::Brotli, &Params::default(), rest, BIG);
+            assert_eq!(out.problem, None, "{}", path.display());
+            continue;
+        }
         let filter =
             [Filter::Flate, Filter::Lzw, Filter::Ascii85, Filter::AsciiHex, Filter::RunLength]
                 [usize::from(choice % 5)];
@@ -372,7 +377,7 @@ fn every_fuzz_seed_decodes_cleanly() {
         let out = decode(filter, &params, rest, BIG);
         assert_eq!(out.problem, None, "{}", path.display());
     }
-    assert!(count >= 9, "only {count} seeds in {}", dir.display());
+    assert!(count >= 15, "only {count} seeds in {}", dir.display());
 }
 
 // --- edges found by mutation testing -------------------------------------------------------
@@ -444,7 +449,7 @@ fn a_truncated_last_row_decodes_what_is_there_and_says_so() {
 fn every_error_has_a_message() {
     let errors = [
         Error::Flate(paranoid_inflate::Error::Truncated),
-        Error::Brotli(mainsheet_brotli::Error::Truncated),
+        Error::Brotli(paranoid_brotli::Error::Truncated),
         Error::MissingEnd,
         Error::BadInput { at: 3 },
         Error::BadCode { at: 4 },
