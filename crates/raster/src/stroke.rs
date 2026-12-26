@@ -280,6 +280,16 @@ fn stroke_line(
         };
     }
     let count = points.len();
+    if let (true, [(a, _), (b, _)]) = (line.closed, points.as_slice()) {
+        // There and back: the way back covers what the way there did, and drawn again it would only
+        // darken the edges. Of the joins, which turn right round, round ones reach further.
+        pen.segment(*a, *b, budget)?;
+        if style.join == Join::Round {
+            pen.disc(*a, budget)?;
+            pen.disc(*b, budget)?;
+        }
+        return Ok(());
+    }
     let segments = if line.closed { count } else { count.saturating_sub(1) };
     let at =
         |i: usize| points.get(i.checked_rem(count).unwrap_or(0)).copied().unwrap_or((first, false));

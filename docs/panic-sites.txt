@@ -16,6 +16,10 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-26, pages searched for: `pages` is now three functions, which drop maps as it did.
+# scanned_pages borrows the table to copy a list, while nothing changes it: tables are replaced in `rebuild`
+# alone, which runs no code of a caller. The list holds a page for each object the scan read.
+#
 # Reviewed 2026-12-26, looks of form fields: maps and sets of letters, names and numbers that are filled, asked
 # and dropped; std's own checks on their nodes, as above, and their sorts by chars, texts and integers, which are
 # totally ordered. Skip and Enumerate count items of lists in memory, which are fewer than a usize has numbers.
@@ -616,6 +620,7 @@ mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::length_token -
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::load_object_stream -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lookup -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::lost_pages -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::option::unwrap_failed (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::object_count -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
@@ -636,7 +641,7 @@ mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open_with -> c
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open_with -> core::option::unwrap_failed (through <core::result::Result>::map)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::open_with -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::opened -> core::option::unwrap_failed (through core::ptr::drop_glue)
-mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::pages -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::reached_pages -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_insert)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> core::cell::panic_already_borrowed (through <core::cell::RefCell>::borrow_mut)
@@ -651,6 +656,7 @@ mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::rebuild -> cor
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::resolve_list -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::scanned_pages -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::security -> core::cell::panic_already_mutably_borrowed (through <core::cell::RefCell>::borrow)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::document::Document>::split_codec -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -677,6 +683,7 @@ mainsheet-pdf-syntax: <mainsheet_pdf_syntax::lexer::Lexer>::name -> alloc::raw_v
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Name as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Object as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Object as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-pdf-syntax: <mainsheet_pdf_syntax::object::Ref as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Rect>::from_object::<<mainsheet_pdf_syntax::document::Document>::walk::{closure#0}> -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::pages::Walk>::resolve -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)

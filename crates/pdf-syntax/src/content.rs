@@ -135,8 +135,10 @@ impl<'a> Content<'a> {
         }
         let dict = Dict(entries);
         let data = self.parser.lexer.data();
-        // One white-space byte separates `ID` from the data.
-        let start = self.parser.lexer.pos().saturating_add(1).min(data.len());
+        // One white-space byte separates `ID` from the data, or the two that end a line.
+        let at = self.parser.lexer.pos();
+        let ends_line = data.get(at..).is_some_and(|rest| rest.starts_with(b"\r\n"));
+        let start = at.saturating_add(if ends_line { 2 } else { 1 }).min(data.len());
         let (end, ei) = self.inline_end(&dict, data, start)?;
         let image = data.get(start..end).unwrap_or_default();
         self.parser.lexer.set_pos(ei.saturating_add(2));

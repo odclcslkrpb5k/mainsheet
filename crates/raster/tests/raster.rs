@@ -1121,6 +1121,30 @@ fn a_hairline_under_uneven_scaling_takes_the_mean_scale() {
 }
 
 #[test]
+fn a_line_closed_on_itself_is_no_darker_than_an_open_one() {
+    let open = line(5.0, 5.5, 25.0, 5.5);
+    let mut closed = line(5.0, 5.5, 25.0, 5.5);
+    closed.close();
+    let style = StrokeStyle { width: 1.0, ..StrokeStyle::default() };
+    let slant = line(5.0, 5.0, 25.0, 9.0);
+    let mut slant_closed = line(5.0, 5.0, 25.0, 9.0);
+    slant_closed.close();
+    assert_eq!(
+        total_ink(&stroked(&open, &style, 30, 12)),
+        total_ink(&stroked(&closed, &style, 30, 12))
+    );
+    let (one, both) = (stroked(&slant, &style, 30, 12), stroked(&slant_closed, &style, 30, 12));
+    assert_eq!(total_ink(&one), total_ink(&both));
+    // Round joins reach out like round caps.
+    let round = StrokeStyle { width: 4.0, join: Join::Round, ..StrokeStyle::default() };
+    let capped = StrokeStyle { width: 4.0, cap: Cap::Round, ..StrokeStyle::default() };
+    assert_eq!(
+        total_ink(&stroked(&closed, &round, 30, 12)),
+        total_ink(&stroked(&open, &capped, 30, 12))
+    );
+}
+
+#[test]
 fn a_dash_that_would_start_where_the_line_ends_is_none() {
     // 20 on, 20 off along 40: one dash, and no cap at the end.
     let dash = Dash { array: vec![20.0, 20.0], phase: 0.0 };

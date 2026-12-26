@@ -31,7 +31,8 @@ if [[ "${1:-}" != --inside ]]; then
   [[ -x $viewer && -x $helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
   # The toolkit remembers the fonts it found, in the user's cache: a home of its own.
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  # The desktop's settings daemon outlives its session by a moment, and may still write there.
+  trap 'rm -rf "$work" 2>/dev/null || { sleep 1; rm -rf "$work"; }' EXIT
   HOME=$work XDG_CACHE_HOME=$work timeout 170 tools/xrun "$0" --inside
   exit
 fi

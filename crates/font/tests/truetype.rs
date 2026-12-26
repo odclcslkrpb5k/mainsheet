@@ -272,6 +272,39 @@ fn the_first_font_of_a_collection_is_read() {
 }
 
 #[test]
+fn a_glyph_stands_where_its_side_bearing_puts_it() {
+    // The least x that a glyph states, at byte 2; the fonts made here have side bearings of 0.
+    let stating = |mut glyph: Vec<u8>, least: i16| {
+        glyph[2..4].copy_from_slice(&least.to_be_bytes());
+        glyph
+    };
+    let start = |data: &[u8], gid| match Font::parse(data).unwrap().outline(gid, &mut fuel()) {
+        Ok(ref o) if let Some(Op::MoveTo(p)) = o.ops.first() => (p.x, p.y),
+        Ok(_) | Err(_) => (f64::NAN, 0.0),
+    };
+    let leaning = stating(triangle(), 30);
+    assert_eq!(start(&tiny(&[triangle()], None), 0), (0.0, 0.0));
+    assert_eq!(start(&tiny(std::slice::from_ref(&leaning), None), 0), (-30.0, 0.0));
+    // A composite, whose part is put at (10, 20), goes by its own, or by its part's if that says so.
+    let whole = stating(composite(0), 4);
+    assert_eq!(start(&tiny(&[leaning.clone(), whole.clone()], None), 1), (6.0, 20.0));
+    let mut by_part = whole;
+    by_part[10] |= 0x02; // USE_MY_METRICS
+    assert_eq!(start(&tiny(&[leaning.clone(), by_part], None), 1), (-20.0, 20.0));
+    // One that takes itself for the measure ends.
+    let mut itself = composite(0);
+    itself[10] |= 0x02;
+    let circle = tiny(&[itself], None);
+    assert_eq!(Font::parse(&circle).unwrap().outline(0, &mut fuel()), Err(Error::TooDeep));
+    // Past the long ones, side bearings are listed alone: here at what was the second advance, 500.
+    let mut data = tiny(&[triangle(), leaning], None);
+    let hhea = data.windows(4).position(|w| w == b"hhea").unwrap();
+    let at = u32::from_be_bytes(data[hhea + 8..hhea + 12].try_into().unwrap()) as usize;
+    data[at + 34..at + 36].copy_from_slice(&1u16.to_be_bytes());
+    assert_eq!(start(&data, 1), (470.0, 0.0));
+}
+
+#[test]
 fn a_font_whose_head_says_nothing_usable_is_refused() {
     let data = tiny(&[triangle()], None);
     let head = data.windows(4).position(|w| w == b"head").unwrap();

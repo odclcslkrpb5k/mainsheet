@@ -98,6 +98,7 @@ fn a_text_goes_on_in_another_line_only_where_it_may() {
     let entries = "/FT /Tx /V (twelve twelve twelve\r\nlast) /DA (/C 10 Tf)";
     let place = |entries: &str, part| text(&field(entries), part).1;
     let lines = format!("{entries} /Ff 4096");
+    assert_eq!(letters(&field(&lines)).replace(" \n", "\n"), "twelve twelve\ntwelve\nlast");
     let (first, last) = (place(&lines, "twelve twelve"), place(&lines, "last"));
     // Two lines lie between, of which the first holds two words and the space after them.
     assert!((first[0] - last[0]).abs() < 0.1 && first[1] - last[3] > 5.0, "{first:?} {last:?}");

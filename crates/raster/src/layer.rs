@@ -109,6 +109,9 @@ pub fn clip_to_mask(
     Ok(if pixmap.minds_shape() { seen.outlined_by(clip) } else { seen })
 }
 
+/// Budget for each row of a layer placed, besides its pixels: its span is made and walked.
+const ROW_COST: u64 = 8;
+
 /// Composites the whole of `layer` with its top left pixel at `(x, y)`.
 ///
 /// # Errors
@@ -122,6 +125,11 @@ pub fn place_layer(
     let top = y.max(0);
     let bottom = y.saturating_add(u32_to_i32(layer.height())).min(u32_to_i32(pixmap.height()));
     let len = u32_to_i32(layer.width());
+    if x >= u32_to_i32(pixmap.width()) || x.saturating_add(len) <= 0 || top >= bottom {
+        return Ok(());
+    }
+    // A span is made for each row, however few of its pixels show.
+    budget.spend(u64::from(top.abs_diff(bottom)).saturating_mul(ROW_COST))?;
     let spans = (top..bottom).map(|y| Span { y, x, len, alpha: u8::MAX }).collect();
     pixmap.paint_image(&Spans { spans }, Ink::PLAIN, &Clip::none(), 0, budget, |px, py| {
         layer.texel(px.saturating_sub(x), py.saturating_sub(y))

@@ -113,6 +113,17 @@ fn an_unfiltered_inline_image_is_as_long_as_its_samples() {
 }
 
 #[test]
+fn an_inline_images_data_begins_after_the_end_of_a_line() {
+    for (between, want) in
+        [(" ", "ab"), ("\n", "ab"), ("\r\n", "ab"), ("\r", "ab"), ("\n\n", "\nab")]
+    {
+        let content = format!("BI /W 9 /H 1 /BPC 8 /CS /G /F /DCT ID{between}ab EI Q");
+        let got = ok(content.as_bytes());
+        assert_eq!(got[0].inline_data, Some(want.as_bytes()), "{between:?}");
+    }
+}
+
+#[test]
 fn an_inline_image_without_its_end_runs_to_the_end() {
     let got = ok(b"BI /W 1 ID abc");
     assert_eq!(got[0].inline_data, Some(&b"abc"[..]));

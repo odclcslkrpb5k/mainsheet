@@ -310,8 +310,8 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Per-page fuel is deterministic (M2).** A page's budget counts work in units of about a
   nanosecond: each operator 32 plus the bytes read for it, each form drawn 64, each flattened
   segment 1, each coverage cell 4, each stroke polygon 8, each dash 16, each pixel painted or
-  masked 1. The allowance is 2^27 units plus 64 per pixel of the page, so a Letter page at
-  150 dpi gets about 2.7e8. `crates/pdf-interp/tests/scaling.rs` runs 18 attack classes (page
+  masked 1. The allowance is 2^29 units plus 64 per pixel of the page, so a Letter page at
+  150 dpi gets about 6.7e8. `crates/pdf-interp/tests/scaling.rs` runs 18 attack classes (page
   fills, wide strokes, fine dashes, mask clips, form fan-out, comment floods, ...) until each
   runs out, and fails if any spends a unit more than 16 times slower than the cheapest. In a
   release build they cost 0.4 to 9 ns a unit, which bounds any page to a few seconds. Memory

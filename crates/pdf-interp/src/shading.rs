@@ -256,7 +256,10 @@ impl Shading {
                 if kind == 2 {
                     e.first::<4>(b"Coords").map(|coords| Kind::Axial { coords, extend, steps })
                 } else {
-                    e.first::<6>(b"Coords").map(|coords| Kind::Radial { coords, extend, steps })
+                    // A circle whose radius is less than nothing is none.
+                    let circles = |[_, _, r0, _, _, r1]: &[f64; 6]| *r0 >= 0.0 && *r1 >= 0.0;
+                    let coords = e.first::<6>(b"Coords").filter(circles);
+                    coords.map(|coords| Kind::Radial { coords, extend, steps })
                 }
             }
             Some(kind @ 4..=7) if colours.functions.is_empty() || colours.fit(1) => {

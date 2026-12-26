@@ -94,8 +94,37 @@ impl Document<'_> {
     ///
     /// # Errors
     /// [`Error::NoPages`] if the catalog has no page tree; [`Error::TooLarge`] past the page
-    /// limit. Damaged branches of the tree (cycles, kids that are not pages) are skipped.
+    /// limit. Damaged branches of the tree (cycles, kids that are not pages) are skipped. Where the tree leads
+    /// to no page, the file is searched for them.
     pub fn pages(&self) -> Result<Vec<Page>, Error> {
+        let reached = self.reached_pages();
+        if matches!(&reached, Ok(pages) if !pages.is_empty())
+            || matches!(reached, Err(Error::TooLarge))
+        {
+            return reached;
+        }
+        if self.search_again() {
+            match self.reached_pages() {
+                Ok(pages) if pages.is_empty() => {}
+                Err(Error::NoPages | Error::NoCatalog) => {}
+                again => return again,
+            }
+        }
+        let found = self.lost_pages()?;
+        if found.is_empty() { reached } else { Ok(found) }
+    }
+
+    /// The pages that a search of the file met, which no tree leads to.
+    fn lost_pages(&self) -> Result<Vec<Page>, Error> {
+        let mut walk = Walk { pages: Vec::new(), seen: BTreeSet::new(), memo: BTreeMap::new() };
+        for page in self.scanned_pages() {
+            self.walk(&Object::Ref(page), &Inherited::default(), 0, &mut walk)?;
+        }
+        Ok(walk.pages)
+    }
+
+    /// The pages that the catalog's tree leads to.
+    fn reached_pages(&self) -> Result<Vec<Page>, Error> {
         let catalog = self.catalog()?;
         let root = catalog.get(b"Pages").cloned().ok_or(Error::NoPages)?;
         // A walk that saw the table rebuilt mixed two views of the document: walk once more,

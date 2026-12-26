@@ -194,6 +194,8 @@ fn a_shading_that_cannot_be_used_paints_nothing_and_is_damage() {
         format!("<< /ShadingType 2 /ColorSpace /DeviceRGB {FUNCTION} >>"),
         format!("<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 9 0] {two} >>"),
         format!("<< /ShadingType 2 /ColorSpace /Pattern /Coords [0 0 9 0] {FUNCTION} >>"),
+        // A circle whose radius is less than nothing.
+        format!("<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [300 300 -1 300 300 99] {FUNCTION} >>"),
         format!("<< /ShadingType 9 /ColorSpace /DeviceRGB /Coords [0 0 9 0] {FUNCTION} >>"),
         format!("<< /ShadingType 2 /Coords [0 0 9 0] {FUNCTION} >>"),
         // A mesh that is not a stream.

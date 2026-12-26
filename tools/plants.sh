@@ -739,3 +739,19 @@ plant_lines_end_anywhere() {
 plant_palette_of_inks_refused() {
   sed -i 's/^            Self::Indexed { \.\. } | Self::Pattern(_) | Self::Invisible | Self::Other(_)$/            Self::Indexed { .. } | Self::Separation { .. } | Self::Pattern(_) | Self::Other(_)/' crates/pdf-interp/src/colour.rs
 }
+plant_root_taken_at_its_word() {
+  sed -i 's/^        Some(Object::Ref(root)) => catalogs\.contains(root) || !xref\.entries\.contains_key(&root\.num),$/        Some(Object::Ref(root)) => catalogs.contains(root) || root.num != 0,/' crates/pdf-syntax/src/xref.rs
+}
+plant_lost_pages_left() {
+  sed -i 's/^        for page in self\.scanned_pages() {$/        for page in self.scanned_pages().into_iter().skip(1) {/' crates/pdf-syntax/src/pages.rs
+}
+plant_side_bearing_ignored() {
+  sed -i 's/^        let at = Affine { e: -left, \.\.Affine::IDENTITY };$/        let at = Affine { e: left.min(0.0), ..Affine::IDENTITY };/' crates/font/src/truetype.rs
+}
+plant_offscreen_cells_free() {
+  # What lies beside the area is walked row by row, and nobody pays.
+  sed -i 's/^    if x >= u32_to_i32(pixmap\.width()) || x\.saturating_add(len) <= 0 || top >= bottom {$/    if top >= bottom {/; s/^    budget\.spend(u64::from(top\.abs_diff(bottom))\.saturating_mul(ROW_COST))?;$/    budget.spend(u64::from(top.abs_diff(bottom)).saturating_mul(ROW_COST) \/ 4096)?;/' crates/raster/src/layer.rs
+}
+plant_closed_line_drawn_twice() {
+  sed -i 's/^    if let (true, \[(a, _), (b, _)\]) = (line\.closed, points\.as_slice()) {$/    if let (true, [(a, _), (b, _)]) = (line.closed \&\& points.is_empty(), points.as_slice()) {/' crates/raster/src/stroke.rs
+}

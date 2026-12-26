@@ -26,6 +26,8 @@ pub enum Entry {
 pub(crate) struct Xref {
     pub(crate) entries: BTreeMap<u32, Entry>,
     pub(crate) trailer: Dict,
+    /// In a rebuilt table, the pages that the scan met, in the order of the file.
+    pub(crate) pages: Vec<Ref>,
 }
 
 impl Xref {
@@ -287,7 +289,7 @@ pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> (Xref, BTree
     let mut retry_allowance = data.len().saturating_mul(4);
     let mut xref = Xref::default();
     let mut found: BTreeMap<u32, Entry> = BTreeMap::new();
-    let mut catalog: Option<Ref> = None;
+    let mut catalogs: Vec<Ref> = Vec::new();
     let mut object_streams = BTreeSet::new();
     let mut stream_trailer = None;
     let mut covered = 0usize;
@@ -331,7 +333,8 @@ pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> (Xref, BTree
         );
         if let Some(dict) = object.as_dict() {
             match dict.name(b"Type") {
-                Some(b"Catalog") => catalog = Some(reference),
+                Some(b"Catalog") => catalogs.push(reference),
+                Some(b"Page") => xref.pages.push(reference),
                 Some(b"ObjStm") => {
                     object_streams.insert(reference.num);
                 }
@@ -345,9 +348,13 @@ pub(crate) fn repair(data: &[u8], limits: Limits, meter: &Meter) -> (Xref, BTree
     }
     xref.entries = found;
     xref.trailer = last_trailer(data, limits, meter).or(stream_trailer).unwrap_or_default();
-    if xref.trailer.get(b"Root").is_none()
-        && let Some(root) = catalog
-    {
+    // The trailer may name no root, or an object of the file that is no catalog.
+    let named = match xref.trailer.get(b"Root") {
+        Some(Object::Ref(root)) => catalogs.contains(root) || !xref.entries.contains_key(&root.num),
+        Some(_) => true,
+        None => false,
+    };
+    if let Some(&root) = catalogs.last().filter(|_| !named) {
         xref.trailer.0.push((crate::object::Name(b"Root".to_vec()), Object::Ref(root)));
     }
     (xref, object_streams)

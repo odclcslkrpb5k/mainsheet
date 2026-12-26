@@ -6,7 +6,7 @@
 //! budget unit must cost about the same in every class: each class's time per unit is measured
 //! against the cheapest class's, and must stay within a factor of 16. In a release build the
 //! classes cost 0.4 to 9 ns a unit, so the default budget for a Letter page at 150 dpi (about
-//! 2.7e8 units) bounds any page to a few seconds. The file runs on its own (a nextest test
+//! 6.7e8 units) bounds any page to six seconds. The file runs on its own (a nextest test
 //! group).
 
 mod support;
@@ -529,6 +529,7 @@ const CLASSES: &[Class] = &[
     Class { name: "tiled fills", make: |n| tiled(n, "0 0 100 100 re f ", 10, 10.0) },
     Class { name: "tiny cells", make: |n| tiled(n, "0 0 100 100 re f ", 1, 1.0) },
     Class { name: "overlapping cells", make: |n| tiled(n, "0 0 100 100 re f ", 90, 0.5) },
+    Class { name: "cells beside the shape", make: |n| tiled(n, "0 0 100 100 re f ", 90, 0.001) },
     Class { name: "cells larger than the shape", make: |n| tiled(n, "9 9 2 2 re f ", 90, 90.0) },
     Class {
         name: "inline fax images",

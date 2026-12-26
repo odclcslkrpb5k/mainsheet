@@ -34,6 +34,7 @@ const WE_HAVE_A_SCALE: u16 = 0x0008;
 const MORE_COMPONENTS: u16 = 0x0020;
 const WE_HAVE_AN_X_AND_Y_SCALE: u16 = 0x0040;
 const WE_HAVE_A_TWO_BY_TWO: u16 = 0x0080;
+const USE_MY_METRICS: u16 = 0x0200;
 
 /// The sfnt versions of a TrueType font: 1.0 and Apple's `true`.
 const VERSION_1: u32 = 0x0001_0000;
@@ -288,8 +289,54 @@ impl<D: AsRef<[u8]>> Font<D> {
     pub fn outline(&self, gid: u16, fuel: &mut Fuel) -> Result<Outline, Error> {
         let mut outline = Outline::default();
         let mut points = 0usize;
-        self.add_glyph(gid, Affine::IDENTITY, 0, fuel, &mut outline, &mut points)?;
+        let left = self.left_of_origin(gid, 0, fuel)?;
+        let at = Affine { e: -left, ..Affine::IDENTITY };
+        self.add_glyph(gid, at, 0, fuel, &mut outline, &mut points)?;
         Ok(outline)
+    }
+
+    /// How far left of the glyph's origin its coordinates begin: its least x, as it states it, less the side
+    /// bearing that `hmtx` gives it. As a rule 0; where it is not, `FreeType` moves the glyph by it, and so all
+    /// that use it draw it there.
+    fn left_of_origin(&self, gid: u16, depth: u32, fuel: &mut Fuel) -> Result<f64, Error> {
+        if depth > MAX_COMPOSITE_DEPTH {
+            return Err(Error::TooDeep);
+        }
+        fuel.spend(1)?;
+        let data = self.glyph_data(gid)?;
+        if data.is_empty() {
+            return Ok(0.0);
+        }
+        let mut r = Reader::new(data);
+        let contours = i16_at(&mut r)?;
+        let least = i16_at(&mut r)?;
+        r.skip(6)?;
+        let mut more = contours < 0;
+        while more {
+            // A part may stand for the whole in this.
+            fuel.spend(1)?;
+            let part = Part::read(&mut r)?;
+            if part.flags & USE_MY_METRICS != 0 {
+                return self.left_of_origin(part.glyph, depth.saturating_add(1), fuel);
+            }
+            more = part.flags & MORE_COMPONENTS != 0;
+        }
+        Ok(self.side_bearing(gid).map_or(0.0, |bearing| f64::from(least) - f64::from(bearing)))
+    }
+
+    /// The left side bearing of glyph `gid`, in font units: with its advance, or in the list of those that
+    /// share the last one.
+    fn side_bearing(&self, gid: u16) -> Option<i16> {
+        let table = slice(self.data.as_ref(), self.hmtx).ok()?;
+        let (long, gid) = (usize::from(self.long_metrics), usize::from(gid));
+        // Four bytes for each of the long ones, two for the others.
+        let at = match gid.checked_sub(long) {
+            None => gid.checked_mul(4)?.checked_add(2)?,
+            Some(rest) => long.checked_mul(4)?.checked_add(rest.checked_mul(2)?)?,
+        };
+        let mut r = Reader::new(table);
+        r.seek(at).ok()?;
+        i16_at(&mut r).ok()
     }
 
     fn add_glyph(
@@ -330,33 +377,54 @@ impl<D: AsRef<[u8]>> Font<D> {
     ) -> Result<(), Error> {
         loop {
             fuel.spend(1)?;
-            let flags = r.u16_be()?;
-            let component = r.u16_be()?;
-            let (dx, dy) = if flags & ARG_1_AND_2_ARE_WORDS != 0 {
-                (f64::from(i16_at(r)?), f64::from(i16_at(r)?))
-            } else {
-                let [a, b] = r.array::<2>()?;
-                (f64::from(i8::from_be_bytes([a])), f64::from(i8::from_be_bytes([b])))
-            };
-            // Point-matching placement (args are point numbers) is rare; it is placed at the
-            // origin rather than misread as an offset.
-            let (dx, dy) = if flags & ARGS_ARE_XY_VALUES != 0 { (dx, dy) } else { (0.0, 0.0) };
-            let (xx, xy, yx, yy) = if flags & WE_HAVE_A_SCALE != 0 {
-                let s = f2dot14(r)?;
-                (s, 0.0, 0.0, s)
-            } else if flags & WE_HAVE_AN_X_AND_Y_SCALE != 0 {
-                (f2dot14(r)?, 0.0, 0.0, f2dot14(r)?)
-            } else if flags & WE_HAVE_A_TWO_BY_TWO != 0 {
-                (f2dot14(r)?, f2dot14(r)?, f2dot14(r)?, f2dot14(r)?)
-            } else {
-                (1.0, 0.0, 0.0, 1.0)
-            };
-            let local = Affine { a: xx, b: xy, c: yx, d: yy, e: dx, f: dy };
-            self.add_glyph(component, local.then(at), depth.saturating_add(1), fuel, out, points)?;
-            if flags & MORE_COMPONENTS == 0 {
+            let part = Part::read(r)?;
+            self.add_glyph(
+                part.glyph,
+                part.place.then(at),
+                depth.saturating_add(1),
+                fuel,
+                out,
+                points,
+            )?;
+            if part.flags & MORE_COMPONENTS == 0 {
                 return Ok(());
             }
         }
+    }
+}
+
+/// A part of a composite glyph: which glyph, and where it goes.
+struct Part {
+    flags: u16,
+    glyph: u16,
+    place: Affine,
+}
+
+impl Part {
+    fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        let flags = r.u16_be()?;
+        let glyph = r.u16_be()?;
+        let (dx, dy) = if flags & ARG_1_AND_2_ARE_WORDS != 0 {
+            (f64::from(i16_at(r)?), f64::from(i16_at(r)?))
+        } else {
+            let [a, b] = r.array::<2>()?;
+            (f64::from(i8::from_be_bytes([a])), f64::from(i8::from_be_bytes([b])))
+        };
+        // Point-matching placement (args are point numbers) is rare; it is placed at the
+        // origin rather than misread as an offset.
+        let (dx, dy) = if flags & ARGS_ARE_XY_VALUES != 0 { (dx, dy) } else { (0.0, 0.0) };
+        let (xx, xy, yx, yy) = if flags & WE_HAVE_A_SCALE != 0 {
+            let s = f2dot14(r)?;
+            (s, 0.0, 0.0, s)
+        } else if flags & WE_HAVE_AN_X_AND_Y_SCALE != 0 {
+            (f2dot14(r)?, 0.0, 0.0, f2dot14(r)?)
+        } else if flags & WE_HAVE_A_TWO_BY_TWO != 0 {
+            (f2dot14(r)?, f2dot14(r)?, f2dot14(r)?, f2dot14(r)?)
+        } else {
+            (1.0, 0.0, 0.0, 1.0)
+        };
+        let place = Affine { a: xx, b: xy, c: yx, d: yy, e: dx, f: dy };
+        Ok(Self { flags, glyph, place })
     }
 }
 

@@ -103,7 +103,9 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             dpi: 72.0,
-            budget: 1 << 27,
+            // Some seconds at the most (tests/scaling.rs), far inside the viewer's deadline of 20. Plans and
+            // pages of a few hundred thousand operators take a third of it.
+            budget: 1 << 29,
             budget_per_pixel: 64,
             // Four seconds at the most, far inside the viewer's deadline of 20.
             codec_budget: 1 << 31,

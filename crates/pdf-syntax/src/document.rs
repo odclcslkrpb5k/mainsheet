@@ -252,6 +252,16 @@ impl<'a> Document<'a> {
         self.object_refs().into_iter().map(|r| r.num).collect()
     }
 
+    /// Rebuilds the table, if it is still the file's own; whether it was.
+    pub(crate) fn search_again(&self) -> bool {
+        !self.repaired.get() && self.rebuild().is_ok()
+    }
+
+    /// The pages that rebuilding the table met, in the order of the file.
+    pub(crate) fn scanned_pages(&self) -> Vec<Ref> {
+        self.xref.borrow().pages.clone()
+    }
+
     /// The document catalog.
     ///
     /// # Errors

@@ -17,6 +17,8 @@ places: advisory_in_dev_dependency > 2
 places: bytes_read_free > 2
 places: crate_without_workspace_lints > 2
 places: disallowed_license_in_dev_dependency > 2
+places: offscreen_cells_free > 2
+places: truetype_composites_unlimited > 2
 places: helper_lockdown_reordered > 2
 places: jpx_budget_ends_the_page > 2
 places: layer_opacity_lost > 2
@@ -226,3 +228,8 @@ password_field_shown|tests|a_password_shows_its_length_only
 stale_looks_kept|tests|old_looks_give_way_only_where_the_form_says_so
 lines_end_anywhere|tests|a_text_goes_on_in_another_line_only_where_it_may
 palette_of_inks_refused|tests|an_indexed_lookup_may_be_of_inks
+root_taken_at_its_word|tests|a_root_that_is_no_catalog_gives_way_to_the_one_there_is
+lost_pages_left|tests|pages_that_the_table_does_not_lead_to_are_searched_for
+side_bearing_ignored|tests|a_glyph_stands_where_its_side_bearing_puts_it
+offscreen_cells_free|tests|every_class_spends_its_budget_at_a_similar_rate
+closed_line_drawn_twice|tests|a_line_closed_on_itself_is_no_darker_than_an_open_one

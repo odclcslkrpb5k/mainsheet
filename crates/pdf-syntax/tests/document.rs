@@ -178,6 +178,36 @@ fn wrong_offsets_are_repaired_by_scanning() {
 }
 
 #[test]
+fn a_root_that_is_no_catalog_gives_way_to_the_one_there_is() {
+    // The trailer names the information dictionary, and the table points nowhere.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Producer (x)>>")
+        .object(2, "<</Type /Catalog /Pages 3 0 R>>")
+        .object(3, "<</Type /Pages /Kids [4 0 R] /Count 1>>")
+        .object(4, "<</Type /Page /Parent 3 0 R>>");
+    pdf.classic_xref("<</Size 5 /Root 1 0 R>>", 3);
+    let document = open(&pdf.bytes);
+    assert!(document.was_repaired());
+    assert_eq!(document.pages().unwrap().len(), 1);
+}
+
+#[test]
+fn pages_that_the_table_does_not_lead_to_are_searched_for() {
+    // The table is exact but leaves out the tree.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "<</Type /Catalog /Pages 9 0 R>>")
+        .object(4, "<</Type /Page /MediaBox [0 0 10 10]>>")
+        .object(3, "<</Type /Page /MediaBox [0 0 20 20] /Kids [4 0 R]>>")
+        .object(5, "<</Type /Font>>");
+    pdf.classic_xref("<</Size 6 /Root 1 0 R>>", 0);
+    let document = open(&pdf.bytes);
+    assert!(!document.was_repaired());
+    let widths: Vec<f64> = document.pages().unwrap().iter().map(|p| p.media_box.width()).collect();
+    assert_eq!(widths, [10.0, 20.0], "in the order of the file");
+    assert!(document.was_repaired());
+}
+
+#[test]
 fn a_file_with_no_table_at_all_is_repaired() {
     let mut pdf = Pdf::new();
     pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
@@ -801,7 +831,7 @@ fn page_tree_depth_and_user_unit_bounds() {
     pdf.object(1, "<</Type /Catalog /Pages 2 0 R>>")
         .object(2, "<</Type /Pages /Kids [3 0 R]>>")
         .object(3, "<</Type /Pages /Kids [4 0 R]>>")
-        .object(4, "<</Type /Pages /Kids [5 0 R]>>")
+        .object(4, "<</Type /Pages /Kids [5 0 R] /MediaBox [0 0 7 7]>>")
         .object(5, "<</Type /Page /UserUnit 0>>");
     pdf.classic_xref("<</Size 6 /Root 1 0 R>>", 0);
     let pages = |max_depth| {
@@ -810,8 +840,9 @@ fn page_tree_depth_and_user_unit_bounds() {
             .pages()
             .unwrap()
     };
-    assert_eq!(pages(3).len(), 1, "a page at exactly the depth limit is read");
-    assert_eq!(pages(2).len(), 0, "one level deeper than the limit is skipped");
+    let width = |max_depth| pages(max_depth)[0].media_box.width();
+    assert_eq!(width(3), 7.0, "a page at exactly the depth limit is reached");
+    assert_eq!(width(2), 612.0, "one level deeper it is only found, and inherits nothing");
     assert_eq!(pages(3)[0].user_unit, 1.0, "a UserUnit of 0 is ignored");
     let bytes = simple("/UserUnit 100000");
     assert_eq!(open(&bytes).pages().unwrap()[0].user_unit, 1.0, "an absurd UserUnit is ignored");
