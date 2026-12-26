@@ -324,7 +324,7 @@ plant_highlight_covers_the_text() {
 }
 plant_cmaps_read_for_every_font() {
   # A font of no collection is taken for a Japanese one, whose tables are brought into memory.
-  sed -i 's/^        let ordering = ordering\.as_string()?;$/        let ordering = ordering.as_string().filter(|o| *o != b"Identity").unwrap_or(b"Japan1");/' crates/pdf-interp/src/fonts.rs
+  sed -i 's/^        let ordering = ordering\.as_string()?;$/        let own = ordering.as_string()?;\n        let ordering = if own == b"Identity" { \&b"Japan1"[..] } else { own };/' crates/pdf-interp/src/fonts.rs
 }
 plant_password_in_a_message() {
   sed -i 's/write!(f, "Piece({} bytes)", self\.len)/write!(f, "Piece({:?})", self.bytes())/' crates/ipc/src/lib.rs
