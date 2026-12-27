@@ -90,6 +90,7 @@ the installer prints the command.
 | `mainsheet-raster` | Paths, anti-aliased coverage, strokes, clipping, compositing, blend modes | no (geometry only) |
 | `mainsheet-color` | Colour spaces, ICC subset, functions | yes |
 | `mainsheet-font` | TrueType (unhinted), CFF, Type1, Type3 glue | yes |
+| `mainsheet-cmap` | Character maps of composite fonts, the predefined ones and a document's own, for PDF and PostScript | yes |
 | `mainsheet-filters` | a85, ahx, rl and the predictors, and the way to the shared codecs (flate, brotli, lzw, ccitt; dct from the interpreter) | yes |
 | `mainsheet-jbig2` | JBIG2 (ITU-T T.88) | yes |
 | `mainsheet-jpx` | JPEG 2000 (ITU-T T.800) | yes |
@@ -253,7 +254,7 @@ knockout and departs from it for nested groups that are not isolated, `MuPDF` fo
   Korean. Each source has its range of glyph numbers. Of the large font nothing is in memory until a page shows a
   character that only it has (`tests/lazy.rs`); starting takes as long as before (8.9 ms against 9.0 for
   `--render`, medians of 300, 2026-12-26).
-- Predefined CMaps (M8, `predefined.rs`, `fonts/cmaps`): the 59 of table 116, from Adobe's CMap resources,
+- Predefined CMaps (M8, `mainsheet-cmap`, `fonts/cmaps`): the 59 of table 116, from Adobe's CMap resources,
   packed by `tools/gen-cmaps` into 517 KB of read-only data in the helper. Nothing reads them until a font names
   one or is of a collection of Adobe's: then the index and that one's own pages come into memory, and it is
   unpacked, in 0.1 ms or up to 3 for one laid over another, once for a page. `tests/lazy.rs` asks the kernel.

@@ -369,8 +369,8 @@ fn lay_out(spec: &Spec, at: &Layout) -> (Vec<u8>, Layout) {
         top.push(16);
     }
     if spec.cid.is_some() {
-        // ROS (12 30): registry and ordering SIDs and a supplement; their values do not matter.
-        top.extend([int(0), int(0), int(0), vec![12, 30]].concat());
+        // ROS (12 30): registry and ordering, here the first two strings there are, and a supplement.
+        top.extend([int(1), int(2), int(0), vec![12, 30]].concat());
         top.extend([o(at.fd_array), vec![12, 36], o(at.fd_select), vec![12, 37]].concat());
     } else {
         top.extend([o(PRIVATE_LEN), o(private_at(0)), vec![18]].concat());
@@ -720,6 +720,8 @@ fn cid_fonts_select_a_font_dict_per_glyph() {
             ..Spec::default()
         }))
         .unwrap();
+        assert_eq!(font.name(), b"Test");
+        assert_eq!(font.collection(), Some((&b"space"[..], &b"exclam"[..])));
         assert!(font.is_cid());
         for (gid, p) in (1u16..).zip(expected) {
             assert_eq!(font.outline(gid, &mut fuel()), drawn(p), "glyph {gid}");

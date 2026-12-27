@@ -254,7 +254,9 @@ impl<'d> Files<'d> {
     /// Has more of `id` ready than there is, as much again as there is or a chunk.
     pub(crate) fn more(&mut self, id: FileId) -> Result<More, Error> {
         let here = self.window(id).len();
-        let wanted = here.saturating_add(here.max(CHUNK)).min(MAX_HELD);
+        // Bytes read ahead of the program cannot be given back unless the document holds them (`close`).
+        let ahead = if self.is_eexec_of_a_filter(id) { 1 } else { here.max(CHUNK) };
+        let wanted = here.saturating_add(ahead).min(MAX_HELD);
         if here >= MAX_HELD {
             return Err(Error::LimitCheck);
         }
@@ -290,19 +292,16 @@ impl<'d> Files<'d> {
     /// (It goes down a chain of filters, [`MAX_DEPTH`] at most.)
     fn step(&mut self, id: FileId, wanted: usize) -> Result<Option<More>, Error> {
         let Some(stream) = self.get_mut(id) else { return Ok(None) };
-        let Kind::Filter { decoder, from, is_eexec, .. } = &mut stream.kind else {
+        let Kind::Filter { decoder, from, .. } = &mut stream.kind else {
             return Ok(None);
         };
-        let (from, is_eexec) = (*from, *is_eexec);
+        let from = *from;
         // Out of its place while it reads from another file.
         let nothing = Decoder::RunLength(crate::decode::RunLength::default());
         let mut decoder = std::mem::replace(decoder.as_mut(), nothing);
         let mut out = std::mem::take(&mut stream.held);
         let before = out.len();
         let room = stream.at.saturating_add(wanted);
-        // Bytes read ahead of the program cannot be given back unless the document holds them (`close`).
-        let room =
-            if is_eexec && !self.is_document(from) { before.saturating_add(1) } else { room };
         if let Decoder::Fax(fax) = &mut decoder
             && self.is_document(from)
         {
@@ -336,6 +335,12 @@ impl<'d> Files<'d> {
         }
         self.count(id)?;
         Ok(asked)
+    }
+
+    /// Whether `id` is what `eexec` reads, and that comes out of another filter.
+    fn is_eexec_of_a_filter(&self, id: FileId) -> bool {
+        let kind = self.get(id).map(|s| &s.kind);
+        matches!(kind, Some(Kind::Filter { from, is_eexec: true, .. }) if !self.is_document(*from))
     }
 
     fn is_document(&self, id: FileId) -> bool {

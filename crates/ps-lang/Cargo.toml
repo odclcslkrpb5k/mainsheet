@@ -12,6 +12,7 @@ license.workspace = true
 test = false
 
 [dependencies]
+mainsheet-cmap.workspace = true
 mainsheet-font.workspace = true
 mainsheet-ps-page.workspace = true
 mainsheet-raster.workspace = true

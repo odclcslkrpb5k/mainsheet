@@ -3,6 +3,7 @@
 # commit message.
 mainsheet-bytes::reader 11
 mainsheet-bytes::seeds 1
+mainsheet-cmap::cmaps 6
 mainsheet-color::cie 3
 mainsheet-color::cmyk 3
 mainsheet-color::function 6
@@ -26,7 +27,6 @@ mainsheet-jpx::suite 11
 mainsheet-mq::mq 2
 mainsheet-pdf-draw::bin/mainsheet-pdf-draw 7
 mainsheet-pdf-interp::annotations 12
-mainsheet-pdf-interp::cmaps 4
 mainsheet-pdf-interp::encrypted 11
 mainsheet-pdf-interp::features 31
 mainsheet-pdf-interp::fields 14
@@ -53,10 +53,11 @@ mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
 mainsheet-ps-lang::decode 6
+mainsheet-ps-lang::fonts 9
 mainsheet-ps-lang::hostile 10
 mainsheet-ps-lang::meter 1
 mainsheet-ps-lang::operators 2
-mainsheet-ps-lang::pages 9
+mainsheet-ps-lang::pages 11
 mainsheet-ps-page::page 16
 mainsheet-ps-run::end_to_end 6
 mainsheet-ps-run::run 4

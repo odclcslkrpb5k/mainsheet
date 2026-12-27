@@ -696,6 +696,7 @@ fn an_image_is_as_long_as_it_says() {
         samples,
         decode: Vec::new(),
         smooth: false,
+        mask: None,
         is_jpeg: false,
     };
     let (red, white, black) = (Rgb([255, 0, 0]), Rgb::WHITE, Rgb::BLACK);
@@ -739,6 +740,7 @@ fn an_image_too_large_is_not_begun() {
         samples: Samples::Gray,
         decode: Vec::new(),
         smooth: false,
+        mask: None,
         is_jpeg: false,
     };
     assert!(!page.begin_image(&picture, &Transform::new(9.0, 0.0, 0.0, 9.0, 0.0, 0.0), ink));
@@ -763,6 +765,7 @@ fn a_mask_of_one_dot_is_a_rectangle() {
             samples,
             decode: Vec::new(),
             smooth: false,
+            mask: None,
             is_jpeg: false,
         };
         // 50 pixels long and a third high, within the row of pixels 40 from below.

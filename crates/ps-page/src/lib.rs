@@ -29,7 +29,7 @@ use std::rc::Rc;
 pub use counted::{Counted, Ledger};
 pub use glyphs::{Drawing, Glyph, GlyphId};
 use glyphs::{Fonts, Line};
-pub use images::{Picture, Samples};
+pub use images::{Mask, Picture, Samples};
 use mainsheet_raster::{Path, Point, Segment, Transform};
 use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
 pub use patterns::{Described, Pattern, Piece, Tile};
@@ -177,6 +177,18 @@ struct Written {
     line: Option<Line>,
 }
 
+/// The image that masks the one that is coming: it is written behind that.
+#[derive(Debug)]
+struct Stencil {
+    object: u32,
+    width: u32,
+    height: u32,
+    painted: bool,
+    /// Bytes it has, and those that are here.
+    length: usize,
+    rows: Vec<u8>,
+}
+
 /// An image whose data is coming.
 #[derive(Debug, Clone, Copy)]
 enum Coming {
@@ -216,6 +228,7 @@ pub struct Page<P> {
     shadings: Vec<u32>,
     /// The one whose samples are coming: how many bytes are still to come, and what stands for those that never do.
     image: Option<Coming>,
+    stencil: Option<Stencil>,
     /// While a glyph is being drawn, or the cell of a pattern: what the page had before.
     outside: Option<Box<(Vec<u8>, Written, bool)>>,
     /// It is a cell that has colours of its own.
@@ -250,6 +263,7 @@ impl<P: Paper> Page<P> {
             patterns: Vec::new(),
             shadings: Vec::new(),
             image: None,
+            stencil: None,
             outside: None,
             is_coloured: false,
         };
@@ -496,7 +510,9 @@ impl<P: Paper> Page<P> {
             self.draw(&dictionary);
             self.draw(format!("/L {length} ID ").as_bytes());
         } else {
+            let masking = picture.mask.as_ref().map_or(0, Mask::length);
             let needed = length
+                .saturating_add(masking)
                 .saturating_add(count_of(&dictionary))
                 .saturating_add(count_of(&self.drawing))
                 .saturating_add(self.reserve());
@@ -509,6 +525,12 @@ impl<P: Paper> Page<P> {
             self.begin_object(object);
             self.put(b"<< /Type /XObject /Subtype /Image ");
             self.put(&dictionary);
+            if let Some(Mask::Stencil { width, height, painted }) = picture.mask {
+                let (object, length) = (self.number(), usize::try_from(masking).unwrap_or(0));
+                self.put(format!("/Mask {object} 0 R ").as_bytes());
+                let rows = Vec::new();
+                self.stencil = Some(Stencil { object, width, height, painted, length, rows });
+            }
             if picture.is_jpeg {
                 let count = self.number();
                 self.put(format!("/Length {count} 0 R >>\nstream\n").as_bytes());
@@ -534,6 +556,38 @@ impl<P: Paper> Page<P> {
             Some(Coming::Jpeg { .. }) => u64::MAX,
             None => 0,
         }
+    }
+
+    /// The next rows of the image that masks the one that is coming; more than it has are passed over.
+    pub fn mask(&mut self, rows: &[u8]) {
+        if let Some(stencil) = &mut self.stencil {
+            let left = stencil.length.saturating_sub(stencil.rows.len());
+            stencil.rows.extend_from_slice(rows.get(..left).unwrap_or(rows));
+        }
+    }
+
+    /// Writes that image: what never came of it shows nothing.
+    fn write_stencil(&mut self) {
+        let Some(mut stencil) = self.stencil.take() else { return };
+        let blank = if stencil.painted { 0 } else { u8::MAX };
+        stencil.rows.resize(stencil.length, blank);
+        let picture = Picture {
+            width: stencil.width,
+            height: stencil.height,
+            bits: 1,
+            // In a mask the ones are masked out, unless it says otherwise: just as in one that is painted.
+            samples: Samples::Mask { painted: stencil.painted },
+            decode: Vec::new(),
+            smooth: false,
+            mask: None,
+            is_jpeg: false,
+        };
+        self.begin_object(stencil.object);
+        self.put(b"<< /Type /XObject /Subtype /Image ");
+        self.put(&picture.dictionary(false));
+        self.put(format!("/Length {} >>\nstream\n", stencil.length).as_bytes());
+        self.put(&stencil.rows);
+        self.put(b"\nendstream\nendobj\n");
     }
 
     /// The next samples, or the next part of the file; more than the image has are passed over.
@@ -606,6 +660,7 @@ impl<P: Paper> Page<P> {
                 self.object(object, length.to_string().as_bytes());
             }
         }
+        self.write_stencil();
         self.settle(PART);
     }
 

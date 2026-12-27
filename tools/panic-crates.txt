@@ -12,6 +12,7 @@ mainsheet-ps-lang
 mainsheet-ps-page
 mainsheet-ps-run
 mainsheet-font
+mainsheet-cmap
 mainsheet-color
 mainsheet-crypt
 mainsheet-jbig2

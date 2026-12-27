@@ -147,6 +147,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-cmap"
+version = "0.1.0"
+
+[[package]]
 name = "mainsheet-color"
 version = "0.1.0"
 
@@ -245,6 +249,7 @@ dependencies = [
 name = "mainsheet-pdf-interp"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-cmap",
  "mainsheet-color",
  "mainsheet-crypt",
  "mainsheet-font",
@@ -303,6 +308,7 @@ dependencies = [
 name = "mainsheet-ps-lang"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-cmap",
  "mainsheet-font",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",

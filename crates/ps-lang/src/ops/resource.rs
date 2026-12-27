@@ -1,7 +1,8 @@
 //! Resources (§3.9): named things in categories. Those that come with the interpreter are few; a program brings its own.
 
+use super::{cid, cmap, font};
 use crate::error::Error;
-use crate::machine::{Done, Frame, Machine};
+use crate::machine::{Done, Frame, Halt, Machine};
 use crate::object::{Access, DictId, Object};
 
 /// The group, as the table in `ops.rs` has it.
@@ -16,7 +17,9 @@ pub(super) const OPERATORS: super::Group = &[
         let value = m.pop()?;
         let key = m.pop_key()?;
         if is_font(m, category)? {
-            super::font::define(m, key, value)?;
+            font::define(m, font::FONT, key, value)?;
+        } else if is(m, category, cid::CID_FONT)? {
+            font::define(m, cid::CID_FONT, key, value)?;
         } else {
             put_in(m, category, key, value)?;
         }
@@ -37,41 +40,14 @@ pub(super) const OPERATORS: super::Group = &[
         m.push(Object::Bool(is_there))
     }),
     ("resourceforall", for_all),
-    ("%cmap begincmap", |_| Ok(())),
-    ("%cmap endcmap", |_| Ok(())),
-    ("%cmap usecmap", |m| m.pop().map(|_| ()).map_err(Into::into)),
-    ("%cmap beginrearrangedfont", |m| m.pop().and(m.pop()).map(|_| ()).map_err(Into::into)),
-    ("%cmap endrearrangedfont", |_| Ok(())),
-    ("%cmap usefont", |m| m.pop().map(|_| ()).map_err(Into::into)),
-    ("%cmap begincodespacerange", begin_list),
-    ("%cmap endcodespacerange", end_list),
-    ("%cmap beginbfchar", begin_list),
-    ("%cmap endbfchar", end_list),
-    ("%cmap beginbfrange", begin_list),
-    ("%cmap endbfrange", end_list),
-    ("%cmap begincidchar", begin_list),
-    ("%cmap endcidchar", end_list),
-    ("%cmap begincidrange", begin_list),
-    ("%cmap endcidrange", end_list),
-    ("%cmap beginnotdefchar", begin_list),
-    ("%cmap endnotdefchar", end_list),
-    ("%cmap beginnotdefrange", begin_list),
-    ("%cmap endnotdefrange", end_list),
 ];
 
-/// A list in a character map: how many entries come, for which a mark is as good.
-fn begin_list(m: &mut Machine<'_>) -> Done {
-    m.pop_int()?;
-    m.push(Object::Mark)
-}
-
-fn end_list(m: &mut Machine<'_>) -> Done {
-    m.pop_to_mark()?;
-    Ok(())
-}
-
 fn is_font(m: &mut Machine<'_>, category: Object) -> Result<bool, Error> {
-    Ok(category == Object::name(m.memory.name(super::font::FONT.as_bytes())?))
+    is(m, category, font::FONT)
+}
+
+fn is(m: &mut Machine<'_>, category: Object, name: &str) -> Result<bool, Error> {
+    Ok(category == Object::name(m.memory.name(name.as_bytes())?))
 }
 
 fn put_in(m: &mut Machine<'_>, category: Object, key: Object, value: Object) -> Done {
@@ -115,7 +91,7 @@ pub(crate) fn find(
     m: &mut Machine<'_>,
     category: Object,
     key: Object,
-) -> Result<Option<Object>, Error> {
+) -> Result<Option<Object>, Halt> {
     match own(m, category, key)? {
         Some(found) => Ok(Some(found)),
         None => built_in(m, category, key),
@@ -185,9 +161,15 @@ const FILTERS: [&[u8]; 9] = [
 
 /// What there is without the program's doing: a set of procedures for reading character maps, and that there are
 /// categories and filters at all.
-fn built_in(m: &mut Machine<'_>, category: Object, key: Object) -> Result<Option<Object>, Error> {
+fn built_in(m: &mut Machine<'_>, category: Object, key: Object) -> Result<Option<Object>, Halt> {
     if is_font(m, category)? {
-        return super::font::stand_in(m, key).map(Some);
+        return font::find(m, key).map(Some);
+    }
+    if is(m, category, cid::CID_FONT)? {
+        return Ok(Some(cid::stand_in(m, key, None)?));
+    }
+    if is(m, category, cmap::CMAP)? {
+        return cmap::find(m, key);
     }
     let (Object::Name { id: category, .. }, Object::Name { id: key, .. }) = (category, key) else {
         return Ok(None);
@@ -204,17 +186,19 @@ fn built_in(m: &mut Machine<'_>, category: Object, key: Object) -> Result<Option
         return Ok(None);
     }
     let id = m.memory.new_dict(0, m.state.global)?;
-    if key == b"CIDInit" {
-        character_maps(m, id)?;
+    match key.as_slice() {
+        b"CIDInit" => procedures(m, id, "%cid ")?,
+        b"FontSetInit" => procedures(m, id, "%cff ")?,
+        _ => {}
     }
     Ok(Some(Object::dict(id)))
 }
 
-/// The operators that a character map is written with: they take their operands, and nothing reads the map yet.
-fn character_maps(m: &mut Machine<'_>, into: DictId) -> Result<(), Error> {
-    for name in crate::ops::names().filter(|n| n.starts_with("%cmap ")) {
+/// Puts the operators whose names begin with `prefix` into a set of procedures.
+fn procedures(m: &mut Machine<'_>, into: DictId, prefix: &str) -> Result<(), Error> {
+    for name in crate::ops::names().filter(|n| n.starts_with(prefix)) {
         let Some(op) = crate::ops::named(name) else { continue };
-        let name = name.trim_start_matches("%cmap ");
+        let name = name.trim_start_matches(prefix);
         super::put(&mut m.memory, into, name, Object::Operator(op))?;
     }
     Ok(())

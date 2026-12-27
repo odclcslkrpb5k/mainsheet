@@ -1,14 +1,6 @@
 //! The predefined `CMaps`: all of them are there, and select what they should; and what the glyphs say.
 
-#[expect(dead_code, reason = "a private module, of which the tests need the reading part")]
-#[path = "../src/cmap.rs"]
-mod cmap;
-#[expect(dead_code, reason = "a private module, of which the tests need the reading part")]
-#[path = "../src/predefined.rs"]
-mod predefined;
-
-use cmap::CMap;
-use predefined::Characters;
+use mainsheet_cmap::{CMap, Characters, Space, Width, ordering};
 
 /// The names of ISO 32000-2 table 116, but the identities.
 const NAMES: [&str; 59] = [
@@ -152,6 +144,54 @@ fn the_glyphs_of_a_collection_say_their_characters() {
     ] {
         let letter = cids(name, b"g").first().copied().unwrap_or(0);
         assert_eq!(said(ordering, letter), Some('g'), "{name}");
+        let width = |cid| Characters::of(ordering).map(|c| c.width(cid));
+        let wide = cids(name, b"\xb0\xa1").first().copied().unwrap_or(0);
+        assert_eq!([width(letter), width(1)], [Some(Width::Half), Some(Width::Own)], "{name}");
+        if ordering != b"Japan1" {
+            assert_eq!(width(wide), Some(Width::Whole), "{name}");
+        }
     }
+    // Kana of half the width, the space of the whole, and a kanji.
+    let width = |cid| Characters::of(b"Japan1").map(|c| c.width(cid));
+    assert_eq!([327, 633, 1125].map(width), [Width::Half, Width::Whole, Width::Whole].map(Some));
     assert!(Characters::of(b"Identity").is_none());
+}
+
+#[test]
+fn each_belongs_to_a_collection() {
+    for name in NAMES {
+        let of = ordering(name.as_bytes());
+        let wanted: &[u8] = match name.split(['-', '2']).next().unwrap_or("") {
+            "GB" | "GBpc" | "GBK" | "GBKp" | "UniGB" => b"GB1",
+            "B5pc" | "HKscs" | "ETen" | "ETenms" | "CNS" | "UniCNS" => b"CNS1",
+            "KSC" | "KSCms" | "KSCpc" | "UniKS" => b"Korea1",
+            _ => b"Japan1",
+        };
+        assert_eq!(of, Some(wanted), "{name}");
+    }
+    assert_eq!(ordering(b"Identity-H"), None);
+}
+
+#[test]
+fn one_may_be_put_together() {
+    let base = CMap::named(b"90ms-RKSJ-H");
+    let Some(map) = CMap::build(base.as_ref(), &[], &[(0x82a0, 0x82a0, 7)], true) else {
+        panic!("refused")
+    };
+    assert_eq!([map.cid(0x82a0), map.cid(0x82a2), map.cid(0x41)], [7, 845, 264]);
+    assert!(map.vertical);
+    // Codes of one byte and of two, of which each byte is within its bounds.
+    let spaces: Vec<Space> = [Space::of(b"\x00", b"\x7f"), Space::of(b"\x80\x30", b"\xff\x39")]
+        .into_iter()
+        .flatten()
+        .collect();
+    let Some(map) = CMap::build(None, &spaces, &[(0x8030, 0x8039, 5)], false) else {
+        panic!("refused")
+    };
+    assert_eq!([map.next_code(b"A0"), map.next_code(b"\x810")], [(0x41, 1), (0x8130, 2)]);
+    assert_eq!([map.cid(0x8032), map.cid(0x41)], [7, 0]);
+    // No code space, too many of them, and bounds that are not alike.
+    assert!(CMap::build(None, &[], &[(0, 1, 2)], false).is_none());
+    assert!(CMap::build(None, &spaces.repeat(200), &[], false).is_none());
+    assert!(Space::of(b"\x00", b"\x00\x01").is_none() && Space::of(b"", b"").is_none());
 }

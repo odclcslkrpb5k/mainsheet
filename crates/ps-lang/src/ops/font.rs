@@ -1,9 +1,9 @@
 //! Fonts as dictionaries (§5.2, §8.1): finding, defining, scaling and choosing them.
 
-use super::{put, resource};
+use super::{composite, put, resource};
 use crate::error::Error;
 use crate::fonts;
-use crate::machine::{Done, Machine};
+use crate::machine::{Done, Halt, Machine};
 use crate::object::{Access, DictId, Object};
 
 /// The group, as the table in `ops.rs` has it.
@@ -16,7 +16,7 @@ pub(super) const OPERATORS: super::Group = &[
     ("definefont", |m| {
         let font = m.pop()?;
         let key = m.pop_key()?;
-        define(m, key, font)?;
+        define(m, FONT, key, font)?;
         m.push(font)
     }),
     ("undefinefont", |m| {
@@ -57,8 +57,7 @@ pub(super) const OPERATORS: super::Group = &[
         let found = resource::find_in(m, "Encoding", key)?.ok_or(Error::UndefinedResource)?;
         m.push(found)
     }),
-    // Not before the fonts that are made of others are drawn (docs/plan-postscript.md §11, P5).
-    ("composefont", |_| Err(Error::InvalidFont.into())),
+    ("composefont", composite::compose),
     ("internaldict", |m| {
         /// What a Type 1 font says to be let in (Adobe Type 1 Font Format, §2.4).
         const PASSWORD: i32 = 1_183_615_869;
@@ -78,15 +77,21 @@ fn current(m: &mut Machine<'_>) -> Done {
 }
 
 /// The font called `key`: the program's own, or one of ours; there is always one.
-fn find(m: &mut Machine<'_>, key: Object) -> Result<Object, Error> {
+pub(super) fn find(m: &mut Machine<'_>, key: Object) -> Result<Object, Halt> {
     if let Some(found) = resource::find_in(m, FONT, key)? {
         return Ok(found);
     }
-    stand_in(m, key)
+    if let Object::Name { id, .. } = key {
+        let name = m.memory.name_text(id).to_vec();
+        if let Some(found) = composite::by_name(m, &name)? {
+            return Ok(found);
+        }
+    }
+    Ok(stand_in(m, key)?)
 }
 
 /// The dictionary of our font that stands for the one called `key`.
-pub(super) fn stand_in(m: &mut Machine<'_>, key: Object) -> Result<Object, Error> {
+fn stand_in(m: &mut Machine<'_>, key: Object) -> Result<Object, Error> {
     let name = if let Object::Name { id, .. } = key {
         m.memory.name_text(id).to_vec()
     } else {
@@ -103,16 +108,37 @@ pub(super) fn stand_in(m: &mut Machine<'_>, key: Object) -> Result<Object, Error
     Ok(Object::dict(id))
 }
 
-/// `definefont`: the font gets a number of its own, by which its glyphs are kept.
-pub(super) fn define(m: &mut Machine<'_>, key: Object, font: Object) -> Done {
+/// `definefont`, and `defineresource` for a font of either `category`: it gets a number of its own, by which its glyphs
+/// are kept.
+pub(super) fn define(m: &mut Machine<'_>, category: &str, key: Object, font: Object) -> Done {
     let Object::Dict { id, .. } = font else { return Err(Error::TypeCheck.into()) };
-    if !matches!(entry(m, id, "FontType")?, Some(Object::Int(_))) {
-        return Err(Error::InvalidFont.into());
+    if let Some(kind) = entry(m, id, "CIDFontType")? {
+        // What such a font is called among the others (§5.11.1).
+        let kind = match kind {
+            Object::Int(0) => 9,
+            Object::Int(1) => 10,
+            Object::Int(2) => 11,
+            Object::Int(4) => 32,
+            _ => return Err(Error::InvalidFont.into()),
+        };
+        put(&mut m.memory, id, "FontType", Object::Int(kind))?;
     }
-    let matrix = matrix(m, id)?;
+    match entry(m, id, "FontType")? {
+        Some(Object::Int(0)) if entry(m, id, "WMode")?.is_none() => {
+            put(&mut m.memory, id, "WMode", Object::Int(0))?;
+        }
+        Some(Object::Int(_)) => {}
+        _ => return Err(Error::InvalidFont.into()),
+    }
+    number(m, id)?;
+    resource::define(m, category, key, font)
+}
+
+/// Gives `font` its number.
+pub(super) fn number(m: &mut Machine<'_>, font: DictId) -> Result<(), Error> {
+    let matrix = matrix(m, font)?;
     let number = m.fonts.define(matrix)?;
-    put(&mut m.memory, id, "FID", Object::Font(number))?;
-    resource::define(m, FONT, key, font)
+    put(&mut m.memory, font, "FID", Object::Font(number))
 }
 
 /// The value of `name` in `font`.

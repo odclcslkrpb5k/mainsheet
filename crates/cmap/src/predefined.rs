@@ -5,7 +5,7 @@
 //! read nor brought into memory until a document names one: a look into the index, less than a page of
 //! memory, finds its data, and that alone is unpacked, once for a page.
 
-use crate::cmap::{CMap, MAX_CODE_LEN, Space, flatten};
+use crate::map::{CMap, MAX_CODE_LEN, Space, flatten};
 
 /// The file; tools/gen-cmaps describes it.
 static DATA: &[u8] = include_bytes!("../../../fonts/cmaps/cmaps.bin");
@@ -123,13 +123,56 @@ fn maps(ordering: &[u8]) -> Option<(&'static [u8], &'static [u8])> {
     })
 }
 
+/// The collection of Adobe's that the predefined `CMap` called `name` selects glyphs of (table 116).
+#[must_use]
+pub fn ordering(name: &[u8]) -> Option<&'static [u8]> {
+    // What the names of the other collections begin with; the rest are of Japan1.
+    const OTHERS: [(&[u8], &[u8]); 10] = [
+        (b"GB", b"GB1"),
+        (b"UniGB", b"GB1"),
+        (b"B5", b"CNS1"),
+        (b"HKscs", b"CNS1"),
+        (b"ETen", b"CNS1"),
+        (b"CNS", b"CNS1"),
+        (b"UniCNS", b"CNS1"),
+        (b"KSC", b"Korea1"),
+        (b"UniKS", b"Korea1"),
+        (b"", b"Japan1"),
+    ];
+    index().find(|(n, _)| *n == name)?;
+    OTHERS.iter().find(|(start, _)| name.starts_with(start)).map(|(_, ordering)| *ordering)
+}
+
+/// How wide the glyphs of a collection are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    /// As the font has it: Latin letters.
+    Own,
+    /// Half as wide as they are high.
+    Half,
+    /// As wide as they are high.
+    Whole,
+}
+
+/// The glyphs of half the width in Japan1 that are neither letters nor in one piece with them: kana, and frames (Adobe
+/// Technical Note #5078). The others begin after them.
+const JAPANESE_HALVES: (u32, u32) = (231, 632);
+
 /// What the glyphs of a character collection say.
 #[derive(Debug)]
-pub(crate) struct Characters(Vec<(u32, u32, u32)>);
+pub struct Characters {
+    /// First CID, last CID, and the first one's character.
+    said: Vec<(u32, u32, u32)>,
+    /// Glyphs that are half as wide as they are high.
+    halves: Vec<(u32, u32)>,
+    /// The space as wide as a character: the glyphs before it are Latin letters, each of its own width.
+    first_wide: u32,
+}
 
 impl Characters {
     /// For fonts of Adobe's collection `ordering`.
-    pub(crate) fn of(ordering: &[u8]) -> Option<Self> {
+    #[must_use]
+    pub fn of(ordering: &[u8]) -> Option<Self> {
         let (unicode, ascii) = maps(ordering)?;
         // Two characters may show the same glyph. The last in this order wins: letters of half the width,
         // the shapes made for other uses, and of the rest the lowest at the end.
@@ -140,23 +183,43 @@ impl Characters {
         let of_ascii = |r: &&(u32, u32, u32)| r.0 >= 0x20 && r.1 <= 0x7e;
         let ranges = cmap(ascii)?.ranges;
         let mut said: Vec<_> = ranges.iter().filter(of_ascii).filter_map(turned).collect();
-        let ranges: Vec<_> = cmap(unicode)?.ranges.iter().rev().filter_map(turned).collect();
+        let mut halves: Vec<_> = said.iter().map(|&(first, last, _)| (first, last)).collect();
+        if ordering == b"Japan1" {
+            halves.push(JAPANESE_HALVES);
+        }
+        let unicode = cmap(unicode)?;
+        let first_wide = unicode.cid(0x3000);
+        let ranges: Vec<_> = unicode.ranges.iter().rev().filter_map(turned).collect();
         let (made, plain): (Vec<_>, Vec<_>) = ranges.into_iter().partition(|r| is_made(r.2));
         said.extend(made);
         said.extend(plain);
-        Some(Self(flatten(&said)))
+        Some(Self { said: flatten(&said), halves, first_wide })
     }
 
     /// The character that the glyph `cid` shows.
-    pub(crate) fn said(&self, cid: u32) -> Option<u32> {
-        let i = self.0.partition_point(|r| r.0 <= cid);
-        let &(first, last, character) = self.0.get(i.checked_sub(1)?)?;
+    #[must_use]
+    pub fn said(&self, cid: u32) -> Option<u32> {
+        let i = self.said.partition_point(|r| r.0 <= cid);
+        let &(first, last, character) = self.said.get(i.checked_sub(1)?)?;
         (cid <= last).then(|| character.saturating_add(cid.saturating_sub(first)))
     }
 
+    /// How wide the glyph `cid` is.
+    #[must_use]
+    pub fn width(&self, cid: u32) -> Width {
+        if self.halves.iter().any(|(first, last)| (*first..=*last).contains(&cid)) {
+            Width::Half
+        } else if cid < self.first_wide {
+            Width::Own
+        } else {
+            Width::Whole
+        }
+    }
+
     /// How many ranges it has: what making it costs.
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.said.len()
     }
 }
 

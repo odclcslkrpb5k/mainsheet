@@ -484,3 +484,13 @@ currenttransfer {1 exch sub} settransfer currenttransfer 0.25 exch exec 0.25 set
 /a {add} bind def /b {//a exec} bind def /add {sub} def 5 3 b ==> 8
 /a {{x} exec} bind def 5 dict begin /x /add load def /b {//a exec} bind pop end /x {sub} def 5 3 a ==> /b 2
 {{add}} bind 0 get wcheck {{add}} 0 get wcheck ==> false true
+--- fonts made of others
+/Ryumin-Light-H findfont dup /FontType get exch /Encoding get length ==> 0 256
+/x /Identity-V [/Ryumin-Light] composefont dup /WMode get exch /FMapType get ==> 1 9
+/x /nosuchmap [/Ryumin-Light] composefont ==> /x /nosuchmap [/Ryumin-Light] !undefinedresource
+/Ryumin-Light-H 10 selectfont 0 0 moveto /a glyphshow ==> /a !invalidfont
+/Ryumin-Light-H 10 selectfont 0 0 moveto {} (ab) kshow ==> {} (ab) !invalidfont
+/Ryumin-Light-H 10 selectfont {} <24222223> cshow ==> 9250 10.0 0.0 8739 10.0 0.0
+/90ms-RKSJ-V /CMap findresource dup /WMode get exch /CIDSystemInfo get /Ordering get ==> 1 (Japan1)
+/nosuchmap /CMap resourcestatus ==> false
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincidrange <41> <42> endcidrange ==> mark (A) (B) !rangecheck

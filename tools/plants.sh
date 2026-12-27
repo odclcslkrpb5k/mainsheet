@@ -513,7 +513,7 @@ plant_release_takes_any_programs() {
 }
 # Font controls (M4): each depth limit removed, and Type 3's uncoloured glyphs coloured.
 plant_truetype_composites_unlimited() {
-  sed -i 's/^        if depth > MAX_COMPOSITE_DEPTH {$/        if depth > MAX_COMPOSITE_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/truetype.rs
+  sed -i 's/^    if depth > MAX_COMPOSITE_DEPTH {$/    if depth > MAX_COMPOSITE_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/truetype.rs
 }
 plant_cff_subrs_unlimited() {
   sed -i 's/^        if depth > MAX_SUBR_DEPTH {$/        if depth > MAX_SUBR_DEPTH.saturating_add(u32::MAX) {/' crates/font/src/cff.rs
@@ -746,7 +746,7 @@ plant_lost_pages_left() {
   sed -i 's/^        for page in self\.scanned_pages() {$/        for page in self.scanned_pages().into_iter().skip(1) {/' crates/pdf-syntax/src/pages.rs
 }
 plant_side_bearing_ignored() {
-  sed -i 's/^        let at = Affine { e: -left, \.\.Affine::IDENTITY };$/        let at = Affine { e: left.min(0.0), ..Affine::IDENTITY };/' crates/font/src/truetype.rs
+  sed -i 's/^    let at = Affine { e: -left, \.\.Affine::IDENTITY };$/    let at = Affine { e: left.min(0.0), ..Affine::IDENTITY };/' crates/font/src/truetype.rs
 }
 plant_offscreen_cells_free() {
   # What lies beside the area is walked row by row, and nobody pays.
@@ -888,4 +888,40 @@ plant_ps_transfer_without_effect() {
 plant_ps_bound_again() {
   # A procedure that was bound before is bound once more, where its names may mean something else.
   sed -i 's/^                    let access = Access::ReadOnly;$/                    let access = Access::Unlimited;/' crates/ps-lang/src/ops/data.rs
+}
+plant_ps_font_files_without_end() {
+  # A TrueType font whose strings are one large one many times over is put together, however long it is.
+  sed -i 's/^    if length > MAX_FILES {$/    if length > MAX_FILES << 10 {/' crates/ps-lang/src/ops/glyph.rs
+}
+plant_ps_maps_without_end() {
+  # The character maps of a program are kept beside its memory, and nobody counts them.
+  sed -i 's/^        if self\.ranges > MAX_RANGES {$/        if self.ranges > MAX_RANGES << 12 {/' crates/ps-lang/src/faces.rs
+}
+plant_ps_odd_byte_kept() {
+  # The byte that fills a string up is taken for a part of the TrueType file.
+  sed -i 's/m\.memory\.bytes(\*part)\.len() & !1/m.memory.bytes(*part).len()/' crates/ps-lang/src/ops/glyph.rs
+}
+plant_ps_metrics_added() {
+  # The advance that a font's Metrics states is added to the glyph's own.
+  sed -i 's/^        self\.advance = metrics\.advance;$/        self.advance = self.advance + metrics.advance;/' crates/ps-lang/src/outlines.rs
+}
+plant_cid_letters_as_wide_as_kanji() {
+  # Which glyphs of a character collection have a width of their own is turned round.
+  sed -i 's/} else if cid < self\.first_wide {/} else if cid > self.first_wide {/' crates/cmap/src/predefined.rs
+}
+plant_ps_eexec_reads_ahead() {
+  # An eexec that reads from another filter takes a chunk, and what stands behind the font is lost with it.
+  sed -i 's/let ahead = if self\.is_eexec_of_a_filter(id) { 1 }/let ahead = if self.is_eexec_of_a_filter(id) { 64 }/' crates/ps-lang/src/files.rs
+}
+plant_ps_mask_turned_round() {
+  # The places that the image over another masks out are the ones that are painted.
+  sed -i 's/painted: decode\.first()\.is_some_and(|v| \*v >= 0\.5) };/painted: decode.first().is_none_or(|v| *v < 0.5) };/' crates/ps-lang/src/ops/image.rs
+}
+plant_ps_mask_cut_short_paints() {
+  # What never came of a mask is painted.
+  sed -i 's/let blank = if stencil\.painted { 0 } else { u8::MAX };/let blank = if stencil.painted { u8::MAX } else { 0 };/' crates/ps-page/src/lib.rs
+}
+plant_ps_masks_without_end() {
+  # A mask is held until its image is there, however large it says that it is.
+  sed -i 's/^    if mask\.length() > MAX_MASK {$/    if mask.length() > MAX_MASK << 20 {/' crates/ps-lang/src/ops/image.rs
 }

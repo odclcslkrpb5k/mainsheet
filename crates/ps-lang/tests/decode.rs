@@ -299,5 +299,11 @@ fn an_eexec_gives_back_what_it_read_ahead() {
         }
         program.extend(b"cleartomark countdictstack eq (next)");
         assert_eq!(run(&program), ["true", "(next)"], "in digits: {digits}");
+        // Out of another filter nothing can be given back: it must not have been read.
+        let filtered = format!(
+            "<{}> 0 () /SubFileDecode filter cvx exec",
+            hexadecimal(&program).trim_matches(['<', '>'])
+        );
+        assert_eq!(run(filtered.as_bytes()), ["true", "(next)"], "filtered, in digits: {digits}");
     }
 }

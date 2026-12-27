@@ -122,13 +122,7 @@ pub(super) const OPERATORS: super::Group = &[
         let id = m.pop_dict(Access::ExecuteOnly)?;
         m.open_dict(id)
     }),
-    ("end", |m| {
-        if m.dicts.len() <= super::ALWAYS_OPEN {
-            return Err(Error::DictStackUnderflow.into());
-        }
-        m.dicts.pop();
-        Ok(())
-    }),
+    ("end", |m| Ok(m.end_dict()?)),
     ("def", |m| {
         let value = m.pop()?;
         let key = m.pop_key()?;

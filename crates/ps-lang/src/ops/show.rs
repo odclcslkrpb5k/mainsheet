@@ -1,17 +1,19 @@
 //! Showing text (§5.3, §5.7, §8.1), a glyph at a time: what a program's own procedures draw or are asked in between runs
 //! like everything else, on the machine's stack.
 
-use mainsheet_font::Fuel;
 use mainsheet_raster::{Path, Point, Transform};
 
+use super::composite::{self, One, Place, Which};
 use super::font::{entry, matrix};
+use super::glyph::{Found, shape};
 use super::path::COPY;
 use super::userpath;
 use crate::error::Error;
-use crate::fonts::{self, Built, Key, Shape};
+use crate::fonts::{Key, Shape};
 use crate::graphics::{Building, Look};
 use crate::machine::{Done, Frame, Halt, Machine};
-use crate::object::{Access, DictId, NameId, Object, Part};
+use crate::object::{Access, Object, Part};
+use crate::outlines::{along, character};
 
 /// The group, as the table in `ops.rs` has it.
 pub(super) const OPERATORS: super::Group = &[
@@ -45,8 +47,12 @@ pub(super) const OPERATORS: super::Group = &[
     ("yshow", |m| placed(m, false, true)),
     ("xyshow", |m| placed(m, true, true)),
     ("glyphshow", |m| {
-        let Object::Name { id, .. } = m.pop()? else { return Err(Error::TypeCheck.into()) };
-        begin(m, Showing { name: Some(id), ..Showing::of(vec![0], What::Draw) })
+        let glyph = match m.pop()? {
+            Object::Name { id, .. } => Which::Named(0, id),
+            Object::Int(cid) => Which::Cid(u32::try_from(cid).map_err(|_e| Error::RangeCheck)?),
+            _ => return Err(Error::TypeCheck.into()),
+        };
+        begin(m, Showing { glyph: Some(glyph), ..Showing::of(vec![0], What::Draw) })
     }),
     ("charpath", |m| {
         // Whether the outline is to be stroked matters only to a font that is made of lines.
@@ -96,13 +102,16 @@ enum What {
 #[derive(Debug)]
 pub(crate) struct Showing {
     text: Vec<u8>,
-    next: usize,
+    place: Place,
+    /// Characters shown so far; and the code of the one that is being shown.
+    count: usize,
+    code: u32,
     /// For `glyphshow`: the glyph, whatever its code.
-    name: Option<NameId>,
+    glyph: Option<Which>,
     what: What,
     /// What is added to each advance, in user space; and to that of one character.
     extra: Point,
-    wide: Option<(u8, Point)>,
+    wide: Option<(u32, Point)>,
     /// What each advance is instead: with both numbers, or only the one along x or y.
     advances: Option<(Vec<f64>, bool, bool)>,
     /// The procedure that runs between two characters.
@@ -117,8 +126,10 @@ impl Showing {
     fn of(text: Vec<u8>, what: What) -> Self {
         Self {
             text,
-            next: 0,
-            name: None,
+            place: Place::default(),
+            count: 0,
+            code: 0,
+            glyph: None,
             what,
             extra: Point::default(),
             wide: None,
@@ -143,10 +154,10 @@ fn text(m: &mut Machine<'_>) -> Result<Vec<u8>, Halt> {
 }
 
 /// `cx cy char`: the character that gets more room, and how much.
-fn wide(m: &mut Machine<'_>) -> Result<(u8, Point), Error> {
+fn wide(m: &mut Machine<'_>) -> Result<(u32, Point), Error> {
     let code = m.pop_int()?;
     let [x, y] = m.pop_numbers()?;
-    Ok((u8::try_from(code).map_err(|_e| Error::RangeCheck)?, Point::new(x, y)))
+    Ok((u32::try_from(code).map_err(|_e| Error::RangeCheck)?, Point::new(x, y)))
 }
 
 /// `xshow` and its like: the text, and a list of advances.
@@ -155,7 +166,8 @@ fn placed(m: &mut Machine<'_>, along_x: bool, along_y: bool) -> Done {
     let text = text(m)?;
     let advances = userpath::numbers(m, list)?;
     let each = if along_x && along_y { 2 } else { 1 };
-    if advances.len() < text.len().saturating_mul(each) {
+    // How many characters a font made of others takes a text for shows only as it goes on.
+    if !is_composite(m)? && advances.len() < text.len().saturating_mul(each) {
         return Err(Error::RangeCheck.into());
     }
     begin(
@@ -164,8 +176,15 @@ fn placed(m: &mut Machine<'_>, along_x: bool, along_y: bool) -> Done {
     )
 }
 
+fn is_composite(m: &mut Machine<'_>) -> Result<bool, Error> {
+    let font = m.graphics.look.font.ok_or(Error::InvalidFont)?;
+    Ok(entry(m, font, "FontType")? == Some(Object::Int(0)))
+}
+
 fn begin(m: &mut Machine<'_>, showing: Showing) -> Done {
-    m.graphics.look.font.ok_or(Error::InvalidFont)?;
+    if is_composite(m)? && (showing.between.is_some() || showing.glyph.is_some()) {
+        return Err(Error::InvalidFont.into());
+    }
     if matches!(showing.what, What::Draw | What::Path) {
         m.graphics.current()?;
     }
@@ -182,68 +201,82 @@ pub(crate) fn step(m: &mut Machine<'_>, mut showing: Box<Showing>) -> Done {
         return advanced(m, showing, advance);
     }
     m.charge(GLYPH)?;
-    let Some(code) = showing.text.get(showing.next).copied() else {
-        if let What::Measure(sum) = showing.what {
-            m.push_point(sum)?;
-        }
-        return Ok(());
-    };
+    let at = showing.place.at;
     if let Some(body) = showing.between
-        && showing.next > 0
+        && at > 0
+        && let Some(code) = showing.text.get(at).copied()
         && !std::mem::replace(&mut showing.is_after, true)
     {
-        let before = showing.text.get(showing.next.saturating_sub(1)).copied().unwrap_or(0);
+        let before = showing.text.get(at.saturating_sub(1)).copied().unwrap_or(0);
         m.push(Object::Int(before.into()))?;
         m.push(Object::Int(code.into()))?;
         m.push_frame(Frame::Show(showing))?;
         return m.enter(body);
     }
     showing.is_after = false;
-    let font = m.graphics.look.font.ok_or(Error::InvalidFont)?;
-    let name = match showing.name {
-        Some(name) => name,
-        None => encoded(m, font, code)?,
+    let Some(one) = following(m, &mut showing)? else {
+        if let What::Measure(sum) = showing.what {
+            m.push_point(sum)?;
+        }
+        return Ok(());
     };
+    showing.code = one.code;
     let is_drawn = matches!(showing.what, What::Draw);
-    match shape(m, font, code, name)? {
+    match shape(m, one.font, one.which)? {
         Found::Shape(shape, number) => {
-            let own = matrix(m, font)?;
+            let down =
+                if one.is_down { composite::downwards(m, &one, &shape, number)? } else { None };
+            let (own, advance) = down.unwrap_or_else(|| {
+                let level = Transform { e: 0.0, f: 0.0, ..one.own };
+                (one.own, level.apply(shape.advance))
+            });
             match showing.what {
                 What::Draw => place(m, &shape, number, &own)?,
                 What::Path => add_outline(m, &shape, number, &own)?,
                 What::Measure(_) | What::Each(_) => {}
             }
-            let advance = Transform { e: 0.0, f: 0.0, ..own }.apply(shape.advance);
             advanced(m, showing, advance)
         }
-        Found::Procedure { body, key, number } => {
+        Found::Procedure { body, of, key, number } => {
             showing.is_drawing = true;
             m.push_frame(Frame::Show(showing))?;
-            build(m, font, (code, name), Building::new(number, key, is_drawn), body)
+            build(m, &one, of, Building::new(number, key, is_drawn), body)
         }
     }
 }
 
+/// The next character of the text, or the one glyph it is; `None` at its end.
+fn following(m: &mut Machine<'_>, showing: &mut Showing) -> Result<Option<One>, Halt> {
+    let Some(which) = showing.glyph else {
+        return composite::next(m, &showing.text, &mut showing.place);
+    };
+    if showing.count > 0 {
+        return Ok(None);
+    }
+    let font = m.graphics.look.font.ok_or(Error::InvalidFont)?;
+    let own = matrix(m, font)?;
+    Ok(Some(One { font, own, which, code: 0, is_down: false }))
+}
+
 /// Goes on by `advance`, in user space, or by what the text says instead, and to the next glyph.
 fn advanced(m: &mut Machine<'_>, mut showing: Box<Showing>, advance: Point) -> Done {
-    let at = showing.next;
-    let code = showing.text.get(at).copied().unwrap_or(0);
+    let (at, code) = (showing.count, showing.code);
     let mut by = advance;
     if let Some((advances, along_x, along_y)) = &showing.advances {
-        let of = |n: usize| advances.get(n).copied().unwrap_or(0.0);
+        let of = |n: usize| advances.get(n).copied().ok_or(Error::RangeCheck);
         by = match (along_x, along_y) {
             (true, true) => {
-                Point::new(of(at.saturating_mul(2)), of(at.saturating_mul(2).saturating_add(1)))
+                Point::new(of(at.saturating_mul(2))?, of(at.saturating_mul(2).saturating_add(1))?)
             }
-            (true, false) => Point::new(of(at), 0.0),
-            _ => Point::new(0.0, of(at)),
+            (true, false) => Point::new(of(at)?, 0.0),
+            _ => Point::new(0.0, of(at)?),
         };
     }
     by = by + showing.extra;
     if let Some((_, more)) = showing.wide.filter(|(wide, _)| *wide == code) {
         by = by + more;
     }
-    showing.next = at.saturating_add(1);
+    showing.count = at.saturating_add(1);
     match &mut showing.what {
         What::Draw | What::Path => {
             let level = Transform { e: 0.0, f: 0.0, ..m.graphics.look.matrix };
@@ -259,116 +292,13 @@ fn advanced(m: &mut Machine<'_>, mut showing: Box<Showing>, advance: Point) -> D
         What::Measure(sum) => *sum = *sum + by,
         What::Each(body) => {
             let body = *body;
-            m.push(Object::Int(code.into()))?;
+            m.push(Object::Int(i32::try_from(code).unwrap_or(0)))?;
             m.push_point(by)?;
             m.push_frame(Frame::Show(showing))?;
             return m.enter(body);
         }
     }
     m.push_frame(Frame::Show(showing))
-}
-
-/// The name of the glyph that `code` stands for in `font`.
-fn encoded(m: &mut Machine<'_>, font: DictId, code: u8) -> Result<NameId, Error> {
-    let name = match entry(m, font, "Encoding")? {
-        Some(Object::Array { part, .. }) => m.memory.item(part, code.into()),
-        _ => None,
-    };
-    match name {
-        Some(Object::Name { id, .. }) => Ok(id),
-        _ => m.memory.name(b".notdef"),
-    }
-}
-
-/// Where a glyph comes from.
-enum Found {
-    /// It is kept, of the font with that number.
-    Shape(std::rc::Rc<Shape>, u32),
-    /// The font's own procedure draws it.
-    Procedure { body: Part, key: Key, number: u32 },
-}
-
-fn shape(m: &mut Machine<'_>, font: DictId, code: u8, name: NameId) -> Result<Found, Halt> {
-    let Some(Object::Font(number)) = entry(m, font, "FID")? else {
-        return Err(Error::InvalidFont.into());
-    };
-    let kind = entry(m, font, "FontType")?;
-    if kind == Some(Object::Int(3)) {
-        let by_name = entry(m, font, "BuildGlyph")?;
-        let key = if by_name.is_some() { Key::Name(name) } else { Key::Code(code) };
-        if let Some(shape) = m.fonts.shape(number, key) {
-            return Ok(Found::Shape(shape, number));
-        }
-        let by_code = entry(m, font, "BuildChar")?;
-        let Some(Object::Array { part, .. }) = by_name.or(by_code) else {
-            return Err(Error::InvalidFont.into());
-        };
-        return Ok(Found::Procedure { body: part, key, number });
-    }
-    let key = Key::Name(name);
-    if let Some(shape) = m.fonts.shape(number, key) {
-        return Ok(Found::Shape(shape, number));
-    }
-    if kind != Some(Object::Int(1)) {
-        return Err(Error::InvalidFont.into());
-    }
-    let shape = outline(m, font, number, code, name)?;
-    Ok(Found::Shape(shape, number))
-}
-
-/// Draws glyph `name` of a Type 1 font, and keeps it.
-fn outline(
-    m: &mut Machine<'_>,
-    font: DictId,
-    number: u32,
-    code: u8,
-    name: NameId,
-) -> Result<std::rc::Rc<Shape>, Halt> {
-    let Some(Object::Dict { id: charstrings, .. }) = entry(m, font, "CharStrings")? else {
-        return Err(Error::InvalidFont.into());
-    };
-    let units = m.fonts.units(number)?;
-    let program = match m.memory.get(charstrings, Object::name(name)) {
-        Some(program) => Some(program),
-        None => entry(m, charstrings, ".notdef")?,
-    };
-    let private = match entry(m, font, "Private")? {
-        Some(Object::Dict { id, .. }) => Some(id),
-        _ => None,
-    };
-    let of_private = |m: &mut Machine<'_>, key: &str| match private {
-        Some(private) => entry(m, private, key),
-        None => Ok(None),
-    };
-    let text = fonts::character(m.memory.name_text(name), code);
-    let most = m.work_left().min(fonts::MAX_WORK);
-    let mut fuel = Fuel::new(most);
-    let drawn = match program {
-        Some(Object::Int(glyph)) => {
-            let face = of_private(m, fonts::FACE_KEY)?;
-            let Some(Object::Int(face)) = face else { return Err(Error::InvalidFont.into()) };
-            let face = m.fonts.face(usize::try_from(face).unwrap_or(usize::MAX))?;
-            let glyph = u16::try_from(glyph).map_err(|_e| Error::InvalidFont)?;
-            fonts::drawn_from(&face, glyph, &units, text, &mut fuel)
-        }
-        Some(program) => {
-            let subroutines = match of_private(m, "Subrs")? {
-                Some(Object::Array { part, .. }) => Some(part),
-                _ => None,
-            };
-            let skip = match of_private(m, "lenIV")? {
-                Some(Object::Int(skip)) => usize::try_from(skip).ok(),
-                // As every font has it that says nothing (Adobe Type 1 Font Format, §5.6).
-                _ => Some(4),
-            };
-            let built = Built { memory: &m.memory, charstrings, subroutines, skip };
-            fonts::drawn(&built, program, &units, text, &mut fuel)
-        }
-        None => Err(Error::InvalidFont),
-    };
-    m.charge(most.saturating_sub(fuel.remaining()))?;
-    let (glyph, advance) = drawn?;
-    Ok(m.fonts.keep(number, Key::Name(name), glyph, advance))
 }
 
 /// From units of a kept glyph of font `number`, whose matrix is `own` at this size, to dots: at the current point.
@@ -422,17 +352,11 @@ fn add_outline(m: &mut Machine<'_>, shape: &Shape, number: u32, own: &Transform)
 const MAX_BUILDING: usize = 8;
 
 /// Has `body` draw the glyph, in a graphics state of its own.
-fn build(
-    m: &mut Machine<'_>,
-    font: DictId,
-    (code, name): (u8, NameId),
-    mut building: Building,
-    body: Part,
-) -> Done {
+fn build(m: &mut Machine<'_>, one: &One, of: Object, mut building: Building, body: Part) -> Done {
     if m.graphics.building.len() >= MAX_BUILDING {
         return Err(Error::LimitCheck.into());
     }
-    let own = matrix(m, font)?;
+    let own = one.own;
     let at = m.graphics.current().unwrap_or_default();
     let level = Transform { e: 0.0, f: 0.0, ..m.graphics.look.matrix };
     let to = own.then(&level);
@@ -442,11 +366,10 @@ fn build(
     m.graphics.look.matrix = Transform { e: to.e + at.x, f: to.f + at.y, ..to };
     m.graphics.look.nowhere |= !building.is_drawn;
     m.graphics.new_path()?;
-    let by_name = matches!(building.key, Key::Name(_));
     m.graphics.building.push(building);
     m.push_frame(Frame::Built)?;
-    m.push(Object::dict(font))?;
-    m.push(if by_name { Object::name(name) } else { Object::Int(code.into()) })?;
+    m.push(Object::dict(one.font))?;
+    m.push(of)?;
     m.enter(body)
 }
 
@@ -479,13 +402,14 @@ pub(crate) fn built(m: &mut Machine<'_>) -> Done {
     if is_kept {
         let units = m.fonts.units(font)?;
         let text = match key {
-            Key::Name(name) => fonts::character(m.memory.name_text(name), 0),
-            Key::Code(code) => fonts::character(b"", code),
+            Key::Name(name) => character(m.memory.name_text(name), 0),
+            Key::Code(code) => character(b"", code),
+            Key::Cid(_) => None,
         };
         m.charge(u64::try_from(operators.len()).unwrap_or(u64::MAX) / 4)?;
         let glyph = mainsheet_ps_page::Glyph {
             drawing: mainsheet_ps_page::Drawing::Operators(operators),
-            advance: fonts::along(&units, advance),
+            advance: along(&units, advance),
             text,
         };
         let shape = m.fonts.keep(font, key, glyph, advance);

@@ -7,14 +7,19 @@
 )]
 
 mod arithmetic;
+mod cid;
+mod cmap;
 pub(crate) mod colour;
 mod compare;
+pub(crate) mod composite;
 mod control;
 mod convert;
 mod data;
 mod device;
 mod file;
 mod font;
+mod fontset;
+mod glyph;
 mod gstate;
 pub(crate) mod image;
 mod matrix;
@@ -39,7 +44,7 @@ pub(crate) type Act = for<'m, 'd> fn(&'m mut Machine<'d>) -> Done;
 /// A group of operators.
 type Group = &'static [(&'static str, Act)];
 
-const GROUPS: [Group; 21] = [
+const GROUPS: [Group; 23] = [
     stack::OPERATORS,
     arithmetic::OPERATORS,
     compare::OPERATORS,
@@ -55,7 +60,9 @@ const GROUPS: [Group; 21] = [
     paint::OPERATORS,
     userpath::OPERATORS,
     device::OPERATORS,
+    cmap::OPERATORS,
     font::OPERATORS,
+    fontset::OPERATORS,
     show::OPERATORS,
     colour::OPERATORS,
     image::OPERATORS,
@@ -314,6 +321,15 @@ impl Machine<'_> {
             Object::Dict { .. } => Err(Error::InvalidAccess),
             _ => Err(Error::TypeCheck),
         }
+    }
+
+    /// Takes the last opened dictionary from the stack of them.
+    pub(crate) fn end_dict(&mut self) -> Result<(), Error> {
+        if self.dicts.len() <= ALWAYS_OPEN {
+            return Err(Error::DictStackUnderflow);
+        }
+        self.dicts.pop();
+        Ok(())
     }
 
     pub(crate) fn pop_file(&mut self) -> Result<FileId, Error> {

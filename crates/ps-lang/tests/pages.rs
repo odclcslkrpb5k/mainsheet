@@ -1,99 +1,13 @@
 //! What comes out as pages: how many, how large, and what is on them, as our own renderer draws them.
 
-use std::cell::RefCell;
+mod support;
+
 use std::rc::Rc;
 
-use mainsheet_pdf_interp::{Options, render_page};
-use mainsheet_pdf_syntax::{Document, Limits};
 use mainsheet_ps_lang::{DOCUMENT_WORK, End, Machine, Progress, Setup};
-use mainsheet_ps_page::{Paper, Sheet, Turn};
-use mainsheet_raster::{Pixmap, Rgb};
-
-/// Paper that can be looked at while the machine has it.
-#[derive(Debug, Clone)]
-struct Shared(Rc<RefCell<Vec<u8>>>, usize);
-
-impl Paper for Shared {
-    fn put(&mut self, bytes: &[u8]) -> bool {
-        let fits = self.0.borrow().len() + bytes.len() <= self.1;
-        if fits {
-            self.0.borrow_mut().extend_from_slice(bytes);
-        }
-        fits
-    }
-    fn room(&self) -> u64 {
-        u64::try_from(self.1 - self.0.borrow().len()).unwrap_or(0)
-    }
-    fn cut(&mut self, length: u64) {
-        self.0.borrow_mut().truncate(usize::try_from(length).unwrap_or(0));
-    }
-}
-
-#[expect(clippy::unwrap_used, reason = "a page that cannot be read fails the test")]
-fn draw(bytes: &[u8]) -> Pixmap {
-    let doc = Document::open(bytes, Limits::default()).unwrap();
-    let pages = doc.pages().unwrap();
-    let options = Options { dpi: 72.0, ..Options::default() };
-    let rendered = render_page(&doc, pages.first().unwrap(), &options).unwrap();
-    assert!(rendered.features.is_empty(), "{:?}", rendered.features);
-    rendered.pixmap
-}
-
-/// A page of 100 by 100 points: that many pixels.
-fn small() -> Setup {
-    Setup { sheet: Sheet { area: [0.0, 0.0, 100.0, 100.0], turn: Turn::None }, is_fixed: false }
-}
-
-/// The pages of `program`, and how it ended.
-#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
-fn pages_of(program: &str, setup: Setup, room: usize) -> (Vec<Pixmap>, End) {
-    let paper = Shared(Rc::default(), room);
-    let seen = paper.clone();
-    let mut machine =
-        Machine::on_paper(program.as_bytes(), DOCUMENT_WORK, setup, Box::new(paper)).unwrap();
-    let mut pages = Vec::new();
-    loop {
-        // Small slices: a page may come at the end of any.
-        match machine.run(1 << 12) {
-            Progress::NotYet => {}
-            Progress::Page(page) => {
-                let bytes = seen.0.borrow();
-                assert_eq!(u64::try_from(bytes.len()).unwrap(), page.length);
-                let pixmap = draw(&bytes);
-                let [left, bottom, right, top] = page.sheet.area;
-                assert_eq!(f64::from(pixmap.width()), right - left);
-                assert_eq!(f64::from(pixmap.height()), top - bottom);
-                pages.push(pixmap);
-            }
-            Progress::End(end) => return (pages, end),
-        }
-    }
-}
-
-/// Room for far more than any page here takes.
-const PLENTY: usize = 64 << 20;
-
-/// Which of the squares of 20 points are black, by column and row from the lower left.
-fn dark(page: &Pixmap) -> Vec<(u32, u32)> {
-    let mut all = Vec::new();
-    for x in 0..page.width() / 20 {
-        for y in 0..page.height() / 20 {
-            if page.pixel(x * 20 + 10, page.height() - 1 - (y * 20 + 10)) == Some(Rgb::BLACK) {
-                all.push((x, y));
-            }
-        }
-    }
-    all
-}
-
-/// `X Y s` paints a square of [`dark`].
-const SQUARE: &str = "/s {20 mul exch 20 mul exch 20 20 rectfill} def ";
-
-fn squares(program: &str) -> Vec<Vec<(u32, u32)>> {
-    let (pages, end) = pages_of(&format!("{SQUARE}{program}"), small(), PLENTY);
-    assert_eq!(end, End::Finished, "{program}");
-    pages.iter().map(dark).collect()
-}
+use mainsheet_ps_page::{Sheet, Turn};
+use mainsheet_raster::Pixmap;
+use support::{PLENTY, SQUARE, Shared, dark, pages_of, small, squares};
 
 #[test]
 fn pages_are_made_where_the_program_says() {
@@ -260,11 +174,38 @@ fn a_page_shows_images() {
             vec![(0, 0), (1, 1), (3, 3), (4, 4)],
         ),
         (
-            "{100 100 scale 5 5 8 [5 0 0 -5 0 5] {nosuch} image} stopped pop 0.01 0.01 scale 1 1 s",
-            vec![(1, 1)],
+            "{100 100 scale 5 5 8 [5 0 0 -5 0 5] {nosuch} image} stopped pop 0.01 0.01 scale 1 1 s \
+             /ZapfDingbats 25 selectfont 60 60 moveto (n) show",
+            vec![(1, 1), (3, 3)],
         ),
     ] {
         assert_eq!(squares(program), [dark], "{program}");
+    }
+}
+
+/// A JPEG file of 16 by 16 dots, black in its left half, in hexadecimal digits.
+macro_rules! jpeg {
+    () => {
+        "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9"
+    };
+}
+
+#[test]
+fn a_jpeg_file_in_the_program_ends_where_it_says() {
+    // As it is, with nothing around it that would end it: the program goes on behind its last mark.
+    let digits = jpeg!().as_bytes().as_chunks::<2>().0;
+    let of = |d: u8| char::from(d).to_digit(16).and_then(|v| u8::try_from(v).ok()).unwrap_or(0);
+    let file: Vec<u8> = digits.iter().map(|[high, low]| of(*high) << 4 | of(*low)).collect();
+    for read in ["", " 0 (none) /SubFileDecode filter"] {
+        let before = format!(
+            "{SQUARE}gsave 100 100 scale 16 16 8 [16 0 0 -16 0 16] currentfile /DCTDecode filter{read} image "
+        );
+        let program = [before.as_bytes(), &file, b" grestore 4 4 s showpage"].concat();
+        let (pages, end) = pages_of(&program, small(), PLENTY);
+        assert_eq!(end, End::Finished);
+        let dark: Vec<_> = pages.iter().map(dark).collect();
+        let left = (0..2).flat_map(|x| (0..5).map(move |y| (x, y)));
+        assert_eq!(dark, [left.chain([(4, 4)]).collect::<Vec<_>>()], "{read}");
     }
 }
 
@@ -275,7 +216,7 @@ fn a_page_shows_coded_images() {
         (
             concat!(
                 "gsave 100 100 scale 16 16 8 [16 0 0 -16 0 16] currentfile /ASCIIHexDecode filter /DCTDecode filter image ",
-                "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9",
+                jpeg!(),
                 "> grestore 4 4 s"
             ),
             vec![
@@ -296,7 +237,7 @@ fn a_page_shows_coded_images() {
             concat!(
                 "/d currentfile /ASCIIHexDecode filter /DCTDecode filter def gsave 100 100 scale \
              16 16 8 [16 0 0 -16 0 16] {d 100 string readstring pop} image ",
-                "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9",
+                jpeg!(),
                 "> grestore 4 4 s"
             ),
             vec![
@@ -391,7 +332,7 @@ fn a_program_that_is_stopped_leaves_its_page() {
         ("{} loop", End::PageWork),
         ("{99 99 1 1 rectfill} loop", End::PageFull),
     ] {
-        let (pages, end) = pages_of(&format!("{SQUARE}0 0 s {rest}"), small(), 1 << 20);
+        let (pages, end) = pages_of(format!("{SQUARE}0 0 s {rest}"), small(), 1 << 20);
         assert_eq!(end, why, "{rest}");
         assert!(pages.len() == 1 && black(&pages[0]), "{rest}");
     }
@@ -433,5 +374,97 @@ fn a_lying_page_is_turned_by_its_text() {
             Machine::on_paper(program.as_bytes(), DOCUMENT_WORK, setup, Box::new(paper)).unwrap();
         let Progress::Page(page) = machine.run(1 << 24) else { panic!("{program}: no page") };
         assert_eq!(page.sheet.turn, turn, "{program}");
+    }
+}
+
+#[test]
+fn a_page_shows_images_with_a_mask() {
+    // Two by two places of 40 points, all black: what is masked out stays white.
+    let image = |more: &str, data: &str| {
+        format!(
+            "<< /ImageType 1 /Width 2 /Height 2 /BitsPerComponent 8 /Decode [0 1] /ImageMatrix [2 0 0 -2 0 2] {more} {data} >>"
+        )
+    };
+    let mask = |size: u32, bits: u32, data: &str| {
+        format!(
+            "<< /ImageType 1 /Width {size} /Height {size} /BitsPerComponent {bits} /Decode [0 1] /ImageMatrix [{size} 0 0 -{size} 0 {size}] {data} >>"
+        )
+    };
+    let both = |kind: u32, data: &str, mask: &str| {
+        format!("<< /ImageType 3 /InterleaveType {kind} /DataDict {data} /MaskDict {mask} >>")
+    };
+    let of = |places: &[(u32, u32)]| -> Vec<(u32, u32)> {
+        let mut all: Vec<_> = places
+            .iter()
+            .flat_map(|(x, y)| {
+                [(2 * x, 2 * y), (2 * x, 2 * y + 1), (2 * x + 1, 2 * y), (2 * x + 1, 2 * y + 1)]
+            })
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    // The upper left and the lower right.
+    let crossed = of(&[(0, 1), (1, 0)]);
+    let black = "/DataSource <00000000>";
+    let cases = [
+        // By another image: zeros are painted, unless it says otherwise; from strings, or from the program's file.
+        (both(3, &image("", black), &mask(2, 1, "/DataSource <40 80>")), "", crossed.clone()),
+        (
+            both(
+                3,
+                &image("", black),
+                &mask(2, 1, "/DataSource <80 40>").replace("[0 1]", "[1 0]"),
+            ),
+            "",
+            crossed.clone(),
+        ),
+        (
+            both(
+                3,
+                &image("", "/DataSource {<00>}"),
+                &mask(2, 1, "/DataSource currentfile /ASCIIHexDecode filter"),
+            ),
+            "40 80> ",
+            crossed.clone(),
+        ),
+        // A finer one than the image, and one that comes to an end too soon: what is missing is not painted.
+        (both(3, &image("", black), &mask(4, 1, "/DataSource <30 30 c0 c0>")), "", crossed.clone()),
+        (both(3, &image("", black), &mask(2, 1, "/DataSource <00>")), "", of(&[(0, 1), (1, 1)])),
+        // Among the image's samples: before each of them, and rows before rows, as many or twice as many.
+        (
+            both(1, &image("", "/DataSource <00 00 ff 00  ff 00 00 00>"), &mask(2, 8, "")),
+            "",
+            crossed.clone(),
+        ),
+        (
+            both(2, &image("", "/DataSource <40 0000 80 0000>"), &mask(2, 1, "")),
+            "",
+            crossed.clone(),
+        ),
+        (
+            both(2, &image("", "/DataSource <30 30 0000 c0 c0 0000>"), &mask(4, 1, "")),
+            "",
+            crossed.clone(),
+        ),
+    ];
+    for (dictionary, data, wanted) in cases {
+        let program = format!(
+            "gsave 80 80 scale /DeviceGray setcolorspace {dictionary} image {data}\ngrestore 4 4 s showpage"
+        );
+        let wanted: Vec<_> = wanted.into_iter().chain([(4, 4)]).collect();
+        assert_eq!(squares(&program), [wanted], "{dictionary}");
+    }
+    // By a colour, or by bounds: the ground, which is black, shows through white. In gray, three components, and one ink.
+    for (space, data) in [
+        ("/DeviceGray", "/DataSource <ff 80 80 ff> /MaskColor [255]"),
+        ("/DeviceGray", "/DataSource <fe f8 f0 f9> /MaskColor [249 255]"),
+        ("/DeviceRGB", "/DataSource <ffffff ff80ff 80ffff ffffff> /MaskColor [255 255 255]"),
+        ("[/Separation /X /DeviceGray {1 exch sub}]", "/DataSource <00 09 09 00> /MaskColor [0]"),
+    ] {
+        let program = format!(
+            "0 0 80 80 rectfill gsave 80 80 scale {space} setcolorspace << /ImageType 4 /Width 2 /Height 2 \
+             /BitsPerComponent 8 /ImageMatrix [2 0 0 -2 0 2] {data} >> image grestore showpage"
+        );
+        assert_eq!(squares(&program), std::slice::from_ref(&crossed), "{space} {data}");
     }
 }

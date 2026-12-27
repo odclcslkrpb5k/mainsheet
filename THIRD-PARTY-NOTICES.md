@@ -1630,7 +1630,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Droid Sans Fallback (the Android Open Source Project), bundled in mainsheet-pdf-render for Chinese, Japanese and Korean characters
+### Droid Sans Fallback (the Android Open Source Project), bundled in mainsheet-pdf-render and mainsheet-ps-run for Chinese, Japanese and Korean characters
 
 ```text
    Copyright (c) 2005-2008, The Android Open Source Project
@@ -2058,7 +2058,7 @@ DEALINGS IN THE FONT SOFTWARE.
    limitations under the License.
 ```
 
-### Adobe's CMap resources (adobe-type-tools/cmap-resources), packed by tools/gen-cmaps into mainsheet-pdf-render
+### Adobe's CMap resources (adobe-type-tools/cmap-resources), packed by tools/gen-cmaps into mainsheet-pdf-render and mainsheet-ps-run
 
 ```text
 Copyright 1990-2023 Adobe. All rights reserved.

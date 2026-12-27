@@ -7,11 +7,10 @@
 
 use std::collections::BTreeMap;
 
+use mainsheet_cmap::ToUnicode;
 use mainsheet_font::encoding::{self, Base};
 use mainsheet_pdf_syntax::{Dict, Document, Object};
 use mainsheet_raster::Point;
-
-use crate::cmap::ToUnicode;
 
 /// Letters kept of one page: a dense one has some ten thousand.
 const MAX_LETTERS: usize = 1 << 18;

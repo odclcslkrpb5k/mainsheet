@@ -14,6 +14,7 @@ test = false
 [dependencies]
 mainsheet-jbig2.workspace = true
 mainsheet-jpx.workspace = true
+mainsheet-cmap.workspace = true
 mainsheet-color.workspace = true
 mainsheet-font.workspace = true
 mainsheet-pdf-syntax.workspace = true

@@ -20,6 +20,29 @@ pub enum Samples {
     },
 }
 
+/// Which places of an image are left as they were.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mask {
+    /// Those whose samples are all within these bounds: the least and the greatest of each component.
+    Key(Vec<u16>),
+    /// Another image says so, of one bit to a place, laid over the same square: painted where a bit is as `painted`. Its
+    /// rows come with [`crate::Page::mask`].
+    Stencil { width: u32, height: u32, painted: bool },
+}
+
+impl Mask {
+    /// Bytes of the other image.
+    #[must_use]
+    pub fn length(&self) -> u64 {
+        match self {
+            Self::Key(_) => 0,
+            Self::Stencil { width, height, .. } => {
+                u64::from(*width).div_ceil(8).saturating_mul((*height).into())
+            }
+        }
+    }
+}
+
 /// An image: rows of samples from the top, each row in whole bytes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
@@ -32,6 +55,7 @@ pub struct Picture {
     pub decode: Vec<f64>,
     /// Whether it may be drawn smoothly.
     pub smooth: bool,
+    pub mask: Option<Mask>,
     /// What comes is a JPEG file, and not samples: how long that is nobody knows before it is there.
     pub is_jpeg: bool,
 }
@@ -116,6 +140,14 @@ impl Picture {
             out.extend_from_slice(format!("/{decode} [").as_bytes());
             for value in &self.decode {
                 put_number(&mut out, *value);
+            }
+            out.extend_from_slice(b"] ");
+        }
+        // An image within a drawing cannot have one.
+        if let Some(Mask::Key(bounds)) = self.mask.as_ref().filter(|_| !is_inline) {
+            out.extend_from_slice(b"/Mask [");
+            for bound in bounds {
+                out.extend_from_slice(format!("{bound} ").as_bytes());
             }
             out.extend_from_slice(b"] ");
         }

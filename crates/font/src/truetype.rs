@@ -73,6 +73,32 @@ pub enum CmapKind {
     Unicode,
 }
 
+/// Where the glyphs of a font are: in its own tables, or wherever else the caller has them.
+pub trait Glyphs {
+    /// The data of glyph `gid`, as `glyf` would have it; empty for one with no outline.
+    ///
+    /// # Errors
+    /// [`Error::Malformed`] or [`Error::Truncated`] if there is none.
+    fn data(&self, gid: u16) -> Result<&[u8], Error>;
+
+    /// Its left side bearing, in font units, if anything says.
+    fn bearing(&self, gid: u16) -> Option<i16>;
+}
+
+/// The outline of glyph `gid` of `glyphs`, in font units.
+///
+/// # Errors
+/// [`Error::TooDeep`] for composites nested past the limit, [`Error::Exhausted`] when the
+/// fuel runs out, [`Error::Truncated`] or [`Error::Malformed`] for bad data.
+pub fn outline(glyphs: &impl Glyphs, gid: u16, fuel: &mut Fuel) -> Result<Outline, Error> {
+    let mut outline = Outline::default();
+    let mut points = 0usize;
+    let left = left_of_origin(glyphs, gid, 0, fuel)?;
+    let at = Affine { e: -left, ..Affine::IDENTITY };
+    add_glyph(glyphs, gid, at, 0, fuel, &mut outline, &mut points)?;
+    Ok(outline)
+}
+
 /// A parsed TrueType font over its bytes `D` (a slice, or owned bytes).
 #[derive(Debug, Clone)]
 pub struct Font<D> {
@@ -110,6 +136,18 @@ impl<D: AsRef<[u8]>> Font<D> {
     /// [`Error::Unsupported`] for a CFF-flavoured font; [`Error::Malformed`] or
     /// [`Error::Truncated`] when a needed table is missing or lies outside the data.
     pub fn parse(data: D) -> Result<Self, Error> {
+        Self::read(data, true)
+    }
+
+    /// The same for a font whose glyphs may be elsewhere ([`Glyphs`]): only the header has to be there.
+    ///
+    /// # Errors
+    /// As [`Font::parse`].
+    pub fn parse_header(data: D) -> Result<Self, Error> {
+        Self::read(data, false)
+    }
+
+    fn read(data: D, is_whole: bool) -> Result<Self, Error> {
         let bytes = data.as_ref();
         let mut r = Reader::new(bytes);
         let mut version = r.u32_be()?;
@@ -138,6 +176,10 @@ impl<D: AsRef<[u8]>> Font<D> {
                 find.iter().find(|(t, _)| t == tag).map(|&(_, s)| s).ok_or(Error::Malformed)?;
             slice(bytes, span).map(|_| span)
         };
+        let needed = |tag: &[u8; 4]| match table(tag) {
+            Err(_) if !is_whole => Ok(Span::default()),
+            found => found,
+        };
         let head = table(b"head")?;
         let mut h = Reader::new(slice(bytes, head)?);
         h.skip(12)?;
@@ -151,15 +193,19 @@ impl<D: AsRef<[u8]>> Font<D> {
         }
         h.skip(30)?;
         let long_offsets = i16_at(&mut h)? != 0;
-        let maxp = table(b"maxp")?;
-        let mut m = Reader::new(slice(bytes, maxp)?);
-        m.skip(4)?;
-        let glyphs = m.u16_be()?;
-        let hhea = table(b"hhea")?;
-        let mut hh = Reader::new(slice(bytes, hhea)?);
-        hh.skip(34)?;
-        let long_metrics = hh.u16_be()?;
-        let (glyf, loca) = (table(b"glyf")?, table(b"loca")?);
+        // The number that `table` has after so many bytes.
+        let count = |tag: &[u8; 4], after: usize| -> Result<u16, Error> {
+            let span = needed(tag)?;
+            if span.len == 0 && !is_whole {
+                return Ok(0);
+            }
+            let mut r = Reader::new(slice(bytes, span)?);
+            r.skip(after)?;
+            Ok(r.u16_be()?)
+        };
+        let glyphs = count(b"maxp", 4)?;
+        let long_metrics = count(b"hhea", 34)?;
+        let (glyf, loca) = (needed(b"glyf")?, needed(b"loca")?);
         let hmtx = table(b"hmtx").unwrap_or_default();
         let cmaps =
             table(b"cmap").ok().and_then(|cmap| read_cmaps(bytes, cmap).ok()).unwrap_or_default();
@@ -287,41 +333,7 @@ impl<D: AsRef<[u8]>> Font<D> {
     /// [`Error::TooDeep`] for composites nested past the limit, [`Error::Exhausted`] when the
     /// fuel runs out, [`Error::Truncated`] or [`Error::Malformed`] for bad data.
     pub fn outline(&self, gid: u16, fuel: &mut Fuel) -> Result<Outline, Error> {
-        let mut outline = Outline::default();
-        let mut points = 0usize;
-        let left = self.left_of_origin(gid, 0, fuel)?;
-        let at = Affine { e: -left, ..Affine::IDENTITY };
-        self.add_glyph(gid, at, 0, fuel, &mut outline, &mut points)?;
-        Ok(outline)
-    }
-
-    /// How far left of the glyph's origin its coordinates begin: its least x, as it states it, less the side
-    /// bearing that `hmtx` gives it. As a rule 0; where it is not, `FreeType` moves the glyph by it, and so all
-    /// that use it draw it there.
-    fn left_of_origin(&self, gid: u16, depth: u32, fuel: &mut Fuel) -> Result<f64, Error> {
-        if depth > MAX_COMPOSITE_DEPTH {
-            return Err(Error::TooDeep);
-        }
-        fuel.spend(1)?;
-        let data = self.glyph_data(gid)?;
-        if data.is_empty() {
-            return Ok(0.0);
-        }
-        let mut r = Reader::new(data);
-        let contours = i16_at(&mut r)?;
-        let least = i16_at(&mut r)?;
-        r.skip(6)?;
-        let mut more = contours < 0;
-        while more {
-            // A part may stand for the whole in this.
-            fuel.spend(1)?;
-            let part = Part::read(&mut r)?;
-            if part.flags & USE_MY_METRICS != 0 {
-                return self.left_of_origin(part.glyph, depth.saturating_add(1), fuel);
-            }
-            more = part.flags & MORE_COMPONENTS != 0;
-        }
-        Ok(self.side_bearing(gid).map_or(0.0, |bearing| f64::from(least) - f64::from(bearing)))
+        outline(self, gid, fuel)
     }
 
     /// The left side bearing of glyph `gid`, in font units: with its advance, or in the list of those that
@@ -338,57 +350,102 @@ impl<D: AsRef<[u8]>> Font<D> {
         r.seek(at).ok()?;
         i16_at(&mut r).ok()
     }
+}
 
-    fn add_glyph(
-        &self,
-        gid: u16,
-        at: Affine,
-        depth: u32,
-        fuel: &mut Fuel,
-        out: &mut Outline,
-        points: &mut usize,
-    ) -> Result<(), Error> {
-        if depth > MAX_COMPOSITE_DEPTH {
-            return Err(Error::TooDeep);
-        }
-        fuel.spend(1)?;
-        let data = self.glyph_data(gid)?;
-        if data.is_empty() {
-            return Ok(());
-        }
-        let mut r = Reader::new(data);
-        let contours = i16_at(&mut r)?;
-        r.skip(8)?;
-        if contours >= 0 {
-            simple(&mut r, contours.unsigned_abs(), at, fuel, out, points)
-        } else {
-            self.composite(&mut r, at, depth, fuel, out, points)
-        }
+impl<D: AsRef<[u8]>> Glyphs for Font<D> {
+    fn data(&self, gid: u16) -> Result<&[u8], Error> {
+        self.glyph_data(gid)
     }
 
-    fn composite(
-        &self,
-        r: &mut Reader<'_>,
-        at: Affine,
-        depth: u32,
-        fuel: &mut Fuel,
-        out: &mut Outline,
-        points: &mut usize,
-    ) -> Result<(), Error> {
-        loop {
-            fuel.spend(1)?;
-            let part = Part::read(r)?;
-            self.add_glyph(
-                part.glyph,
-                part.place.then(at),
-                depth.saturating_add(1),
-                fuel,
-                out,
-                points,
-            )?;
-            if part.flags & MORE_COMPONENTS == 0 {
-                return Ok(());
-            }
+    fn bearing(&self, gid: u16) -> Option<i16> {
+        self.side_bearing(gid)
+    }
+}
+
+/// How far left of the glyph's origin its coordinates begin: its least x, as it states it, less the side
+/// bearing that `hmtx` gives it. As a rule 0; where it is not, `FreeType` moves the glyph by it, and so all
+/// that use it draw it there.
+fn left_of_origin(
+    glyphs: &impl Glyphs,
+    gid: u16,
+    depth: u32,
+    fuel: &mut Fuel,
+) -> Result<f64, Error> {
+    if depth > MAX_COMPOSITE_DEPTH {
+        return Err(Error::TooDeep);
+    }
+    fuel.spend(1)?;
+    let data = glyphs.data(gid)?;
+    if data.is_empty() {
+        return Ok(0.0);
+    }
+    let mut r = Reader::new(data);
+    let contours = i16_at(&mut r)?;
+    let least = i16_at(&mut r)?;
+    r.skip(6)?;
+    let mut more = contours < 0;
+    while more {
+        // A part may stand for the whole in this.
+        fuel.spend(1)?;
+        let part = Part::read(&mut r)?;
+        if part.flags & USE_MY_METRICS != 0 {
+            return left_of_origin(glyphs, part.glyph, depth.saturating_add(1), fuel);
+        }
+        more = part.flags & MORE_COMPONENTS != 0;
+    }
+    Ok(glyphs.bearing(gid).map_or(0.0, |bearing| f64::from(least) - f64::from(bearing)))
+}
+
+fn add_glyph(
+    glyphs: &impl Glyphs,
+    gid: u16,
+    at: Affine,
+    depth: u32,
+    fuel: &mut Fuel,
+    out: &mut Outline,
+    points: &mut usize,
+) -> Result<(), Error> {
+    if depth > MAX_COMPOSITE_DEPTH {
+        return Err(Error::TooDeep);
+    }
+    fuel.spend(1)?;
+    let data = glyphs.data(gid)?;
+    if data.is_empty() {
+        return Ok(());
+    }
+    let mut r = Reader::new(data);
+    let contours = i16_at(&mut r)?;
+    r.skip(8)?;
+    if contours >= 0 {
+        simple(&mut r, contours.unsigned_abs(), at, fuel, out, points)
+    } else {
+        composite(glyphs, &mut r, at, depth, fuel, out, points)
+    }
+}
+
+fn composite(
+    glyphs: &impl Glyphs,
+    r: &mut Reader<'_>,
+    at: Affine,
+    depth: u32,
+    fuel: &mut Fuel,
+    out: &mut Outline,
+    points: &mut usize,
+) -> Result<(), Error> {
+    loop {
+        fuel.spend(1)?;
+        let part = Part::read(r)?;
+        add_glyph(
+            glyphs,
+            part.glyph,
+            part.place.then(at),
+            depth.saturating_add(1),
+            fuel,
+            out,
+            points,
+        )?;
+        if part.flags & MORE_COMPONENTS == 0 {
+            return Ok(());
         }
     }
 }

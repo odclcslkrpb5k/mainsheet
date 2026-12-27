@@ -13,12 +13,7 @@ use crate::object::{Access, DictId, FileId, Object, Part};
 /// The group, as the table in `ops.rs` has it.
 pub(super) const OPERATORS: super::Group = &[
     ("currentfile", |m| {
-        let id = m.frames.iter().rev().find_map(|frame| match frame {
-            Frame::File { id, .. } => Some(*id),
-            _ => None,
-        });
-        // Without one, a file that is at its end (§8.2).
-        let id = id.map_or_else(|| m.files.of_bytes(Vec::new()), Ok)?;
+        let id = current(m)?;
         m.push(Object::File { id, exec: false })
     }),
     ("file", |m| {
@@ -150,6 +145,20 @@ pub(super) const OPERATORS: super::Group = &[
         m.push_frame(Frame::File { id, building: None })
     }),
 ];
+
+/// The file that the program is read from; without one, a file that is at its end (§8.2).
+pub(super) fn current(m: &mut Machine<'_>) -> Result<FileId, Error> {
+    let id = m.frames.iter().rev().find_map(|frame| match frame {
+        Frame::File { id, .. } => Some(*id),
+        _ => None,
+    });
+    id.map_or_else(|| m.files.of_bytes(Vec::new()), Ok)
+}
+
+/// What the hexadecimal digits in `from` say, as a file.
+pub(super) fn hexadecimal(m: &mut Machine<'_>, from: FileId) -> Result<FileId, Error> {
+    m.files.filter(Decoder::Hexadecimal(Hexadecimal::default()), from)
+}
 
 fn no_file(m: &mut Machine<'_>, names: usize) -> Done {
     for _ in 0..names {

@@ -24,7 +24,6 @@
 //! [`ContentMeter`]: mainsheet_pdf_syntax::ContentMeter
 //! [`Budget`]: mainsheet_raster::Budget
 
-mod cmap;
 mod colour;
 mod exercise;
 mod features;
@@ -38,7 +37,6 @@ mod jpx;
 mod layers;
 mod links;
 mod outline;
-mod predefined;
 mod reading;
 mod resources;
 mod shading;

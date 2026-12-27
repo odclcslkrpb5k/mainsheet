@@ -102,7 +102,29 @@ fn what_grows_for_ever_meets_a_limit() {
              /CharStrings 2 dict dup /.notdef <8b0a> put def end definefont setfont 0 0 moveto (a) show",
             "/invalidfont",
         ),
+        // A TrueType file that is one string of ten million bytes a hundred times over; maps without end, and one that has none.
+        (
+            "/s 10000000 string def /f 9 dict dup begin /FontType 42 def /FontMatrix [1 0 0 1 0 0] def /Encoding \
+             StandardEncoding def /CharStrings 1 dict dup /.notdef 0 put def /sfnts [100 {s} repeat] def end \
+             definefont setfont 0 0 moveto (a) show",
+            "/limitcheck",
+        ),
+        (
+            "/CIDInit /ProcSet findresource begin 9 dict begin {begincmap 1 begincodespacerange <00> <ff> \
+             endcodespacerange endcmap} loop",
+            "/limitcheck",
+        ),
+        (
+            "/CIDInit /ProcSet findresource begin begincmap {1 begincidrange <00> <ff> 1 endcidrange} loop",
+            "/limitcheck",
+        ),
         ("2000000000 1 8 [1 0 0 1 0 0] {()} image", "/limitcheck"),
+        // A mask that would be held whole.
+        (
+            "/d << /ImageType 1 /Width 99999 /Height 99999 /BitsPerComponent 1 /ImageMatrix [9 0 0 9 0 0] /DataSource {(a)} >> def \
+             << /ImageType 3 /InterleaveType 3 /DataDict d /MaskDict d >> image",
+            "/limitcheck",
+        ),
         ("1 1 8 [1 0 0 1 0 0] {1 1 8 [1 0 0 1 0 0] {()} image (a)} image nosuch", "/undefined"),
         ("/p {1 1 8 [1 0 0 1 0 0] /p load image} def p", "/execstackoverflow"),
         (

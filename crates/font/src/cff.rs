@@ -220,6 +220,11 @@ fn private(data: &[u8], base: usize, top: &BTreeMap<u16, Vec<f64>>) -> Private {
     read().unwrap_or_default()
 }
 
+/// The SID that a number in a DICT is.
+fn sid(value: f64) -> Option<u16> {
+    offset(value).and_then(|v| u16::try_from(v).ok())
+}
+
 /// A parsed CFF font over its bytes `D`.
 #[derive(Debug, Clone)]
 pub struct Font<D> {
@@ -245,6 +250,10 @@ pub struct Font<D> {
     /// What its top DICT says that all its glyphs lie in.
     bounds: Option<[f64; 4]>,
     matrix: [f64; 6],
+    /// Its own name.
+    name: Vec<u8>,
+    /// CID fonts: whose character collection its CIDs are of, and which, as SIDs.
+    collection: Option<(u16, u16)>,
     cid: bool,
     /// It is the outlines of an OpenType font.
     wrapped: bool,
@@ -290,7 +299,7 @@ impl<D: AsRef<[u8]>> Font<D> {
         if major != 1 {
             return Err(Error::Unsupported);
         }
-        let (_names, at) =
+        let (names, at) =
             Index::read(bytes, base.checked_add(usize::from(header)).ok_or(Error::Malformed)?)?;
         let (tops, at) = Index::read(bytes, at)?;
         let (strings, at) = Index::read(bytes, at)?;
@@ -334,6 +343,7 @@ impl<D: AsRef<[u8]>> Font<D> {
             Some(2) => predefined_charset(&tables::EXPERT_SUBSET_CHARSET, glyphs),
             Some(o) => read_charset(bytes, base.checked_add(o).ok_or(Error::Malformed)?, glyphs)?,
         };
+        let name = names.get(bytes, 0).unwrap_or_default().to_vec();
         let matrix = top_matrix.unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]);
         let mut font = Self {
             data,
@@ -349,6 +359,10 @@ impl<D: AsRef<[u8]>> Font<D> {
             encoding: vec![0; 256],
             bounds: top.get(&5).and_then(|b| <[f64; 4]>::try_from(b.as_slice()).ok()),
             matrix,
+            name,
+            collection: top
+                .get(&1230)
+                .and_then(|ros| Some((sid(*ros.first()?)?, sid(*ros.get(1)?)?))),
             cid,
             wrapped: base != 0,
         };
@@ -372,6 +386,19 @@ impl<D: AsRef<[u8]>> Font<D> {
             font.encoding = font.read_encoding(first(&top, 16).and_then(offset), base);
         }
         Ok(font)
+    }
+
+    /// The font's own name.
+    #[must_use]
+    pub fn name(&self) -> &[u8] {
+        &self.name
+    }
+
+    /// Whose character collection the glyphs of a CID-keyed font are of, and which of theirs.
+    #[must_use]
+    pub fn collection(&self) -> Option<(&[u8], &[u8])> {
+        let (registry, ordering) = self.collection?;
+        Some((self.sid_name(registry)?, self.sid_name(ordering)?))
     }
 
     /// The name SID `sid` stands for.

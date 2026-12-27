@@ -25,10 +25,12 @@ PostScript and EPS (2026-12-27):
 - **A PostScript file is a program, so it is run**, by a second confined process that can do no more than the first: it
   has no files, no clock and no way out, a fixed heap, and an allowance of work for each page and for the document. It
   writes every page as a small PDF of one page, and the renderer that PDF has draws that.
-- **760 of some 820 pages from 391 real files agree with Ghostscript's**, 21 nearly, and 18 differ. The files are by dvips, Illustrator,
+- **765 of some 820 pages from 391 real files agree with Ghostscript's**, 18 nearly, and 21 differ, ten of
+  them for Asian fonts that we have a stand-in for and it had not. The files are by dvips, Illustrator,
   Acrobat, FrameMaker, gnuplot and others. The first page takes 38 ms in the middle, from the command to a finished image.
-- Not drawn yet: TrueType, CFF and composite fonts (such text is missing or stands in another font), images with masks
-  of their own, and colours by CIE's measures, which are taken for the screen's.
+- **Fonts of every kind that programs bring**: Type 1, Type 3, TrueType, CFF, and those of Chinese, Japanese and Korean
+  text with their character maps, across and down the page; such a font that is only named is stood in for.
+- Colours by CIE's measures are taken for the screen's.
 
 Stand-in fonts (2026-12-24):
 - **A font a document names but does not embed is drawn as PDFium draws it, with PDFium's own
@@ -152,7 +154,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is in the releases; its TrueType, CFF and composite fonts come next |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is in the releases; what is left is accuracy and hostile files |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

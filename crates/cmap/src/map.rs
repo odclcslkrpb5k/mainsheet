@@ -1,4 +1,4 @@
-//! Character maps for composite fonts (ISO 32000-2 §9.7.5): how a string's bytes split into
+//! Character maps (ISO 32000-2 §9.7.5): how a string's bytes split into
 //! codes, and which CID each code selects. `Identity-H` and `Identity-V` are built in; an
 //! embedded `CMap` stream is read with a small tokenizer that understands only the sections a
 //! renderer needs (code space, CID ranges and single CIDs) and refuses more entries than
@@ -15,24 +15,24 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_SPACES: usize = 256;
 
 /// The longest code a `CMap` may define, in bytes (§9.7.6.2).
-pub(crate) const MAX_CODE_LEN: usize = 4;
+pub const MAX_CODE_LEN: usize = 4;
 
 /// A code-space range: codes of `len` bytes whose every byte lies within its bounds.
-#[derive(Debug, Clone)]
-pub(crate) struct Space {
-    pub(crate) len: usize,
-    pub(crate) low: [u8; MAX_CODE_LEN],
-    pub(crate) high: [u8; MAX_CODE_LEN],
+#[derive(Debug, Clone, Copy)]
+pub struct Space {
+    pub len: usize,
+    pub low: [u8; MAX_CODE_LEN],
+    pub high: [u8; MAX_CODE_LEN],
 }
 
 /// A `CMap`, ready to decode strings.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct CMap {
-    pub(crate) spaces: Vec<Space>,
+pub struct CMap {
+    pub spaces: Vec<Space>,
     /// CID ranges as (first code, last code, first CID), sorted by first code.
-    pub(crate) ranges: Vec<(u32, u32, u32)>,
-    pub(crate) identity: bool,
-    pub(crate) vertical: bool,
+    pub ranges: Vec<(u32, u32, u32)>,
+    pub identity: bool,
+    pub vertical: bool,
 }
 
 /// A token of a `CMap` stream.
@@ -137,13 +137,34 @@ fn tokens(data: &[u8]) -> Vec<Token> {
 }
 
 /// A code's bytes, big-endian, as a number.
-fn number(bytes: &[u8]) -> u32 {
+#[must_use]
+pub fn number(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0u32, |v, &b| v.wrapping_shl(8) | u32::from(b))
+}
+
+impl Space {
+    /// The codes from `low` to `high`; `None` unless both are as long as a code can be, and alike.
+    #[must_use]
+    pub fn of(low: &[u8], high: &[u8]) -> Option<Self> {
+        let len = low.len();
+        if len != high.len() || !(1..=MAX_CODE_LEN).contains(&len) {
+            return None;
+        }
+        let padded = |bytes: &[u8]| {
+            let mut out = [0; MAX_CODE_LEN];
+            for (slot, byte) in out.iter_mut().zip(bytes) {
+                *slot = *byte;
+            }
+            out
+        };
+        Some(Self { len, low: padded(low), high: padded(high) })
+    }
 }
 
 impl CMap {
     /// The two-byte identity `CMap` (`Identity-H`, or `Identity-V` when `vertical`).
-    pub(crate) fn identity(vertical: bool) -> Self {
+    #[must_use]
+    pub fn identity(vertical: bool) -> Self {
         Self {
             spaces: vec![Space { len: 2, low: [0, 0, 0, 0], high: [0xff, 0xff, 0, 0] }],
             ranges: Vec::new(),
@@ -153,7 +174,8 @@ impl CMap {
     }
 
     /// A predefined `CMap` by name.
-    pub(crate) fn named(name: &[u8]) -> Option<Self> {
+    #[must_use]
+    pub fn named(name: &[u8]) -> Option<Self> {
         match name {
             b"Identity-H" => Some(Self::identity(false)),
             b"Identity-V" => Some(Self::identity(true)),
@@ -163,7 +185,8 @@ impl CMap {
 
     /// An embedded `CMap` stream's content; `None` if it uses a `CMap` that is not predefined, or
     /// defines no code space.
-    pub(crate) fn parse(data: &[u8]) -> Option<Self> {
+    #[must_use]
+    pub fn parse(data: &[u8]) -> Option<Self> {
         let mut cmap = Self::default();
         let toks = tokens(data);
         let mut section: Option<&[u8]> = None;
@@ -204,20 +227,7 @@ impl CMap {
             }
             match (section, args.as_slice()) {
                 (Some(b"space"), [Token::Hex(lo), Token::Hex(hi)]) => {
-                    if lo.len() == hi.len() && (1..=MAX_CODE_LEN).contains(&lo.len()) {
-                        let mut s = Space {
-                            len: lo.len(),
-                            low: [0; MAX_CODE_LEN],
-                            high: [0; MAX_CODE_LEN],
-                        };
-                        for (slot, b) in s.low.iter_mut().zip(lo) {
-                            *slot = *b;
-                        }
-                        for (slot, b) in s.high.iter_mut().zip(hi) {
-                            *slot = *b;
-                        }
-                        cmap.spaces.push(s);
-                    }
+                    cmap.spaces.extend(Space::of(lo, hi));
                     args.clear();
                 }
                 (Some(b"range"), [Token::Hex(lo), Token::Hex(hi), Token::Int(cid)]) => {
@@ -249,9 +259,32 @@ impl CMap {
         Some(cmap)
     }
 
+    /// One put together elsewhere: what it adds to `base`, or puts in its place. `None` if it is more than a renderer
+    /// takes, or defines no code space.
+    #[must_use]
+    pub fn build(
+        base: Option<&Self>,
+        spaces: &[Space],
+        ranges: &[(u32, u32, u32)],
+        vertical: bool,
+    ) -> Option<Self> {
+        let mut cmap = base.cloned().unwrap_or_default();
+        cmap.spaces.extend_from_slice(spaces);
+        cmap.ranges.extend_from_slice(ranges);
+        cmap.vertical = vertical;
+        let is_too_much = cmap.spaces.len().saturating_add(cmap.ranges.len()) > MAX_ENTRIES
+            || cmap.spaces.len() > MAX_SPACES;
+        if cmap.spaces.is_empty() || is_too_much {
+            return None;
+        }
+        cmap.ranges = flatten(&cmap.ranges);
+        Some(cmap)
+    }
+
     /// The next code at the start of `bytes`: its value and length. A code no range covers
     /// takes the shortest length any range has (§9.7.6.3), so decoding always moves on.
-    pub(crate) fn next_code(&self, bytes: &[u8]) -> (u32, usize) {
+    #[must_use]
+    pub fn next_code(&self, bytes: &[u8]) -> (u32, usize) {
         for len in 1..=MAX_CODE_LEN {
             let Some(code) = bytes.get(..len) else { break };
             let fits = self.spaces.iter().any(|s| {
@@ -270,7 +303,8 @@ impl CMap {
     }
 
     /// The CID `code` selects (0, the missing glyph, when none does).
-    pub(crate) fn cid(&self, code: u32) -> u32 {
+    #[must_use]
+    pub fn cid(&self, code: u32) -> u32 {
         if self.identity && self.ranges.is_empty() {
             return code;
         }
@@ -315,7 +349,7 @@ fn first_character(bytes: &[u8]) -> Option<u32> {
 /// The characters a font's codes stand for, from its `/ToUnicode` stream (§9.10.3): the first of
 /// each code's text, by ranges as in [`CMap::ranges`].
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ToUnicode {
+pub struct ToUnicode {
     ranges: Vec<(u32, u32, u32)>,
     /// The whole text of the codes that stand for more than one character.
     longer: BTreeMap<u32, Vec<char>>,
@@ -323,12 +357,14 @@ pub(crate) struct ToUnicode {
 
 impl ToUnicode {
     /// Every code is the character.
-    pub(crate) fn identity() -> Self {
+    #[must_use]
+    pub fn identity() -> Self {
         // From 1: zero stands for no character.
         Self { ranges: vec![(1, u32::from(u16::MAX), 1)], longer: BTreeMap::new() }
     }
 
-    pub(crate) fn parse(data: &[u8]) -> Self {
+    #[must_use]
+    pub fn parse(data: &[u8]) -> Self {
         let mut ranges = Vec::new();
         let mut longer = BTreeMap::new();
         // Inside `bfchar` or `bfrange`: how many codes an entry starts with.
@@ -380,7 +416,8 @@ impl ToUnicode {
     }
 
     /// The first character `code` stands for, if the font says.
-    pub(crate) fn character(&self, code: u32) -> Option<u32> {
+    #[must_use]
+    pub fn character(&self, code: u32) -> Option<u32> {
         let i = self.ranges.partition_point(|r| r.0 <= code);
         let &(lo, hi, first) = self.ranges.get(i.checked_sub(1)?)?;
         // Zero is how some writers say they do not know.
@@ -388,7 +425,8 @@ impl ToUnicode {
     }
 
     /// All the characters `code` stands for, if the font says.
-    pub(crate) fn letters(&self, code: u32) -> Option<Vec<char>> {
+    #[must_use]
+    pub fn letters(&self, code: u32) -> Option<Vec<char>> {
         let whole = self.longer.get(&code).cloned();
         whole.or_else(|| Some(vec![char::from_u32(self.character(code)?)?]))
     }

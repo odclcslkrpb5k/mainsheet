@@ -71,6 +71,8 @@ pub struct Drawn {
     pub outline: Outline,
     /// How far the next one is from it.
     pub advance: Point,
+    /// Where the glyph says that it begins: its left side bearing.
+    pub bearing: Point,
 }
 
 /// Runs `program`, a glyph of `font`, with `weights` as each master's share, for a multiple-master font.
@@ -86,7 +88,8 @@ pub fn draw(
     let mut m = Machine { weights: weights.to_vec(), ..Machine::default() };
     glyph(font, program, fuel, &mut m, true)?;
     m.close();
-    Ok(Drawn { outline: Outline { ops: m.ops }, advance: Point::new(m.width, m.rise) })
+    let advance = Point::new(m.width, m.rise);
+    Ok(Drawn { outline: Outline { ops: m.ops }, advance, bearing: m.bearing })
 }
 
 /// A parsed Type 1 font.
@@ -529,6 +532,8 @@ struct Machine {
     width: f64,
     /// The advance's other half, of a font set downwards.
     rise: f64,
+    /// The left side bearing, of the glyph and not of the parts of an accented one.
+    bearing: Point,
     /// Stop once the width is known.
     only_width: bool,
 }
@@ -689,6 +694,7 @@ impl Machine {
                     let [sbx, wx] = self.args()?;
                     self.x = sbx;
                     self.y = 0.0;
+                    self.bearing = Point::new(sbx, 0.0);
                     self.width = wx;
                     self.ended |= self.only_width;
                 }
@@ -745,6 +751,7 @@ impl Machine {
                 let [sbx, sby, wx, wy] = self.args()?;
                 self.x = sbx;
                 self.y = sby;
+                self.bearing = Point::new(sbx, sby);
                 self.width = wx;
                 self.rise = wy;
                 self.ended |= self.only_width;

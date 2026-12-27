@@ -7,6 +7,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use mainsheet_cmap::{CMap, Characters, ToUnicode};
 use mainsheet_font::cff::Font as Cff;
 use mainsheet_font::encoding::{self, Base};
 use mainsheet_font::truetype::{CmapKind, Font as TrueType};
@@ -14,9 +15,7 @@ use mainsheet_font::type1::Font as Type1;
 use mainsheet_font::{Error, Fuel, Outline};
 use mainsheet_pdf_syntax::{Dict, Document, Object, Ref};
 
-use crate::cmap::{CMap, ToUnicode};
 use crate::features::{Feature, Features};
-use crate::predefined::Characters;
 use crate::reading::Meaning;
 use crate::standin::{Choice, Face, StandIn, Wanted, usual_order};
 
@@ -377,7 +376,7 @@ impl Programs {
         let ordering = ordering.as_string()?;
         once(&self.characters, ordering, || {
             let characters = Characters::of(ordering)?;
-            self.count_ranges(characters.len());
+            self.count_ranges(characters.count());
             Some(characters)
         })
     }

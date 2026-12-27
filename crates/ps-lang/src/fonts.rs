@@ -5,15 +5,15 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use mainsheet_font::encoding::{Base, unicode};
-use mainsheet_font::type1::{self, Charstrings};
-use mainsheet_font::{Fuel, Op, Outline, cff};
-use mainsheet_ps_page::{Drawing, Glyph, GlyphId};
-use mainsheet_raster::{Path, Point, Transform};
+use mainsheet_font::cff;
+use mainsheet_font::encoding::Base;
+use mainsheet_ps_page::{Glyph, GlyphId};
+use mainsheet_raster::{Point, Transform};
 
 use crate::error::Error;
+use crate::faces::{Face, Faces};
 use crate::memory::Memory;
-use crate::object::{Access, DictId, NameId, Object, Part};
+use crate::object::{Access, DictId, NameId, Object};
 use crate::ops::put;
 
 /// Units of a kept glyph to one unit of what the font's own matrix makes of it: a font of size 1 is one such unit high, and
@@ -43,6 +43,8 @@ pub(crate) struct Shape {
 pub(crate) enum Key {
     Name(NameId),
     Code(u8),
+    /// By its number in the font's character collection.
+    Cid(u32),
 }
 
 /// All fonts that were defined, and their glyphs.
@@ -53,7 +55,8 @@ pub(crate) struct Fonts {
     shapes: BTreeMap<(u32, Key), Rc<Shape>>,
     kept: usize,
     next: u32,
-    faces: [Option<Rc<cff::Font<&'static [u8]>>>; FACES.len()],
+    pub(crate) faces: Faces,
+    own: [Option<Rc<Face>>; FACES.len()],
     /// The dictionaries of those, once a program has asked for one.
     pub(crate) built: [Option<DictId>; FACES.len()],
 }
@@ -92,101 +95,16 @@ impl Fonts {
     }
 
     /// The face with that number, read when it is first wanted.
-    pub(crate) fn face(&mut self, number: usize) -> Result<Rc<cff::Font<&'static [u8]>>, Error> {
-        let slot = self.faces.get_mut(number).ok_or(Error::InvalidFont)?;
+    pub(crate) fn face(&mut self, number: usize) -> Result<Rc<Face>, Error> {
+        let slot = self.own.get_mut(number).ok_or(Error::InvalidFont)?;
         if slot.is_none() {
             let (_, data) = FACES.get(number).ok_or(Error::InvalidFont)?;
-            *slot = Some(Rc::new(cff::Font::parse(*data).map_err(|_e| Error::InvalidFont)?));
+            *slot = Some(Rc::new(
+                cff::Font::parse(Cow::Borrowed(*data)).map_err(|_e| Error::InvalidFont)?,
+            ));
         }
         slot.clone().ok_or(Error::InvalidFont)
     }
-}
-
-/// A Type 1 font as a program has built it.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Built<'m> {
-    pub(crate) memory: &'m Memory,
-    pub(crate) charstrings: DictId,
-    pub(crate) subroutines: Option<Part>,
-    /// Bytes that say nothing at the beginning of a charstring; `None` if they are not encrypted.
-    pub(crate) skip: Option<usize>,
-}
-
-impl Built<'_> {
-    fn program(&self, object: Object) -> Option<Cow<'_, [u8]>> {
-        let Object::String { part, .. } = object else { return None };
-        Some(type1::charstring(self.memory.bytes(part), self.skip))
-    }
-}
-
-impl Charstrings for Built<'_> {
-    fn subroutine(&self, index: usize) -> Option<Cow<'_, [u8]>> {
-        self.program(self.memory.item(self.subroutines?, u32::try_from(index).ok()?)?)
-    }
-
-    fn named(&self, name: &[u8]) -> Option<Cow<'_, [u8]>> {
-        let name = self.memory.known(name)?;
-        self.program(self.memory.peek(self.charstrings, Object::name(name))?)
-    }
-}
-
-/// What a glyph's program makes: the drawing in units as they are kept, and its advance in the font's own space.
-pub(crate) fn drawn(
-    font: &Built<'_>,
-    program: Object,
-    units: &Transform,
-    text: Option<char>,
-    fuel: &mut Fuel,
-) -> Result<(Glyph, Point), Error> {
-    let program = font.program(program).ok_or(Error::InvalidFont)?;
-    let drawn = type1::draw(font, &program, &[], fuel).map_err(why)?;
-    let advance = Point::new(drawn.advance.x, drawn.advance.y);
-    Ok((glyph(&drawn.outline, units, advance, text), advance))
-}
-
-/// The same for glyph `number` of one of our own fonts.
-pub(crate) fn drawn_from(
-    face: &cff::Font<&'static [u8]>,
-    number: u16,
-    units: &Transform,
-    text: Option<char>,
-    fuel: &mut Fuel,
-) -> Result<(Glyph, Point), Error> {
-    let outline = face.outline(number, fuel).map_err(why)?;
-    let advance = Point::new(face.advance(number, fuel).map_err(why)?, 0.0);
-    Ok((glyph(&outline, units, advance, text), advance))
-}
-
-/// Why a font's program cannot be run. That it took too much work is said by the work itself.
-fn why(_: mainsheet_font::Error) -> Error {
-    Error::InvalidFont
-}
-
-fn glyph(outline: &Outline, units: &Transform, advance: Point, text: Option<char>) -> Glyph {
-    let to = |p: mainsheet_font::Point| units.apply(Point::new(p.x, p.y));
-    let mut path = Path::new();
-    for op in &outline.ops {
-        match *op {
-            Op::MoveTo(p) => path.move_to(to(p)),
-            // Curves of the second degree are in neither kind of font.
-            Op::LineTo(p) | Op::QuadTo(_, p) => path.line_to(to(p)),
-            Op::CurveTo(a, b, c) => path.curve_to(to(a), to(b), to(c)),
-            Op::Close => path.close(),
-        }
-    }
-    Glyph { drawing: Drawing::Outline(path), advance: along(units, advance), text }
-}
-
-/// How far `advance`, in the font's own space, goes along the line in units as they are kept.
-pub(crate) fn along(units: &Transform, advance: Point) -> f64 {
-    let level = Transform { e: 0.0, f: 0.0, ..*units };
-    level.apply(advance).x
-}
-
-/// The character that a glyph stands for: by its name, or, if that says nothing, by its code.
-pub(crate) fn character(name: &[u8], code: u8) -> Option<char> {
-    let named = std::str::from_utf8(name).ok().and_then(unicode).and_then(char::from_u32);
-    named.or_else(|| Some(char::from(code)).filter(char::is_ascii_graphic))
 }
 
 /// Our stand-ins for the fonts that every printer has (fonts/foxit/PROVENANCE), by the name of what each stands for: four
