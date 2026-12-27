@@ -290,7 +290,8 @@ pub(crate) fn dictionary(
         ("PaintType", Object::Int(0)),
         ("FontName", name),
         ("FontMatrix", Object::array(matrix)),
-        ("FontBBox", Object::array(bounds)),
+        // A procedure, as it is in every font that is sold: programs execute it to have the four numbers.
+        ("FontBBox", Object::procedure(bounds)),
         ("Encoding", encoding),
         ("CharStrings", Object::dict(glyphs)),
         ("Private", Object::dict(private)),

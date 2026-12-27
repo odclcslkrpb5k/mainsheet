@@ -17,7 +17,7 @@ fn thread_time() -> u64 {
 }
 
 /// Programs that each do one thing over and over.
-const CLASSES: [(&str, &str); 42] = [
+const CLASSES: [(&str, &str); 45] = [
     ("nothing", "{} loop"),
     ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
     ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
@@ -79,6 +79,12 @@ const CLASSES: [(&str, &str); 42] = [
          {0 0 moveto (abcdefgh) show erasepage} loop",
     ),
     ("fonts scaled", "/Courier findfont {save exch dup 9 scalefont pop exch restore} loop"),
+    ("images", "/s 30000 string def {300 100 8 [300 0 0 100 0 0] s image erasepage} loop"),
+    (
+        "woven images",
+        "/s 3000 string def {300 100 8 [300 0 0 100 0 0] {s} {s} {s} true 3 colorimage erasepage} loop",
+    ),
+    ("small masks", "{8 8 true [8 0 0 8 0 0] {<0011223344556677>} imagemask erasepage} loop"),
     ("pages copied", "{copypage} loop"),
     ("pages set up", "{<< /PageSize [100 100] >> setpagedevice} loop"),
     (

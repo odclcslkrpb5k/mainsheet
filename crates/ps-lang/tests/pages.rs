@@ -178,6 +178,51 @@ fn a_page_shows_what_was_painted() {
              definefont pop /f 20 selectfont 0 0 moveto {(a) show} stopped pop 2 2 s",
             vec![(2, 2)],
         ),
+        // Images: the first row on top, a mask in the colour there is, whichever bits it paints.
+        (
+            "gsave 100 100 scale 5 5 8 [5 0 0 -5 0 5] {<00ffffffff ffffffffff ffff00ffff ffffffffff ffffffff00>} image grestore",
+            vec![(0, 4), (2, 2), (4, 0)],
+        ),
+        (
+            "gsave 100 100 scale 5 5 true [5 0 0 -5 0 5] {<8000200008>} imagemask grestore",
+            vec![(0, 4), (2, 2), (4, 0)],
+        ),
+        (
+            "gsave 100 100 scale 5 5 false [5 0 0 -5 0 5] {<7ff8d8f8f0>} imagemask grestore",
+            vec![(0, 4), (2, 2), (4, 0)],
+        ),
+        // The other way up, and in a part of the page.
+        ("40 40 translate 40 40 scale 2 2 8 [2 0 0 2 0 0] <00ffff00> image", vec![(2, 2), (3, 3)]),
+        // Of three sources, a component each; of tables; and of twelve bits.
+        (
+            "100 100 scale 5 1 8 [5 0 0 -1 0 1] {<0000ff0000>} {<00ff000000>} {<000000ff00>} true 3 colorimage",
+            vec![(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (4, 0), (4, 1), (4, 2), (4, 3), (4, 4)],
+        ),
+        (
+            "[/Indexed /DeviceRGB 1 <ffffff000000>] setcolorspace 100 100 scale << /ImageType 1 /Width 5 /Height 5 \
+          /BitsPerComponent 1 /ImageMatrix [5 0 0 -5 0 5] /Decode [0 1] /DataSource <8000200008> >> image",
+            vec![(0, 4), (2, 2), (4, 0)],
+        ),
+        (
+            "100 100 scale 5 1 12 [5 0 0 -1 0 1] {<ffffff000fffffff>} image",
+            vec![(2, 0), (2, 1), (2, 2), (2, 3), (2, 4)],
+        ),
+        // Data that ends early: what is not there is not black.
+        (
+            "gsave 100 100 scale 5 5 8 [5 0 0 -5 0 5] <00> image grestore 4 0 s",
+            vec![(0, 4), (4, 0)],
+        ),
+        // A bitmap as a letter, shown twice; and a procedure that fails in the middle of its data.
+        (
+            "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def /BuildChar {pop pop \
+             1 0 0 0 1 1 setcachedevice 2 2 true [2 0 0 2 0 0] {<8040>} imagemask} def end definefont pop \
+             /f 40 selectfont 0 0 moveto (a) show 60 60 moveto (a) show",
+            vec![(0, 0), (1, 1), (3, 3), (4, 4)],
+        ),
+        (
+            "{100 100 scale 5 5 8 [5 0 0 -5 0 5] {nosuch} image} stopped pop 0.01 0.01 scale 1 1 s",
+            vec![(1, 1)],
+        ),
         // Letters as a clip.
         ("/ZapfDingbats 150 selectfont -10 5 moveto (n) false charpath clip 2 2 s", vec![(2, 2)]),
         (
@@ -236,4 +281,26 @@ fn copies_cost_more_the_more_there_are() {
     let (some, more) = (work(1000), work(2000));
     let listed = (1000..2000).sum::<u64>() * LISTED;
     assert!(more - some > listed, "{} for {listed} bytes", more - some);
+}
+
+/// A page that its comments call landscape is turned so that its text can be read, whichever way it runs.
+#[test]
+fn a_lying_page_is_turned_by_its_text() {
+    let sheet = Sheet { area: [0.0, 0.0, 100.0, 200.0], turn: Turn::Quarter };
+    for (program, turn) in [
+        ("0 0 9 9 rectfill", Turn::Quarter),
+        ("/Courier 9 selectfont 90 rotate 9 -50 moveto (up) show", Turn::Quarter),
+        (
+            "/Courier 9 selectfont -90 rotate -90 50 moveto (down) show 9 9 moveto",
+            Turn::ThreeQuarters,
+        ),
+        ("/Courier 9 selectfont 9 9 moveto (level) show 90 rotate (up) show", Turn::None),
+    ] {
+        let paper = Shared(Rc::default(), PLENTY);
+        let setup = Setup { sheet, is_fixed: false };
+        let mut machine =
+            Machine::on_paper(program.as_bytes(), DOCUMENT_WORK, setup, Box::new(paper)).unwrap();
+        let Progress::Page(page) = machine.run(1 << 24) else { panic!("{program}: no page") };
+        assert_eq!(page.sheet.turn, turn, "{program}");
+    }
 }

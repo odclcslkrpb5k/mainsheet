@@ -7,6 +7,7 @@
 )]
 
 mod arithmetic;
+pub(crate) mod colour;
 mod compare;
 mod control;
 mod convert;
@@ -15,6 +16,7 @@ mod device;
 mod file;
 mod font;
 mod gstate;
+pub(crate) mod image;
 mod matrix;
 mod paint;
 mod parameters;
@@ -35,7 +37,7 @@ pub(crate) type Act = for<'m, 'd> fn(&'m mut Machine<'d>) -> Done;
 /// A group of operators.
 type Group = &'static [(&'static str, Act)];
 
-const GROUPS: [Group; 17] = [
+const GROUPS: [Group; 19] = [
     stack::OPERATORS,
     arithmetic::OPERATORS,
     compare::OPERATORS,
@@ -53,6 +55,8 @@ const GROUPS: [Group; 17] = [
     device::OPERATORS,
     font::OPERATORS,
     show::OPERATORS,
+    colour::OPERATORS,
+    image::OPERATORS,
 ];
 
 /// The names of all operators. Those that begin with `%` are for the machine's own use, and in no dictionary.

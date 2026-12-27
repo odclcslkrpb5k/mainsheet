@@ -7,7 +7,7 @@ use mainsheet_pdf_interp::{Options, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 use mainsheet_ps_page::{
     Clip, ClipStep, Colour, Counted, Drawing, Full, Glyph, GlyphId, Ink, Ledger, Page, Paper, Pen,
-    Sheet, Turn,
+    Picture, Samples, Sheet, Turn,
 };
 use mainsheet_raster::{
     Budget, Cap, Clip as Seen, Dash, FillRule, Ink as Mode, Join, Paint, Path, Pixmap, Point, Rgb,
@@ -679,4 +679,66 @@ fn a_drawn_glyph_is_whole_in_itself() {
     }
     page.begin_glyph();
     assert!(page.end_glyph().is_empty(), "nothing was drawn");
+}
+
+/// An image is as long as it says, whatever comes: more is passed over, and less is filled up with what shows nothing.
+#[test]
+fn an_image_is_as_long_as_it_says() {
+    let clip = Clip::default();
+    let ink = Ink { colour: Colour::Rgb([1.0, 0.0, 0.0]), clip: &clip };
+    // Two by two pixels over the whole page.
+    let at = Transform::new(100.0 / 0.06, 0.0, 0.0, 80.0 / 0.06, 0.0, 0.0);
+    let picture = |samples: Samples, bits: u8| Picture {
+        width: 2,
+        height: 2,
+        bits,
+        samples,
+        decode: Vec::new(),
+        smooth: false,
+    };
+    let (red, white, black) = (Rgb([255, 0, 0]), Rgb::WHITE, Rgb::BLACK);
+    for (picture, data, corners) in [
+        (picture(Samples::Gray, 8), &[0, 255, 255, 0][..], [black, white, white, black]),
+        (picture(Samples::Gray, 8), &[0, 255, 255, 0, 9, 9, 9], [black, white, white, black]),
+        (picture(Samples::Gray, 8), &[0], [black, white, white, white]),
+        (picture(Samples::Mask { painted: true }, 1), &[0x80], [red, white, white, white]),
+        (picture(Samples::Mask { painted: false }, 1), &[0x40], [red, white, white, white]),
+        (
+            picture(Samples::Indexed { components: 1, table: vec![255, 0] }, 1),
+            &[0x40, 0x80],
+            [white, black, black, white],
+        ),
+    ] {
+        let mut page = page();
+        assert!(page.begin_image(&picture, &at, ink));
+        for piece in data.chunks(3) {
+            page.samples(piece);
+        }
+        page.end_image();
+        page.fill(&square(0.0, 0.0, 100.0), false, ink);
+        let pixmap = drawn(&mut page, &SHEET);
+        let seen = [(20, 10), (80, 10), (20, 60), (80, 60)].map(|(x, y)| pixmap.pixel(x, y));
+        assert_eq!(seen, corners.map(Some), "{picture:?}");
+        assert_eq!(pixmap.pixel(2, 78), Some(red), "what follows is drawn");
+    }
+}
+
+/// One that the paper has no room for makes the page full, and leaves it a page.
+#[test]
+fn an_image_too_large_is_not_begun() {
+    let clip = Clip::default();
+    let ink = Ink { colour: Colour::Gray(0.0), clip: &clip };
+    let mut page = Page::new(Sheets(Vec::new(), 10_000));
+    page.fill(&square(0.0, 0.0, 500.0), false, ink);
+    let picture = Picture {
+        width: 1000,
+        height: 1000,
+        bits: 8,
+        samples: Samples::Gray,
+        decode: Vec::new(),
+        smooth: false,
+    };
+    assert!(!page.begin_image(&picture, &Transform::new(9.0, 0.0, 0.0, 9.0, 0.0, 0.0), ink));
+    assert!(page.is_full() && page.image_left() == 0);
+    drawn(&mut page, &SHEET);
 }

@@ -82,6 +82,12 @@ fn pay(m: &mut Machine<'_>, dash: usize) -> Done {
     m.charge(written.saturating_mul(WRITE).saturating_add(PAINT))
 }
 
+/// Charges what the clip takes that something else is painted under.
+pub(super) fn pay_for_clip(m: &mut Machine<'_>) -> Done {
+    let clip = u64::try_from(m.graphics.page.clip_cost(&m.graphics.look.clip)).unwrap_or(u64::MAX);
+    m.charge(clip.saturating_mul(WRITE).saturating_add(PAINT))
+}
+
 /// Whether there was room for what was painted: a page that is full ends the program, and is shown.
 pub(super) fn found_room(m: &Machine<'_>) -> Done {
     if m.graphics.page.is_full() { Err(Halt::End(End::PageFull)) } else { Ok(()) }

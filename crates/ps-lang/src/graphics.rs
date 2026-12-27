@@ -4,13 +4,15 @@
 use std::rc::Rc;
 
 use mainsheet_ps_page::{
-    Clip, ClipStep, Colour, Counted, DOTS, Full, Ink, Ledger, Page, Paper, Pen, Sheet, Turn,
+    Clip, ClipStep, Colour, Counted, DOTS, Full, Ink, Ledger, Page, Paper, Pen, Picture, Sheet,
+    Turn,
 };
 use mainsheet_raster::{Path, Point, Transform};
 
 use crate::error::Error;
 use crate::fonts::{Key, Shape};
 use crate::object::{DictId, Object};
+use crate::ops::colour::Chosen;
 
 /// The most graphics states saved by `gsave` and `save`, and clips by `clipsave` (docs/plan-postscript.md §5).
 const MAX_SAVED: usize = 256;
@@ -39,10 +41,13 @@ pub(crate) enum Kept {
     BlackGeneration,
     UndercolorRemoval,
     ColorRendering,
+    /// What becomes of gray, or of each of four colours, before it is painted. (Its effect is still to come.)
+    Transfer,
+    ColorTransfer,
 }
 
 /// All of them, in the order in which a state holds their objects.
-const KEPT: [(Kept, usize); 10] = [
+const KEPT: [(Kept, usize); 12] = [
     (Kept::Flat, 1),
     (Kept::Overprint, 1),
     (Kept::Smoothness, 1),
@@ -53,10 +58,12 @@ const KEPT: [(Kept, usize); 10] = [
     (Kept::BlackGeneration, 1),
     (Kept::UndercolorRemoval, 1),
     (Kept::ColorRendering, 1),
+    (Kept::Transfer, 1),
+    (Kept::ColorTransfer, 4),
 ];
 
 /// How many objects those are: the sum of the counts above.
-pub(crate) const KEPT_OBJECTS: usize = 23;
+pub(crate) const KEPT_OBJECTS: usize = 28;
 
 impl Kept {
     /// Where its objects are.
@@ -85,6 +92,8 @@ pub(crate) struct Look {
     /// What `clipsave` saved.
     pub(crate) clips: Vec<Clip>,
     pub(crate) colour: Colour,
+    /// The colour space it was chosen in.
+    pub(crate) space: Rc<Chosen>,
     pub(crate) pen: Pen,
     pub(crate) font: Option<DictId>,
     pub(crate) kept: Rc<[Object; KEPT_OBJECTS]>,
@@ -203,6 +212,7 @@ impl<'d> Graphics<'d> {
             clip: Clip::default(),
             clips: Vec::new(),
             colour: Colour::Gray(0.0),
+            space: Rc::new(Chosen::of(Colour::Gray(0.0))),
             pen: Pen::default(),
             font: None,
             kept,
@@ -318,7 +328,7 @@ impl<'d> Graphics<'d> {
     pub(crate) fn reset(&mut self) -> Result<(), Error> {
         self.look.matrix = if self.look.nowhere { Transform::IDENTITY } else { DEFAULT_MATRIX };
         self.look.clip = Clip::default();
-        self.look.colour = Colour::Gray(0.0);
+        self.set_colour(Colour::Gray(0.0));
         self.look.pen = Pen::default();
         self.new_path()
     }
@@ -385,6 +395,22 @@ impl<'d> Graphics<'d> {
         }
     }
 
+    /// Chooses a colour of the device, and its space with it.
+    pub(crate) fn set_colour(&mut self, colour: Colour) {
+        self.look.colour = colour;
+        self.look.space = Rc::new(Chosen::of(colour));
+    }
+
+    /// Begins an image, whose unit square `matrix` turns into dots: whether there is room for it.
+    pub(crate) fn begin_image(&mut self, picture: &Picture, matrix: &Transform) -> bool {
+        // Its samples have to be read all the same, and are passed over.
+        if self.look.nowhere {
+            return true;
+        }
+        let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+        self.page.begin_image(picture, matrix, ink)
+    }
+
     pub(crate) fn show(&mut self, shape: &Shape, matrix: &Transform) {
         if !self.look.nowhere {
             let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
@@ -399,7 +425,11 @@ impl<'d> Graphics<'d> {
     pub(crate) fn finish(&mut self, stays: bool) -> Result<Finished, Full> {
         self.then = Some(if stays { Then::GoesOn } else { Then::Fresh });
         self.shown = self.shown.saturating_add(1);
-        let sheet = self.look.sheet;
+        let mut sheet = self.look.sheet;
+        // That a page is to be read lying does not say which way it lies: its text does.
+        if sheet.turn != Turn::None {
+            sheet.turn = self.page.reading().unwrap_or(sheet.turn);
+        }
         Ok(Finished { length: self.page.finish(&sheet)?, sheet })
     }
 

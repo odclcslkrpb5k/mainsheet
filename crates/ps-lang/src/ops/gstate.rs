@@ -83,22 +83,22 @@ pub(super) const OPERATORS: super::Group = &[
     }),
     ("setgray", |m| {
         let [v] = m.pop_unit()?;
-        m.graphics.look.colour = Colour::Gray(v);
+        m.graphics.set_colour(Colour::Gray(v));
         Ok(())
     }),
     ("setrgbcolor", |m| {
         let rgb = m.pop_unit()?;
-        m.graphics.look.colour = Colour::Rgb(rgb);
+        m.graphics.set_colour(Colour::Rgb(rgb));
         Ok(())
     }),
     ("setcmykcolor", |m| {
         let cmyk = m.pop_unit()?;
-        m.graphics.look.colour = Colour::Cmyk(cmyk);
+        m.graphics.set_colour(Colour::Cmyk(cmyk));
         Ok(())
     }),
     ("sethsbcolor", |m| {
         let hsb = m.pop_unit()?;
-        m.graphics.look.colour = Colour::Rgb(from_hsb(hsb));
+        m.graphics.set_colour(Colour::Rgb(from_hsb(hsb)));
         Ok(())
     }),
     ("currentgray", |m| {
@@ -144,6 +144,10 @@ pub(super) const OPERATORS: super::Group = &[
     ("currentblackgeneration", |m| kept(m, Kept::BlackGeneration)),
     ("setundercolorremoval", |m| keep(m, Kept::UndercolorRemoval, Is::Procedure)),
     ("currentundercolorremoval", |m| kept(m, Kept::UndercolorRemoval)),
+    ("settransfer", |m| keep(m, Kept::Transfer, Is::Procedure)),
+    ("currenttransfer", |m| kept(m, Kept::Transfer)),
+    ("setcolortransfer", |m| keep(m, Kept::ColorTransfer, Is::Procedure)),
+    ("currentcolortransfer", |m| kept(m, Kept::ColorTransfer)),
     ("setcolorrendering", |m| keep(m, Kept::ColorRendering, Is::Dict)),
     ("currentcolorrendering", |m| kept(m, Kept::ColorRendering)),
 ];
@@ -323,6 +327,8 @@ pub(super) fn initial(memory: &mut Memory) -> Result<[Object; KEPT_OBJECTS], Err
     set(Kept::Halftone, &[Object::dict(halftone)]);
     set(Kept::BlackGeneration, &[nothing]);
     set(Kept::UndercolorRemoval, &[nothing]);
+    set(Kept::Transfer, &[nothing]);
+    set(Kept::ColorTransfer, &[nothing]);
     set(Kept::ColorRendering, &[Object::dict(rendering)]);
     Ok(all)
 }

@@ -65,8 +65,7 @@ fn each_program_leaves_what_the_reference_says() {
 
 /// Operators that come with a later milestone; the list gets shorter with each.
 const NOT_YET: &str = "\
-    makepattern setpattern execform currentcolor currentcolorspace currentcolortransfer currenttransfer \
-    setcolor setcolorspace setcolortransfer settransfer shfill colorimage image imagemask \
+    makepattern setpattern execform currentcolortransfer currenttransfer setcolortransfer settransfer shfill \
     findcolorrendering UserObjects";
 
 #[test]

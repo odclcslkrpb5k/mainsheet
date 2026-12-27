@@ -20,6 +20,7 @@
 
 mod counted;
 mod glyphs;
+mod images;
 mod number;
 
 use std::rc::Rc;
@@ -27,6 +28,7 @@ use std::rc::Rc;
 pub use counted::{Counted, Ledger};
 pub use glyphs::{Drawing, Glyph, GlyphId};
 use glyphs::{Fonts, Line};
+pub use images::{Picture, Samples};
 use mainsheet_raster::{Path, Point, Segment, Transform};
 use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
 
@@ -177,6 +179,12 @@ pub struct Page<P> {
     written: Written,
     fonts: Fonts,
     has_marks: bool,
+    /// Glyphs whose lines run to the right, up, to the left and down.
+    runs: [u32; 4],
+    /// The images of the page, by the objects that hold them.
+    images: Vec<u32>,
+    /// The one whose samples are coming: how many bytes are still to come, and what stands for those that never do.
+    image: Option<(u64, u8)>,
     /// While a glyph is being drawn: what the page had before.
     outside: Option<Box<(Vec<u8>, Written, bool)>>,
 }
@@ -204,6 +212,9 @@ impl<P: Paper> Page<P> {
             written: Written::default(),
             fonts: Fonts::default(),
             has_marks: false,
+            runs: [0; 4],
+            images: Vec::new(),
+            image: None,
             outside: None,
         };
         page.begin();
@@ -223,6 +234,9 @@ impl<P: Paper> Page<P> {
         self.written = Written::default();
         self.has_marks = false;
         self.fonts = Fonts::default();
+        self.runs = [0; 4];
+        self.images.clear();
+        self.image = None;
         self.outside = None;
         self.put(b"%PDF-1.7\n");
         self.draw(OPENING);
@@ -318,12 +332,110 @@ impl<P: Paper> Page<P> {
         self.settle(PART);
     }
 
+    // --- images ---
+
+    /// Begins an image, whose unit square `matrix` puts on the page, its first row at the top of that; its samples come
+    /// with [`Page::samples`], and until [`Page::end_image`] nothing else is drawn. Whether there is room for it.
+    pub fn begin_image(&mut self, picture: &Picture, matrix: &Transform, ink: Ink<'_>) -> bool {
+        self.end_image();
+        self.has_marks = true;
+        let length = picture.length();
+        if length == 0 || !matrix.is_finite() {
+            return true;
+        }
+        self.clip(ink.clip);
+        self.end_line();
+        self.fill_colour(ink.colour);
+        self.draw(b"q ");
+        for value in [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] {
+            put_number(&mut self.drawing, value);
+        }
+        self.draw(b"cm\n");
+        let dictionary = picture.dictionary(self.outside.is_some());
+        if self.outside.is_some() {
+            if length > u64::try_from(MAX_GLYPH).unwrap_or(0) {
+                self.is_full = true;
+                self.draw(b"Q\n");
+                return false;
+            }
+            self.draw(b"BI ");
+            self.draw(&dictionary);
+            self.draw(format!("/L {length} ID ").as_bytes());
+        } else {
+            let needed = length
+                .saturating_add(count_of(&dictionary))
+                .saturating_add(count_of(&self.drawing))
+                .saturating_add(self.reserve());
+            if self.is_full || needed > self.paper.room() {
+                self.is_full = true;
+                self.draw(b"Q\n");
+                return false;
+            }
+            let object = self.number();
+            self.begin_object(object);
+            self.put(b"<< /Type /XObject /Subtype /Image ");
+            self.put(&dictionary);
+            self.put(format!("/Length {length} >>\nstream\n").as_bytes());
+            self.draw(format!("/I{} Do Q\n", self.images.len()).as_bytes());
+            self.images.push(object);
+        }
+        self.image = Some((length, picture.blank()));
+        true
+    }
+
+    /// Bytes of samples that are still to come.
+    #[must_use]
+    pub fn image_left(&self) -> u64 {
+        self.image.map_or(0, |(left, _)| left)
+    }
+
+    /// The next samples; more than the image has are passed over.
+    pub fn samples(&mut self, bytes: &[u8]) {
+        let Some((left, _)) = &mut self.image else { return };
+        let most = usize::try_from(*left).unwrap_or(usize::MAX);
+        let bytes = bytes.get(..most).unwrap_or(bytes);
+        *left = left.saturating_sub(count_of(bytes));
+        if self.outside.is_some() {
+            self.draw(bytes);
+        } else {
+            self.put(bytes);
+        }
+    }
+
+    /// Ends the image: what never came shows nothing, or white.
+    pub fn end_image(&mut self) {
+        /// Bytes that are written at a time for that.
+        const PIECE: usize = 4096;
+        let Some((mut left, blank)) = self.image else { return };
+        let piece = [blank; PIECE];
+        while left > 0 {
+            self.samples(&piece);
+            left = left.saturating_sub(count_of(&piece));
+        }
+        self.image = None;
+        if self.outside.is_some() {
+            self.draw(b"\nEI Q\n");
+        } else {
+            self.put(b"\nendstream\nendobj\n");
+            self.settle(PART);
+        }
+    }
+
     // --- text ---
+
+    /// How the page has to be turned for most of its text to be read; `None` if it has none.
+    #[must_use]
+    pub fn reading(&self) -> Option<Turn> {
+        let turns = [Turn::None, Turn::Quarter, Turn::Half, Turn::ThreeQuarters];
+        let most = self.runs.iter().zip(turns).max_by_key(|(count, _)| **count);
+        most.filter(|(count, _)| **count > 0).map(|(_, turn)| turn)
+    }
 
     /// Draws `glyph`, of a font with `em` units, where `matrix` puts it: that turns units of the font into dots.
     pub fn show(&mut self, id: GlyphId, glyph: &Glyph, em: f64, matrix: &Transform, ink: Ink<'_>) {
         self.has_marks = true;
-        if glyph.is_blank() || !matrix.is_finite() {
+        // Nothing else can be written while an image is.
+        if glyph.is_blank() || !matrix.is_finite() || self.image.is_some() {
             return;
         }
         self.clip(ink.clip);
@@ -333,6 +445,15 @@ impl<P: Paper> Page<P> {
             return;
         }
         self.fill_colour(ink.colour);
+        let way = match (matrix.a.abs() >= matrix.b.abs(), matrix.a > 0.0, matrix.b > 0.0) {
+            (true, true, _) => 0,
+            (false, _, true) => 1,
+            (true, false, _) => 2,
+            (false, _, false) => 3,
+        };
+        if let Some(count) = self.runs.get_mut(way) {
+            *count = count.saturating_add(1);
+        }
         let place = self.fonts.place(id).unwrap_or_else(|| {
             let mut text = glyphs::opening(glyph.advance);
             match &glyph.drawing {
@@ -411,6 +532,7 @@ impl<P: Paper> Page<P> {
     /// # Errors
     /// [`Full`] if the paper has no room even for an empty page.
     pub fn finish(&mut self, sheet: &Sheet) -> Result<u64, Full> {
+        self.end_image();
         self.end_glyph();
         self.end_line();
         self.draw(b"Q\n");
@@ -442,6 +564,10 @@ impl<P: Paper> Page<P> {
         };
         text.extend_from_slice(format!("] /Rotate {degrees} /Resources << /Font << ").as_bytes());
         text.append(&mut fonts);
+        text.extend_from_slice(b">> /XObject << ");
+        for (number, object) in self.images.iter().enumerate() {
+            text.extend_from_slice(format!("/I{number} {object} 0 R ").as_bytes());
+        }
         text.extend_from_slice(b">> >> /Contents [");
         for part in &self.parts {
             text.extend_from_slice(format!("{part} 0 R ").as_bytes());
@@ -492,19 +618,27 @@ impl<P: Paper> Page<P> {
         of(self.objects.len(), 128).saturating_add(of(self.fonts.len(), 1024)).saturating_add(1024)
     }
     fn object(&mut self, object: u32, body: &[u8]) {
+        self.begin_object(object);
+        self.put(body);
+        self.put(b"\nendobj\n");
+    }
+
+    fn begin_object(&mut self, object: u32) {
         let place = usize::try_from(object).ok().and_then(|n| n.checked_sub(1));
         if let Some(slot) = place.and_then(|p| self.objects.get_mut(p)) {
             *slot = self.at;
         }
         self.put(format!("{object} 0 obj\n").as_bytes());
-        self.put(body);
-        self.put(b"\nendobj\n");
     }
 
     /// Puts what was drawn on the paper as a part of the page, if it is at least `least` bytes. A page's parts are read
     /// as one, so this can happen between any two words.
     fn settle(&mut self, least: usize) {
         if self.drawing.is_empty() || self.drawing.len() < least {
+            return;
+        }
+        // The paper is taken by an image.
+        if self.image.is_some() {
             return;
         }
         // A glyph's drawing is kept together; one that is too large for that makes the page too large.

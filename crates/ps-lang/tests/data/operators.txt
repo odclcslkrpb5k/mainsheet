@@ -403,6 +403,7 @@ nulldevice 0 0 9 9 rectfill showpage 5 ==> 5
 /NoSuchFont-Bold findfont /FontName get ==> /Times-Bold
 /Helvetica findfont 12 scalefont /FontMatrix get 0 get 1000 mul round cvi ==> 12
 /Helvetica findfont [10 0 0 20 0 0] makefont /FontMatrix get 3 get 1000 mul round cvi ==> 20
+/Helvetica findfont /FontBBox get dup xcheck exch exec count ==> true -166.0 -225.0 1000.0 945.0 5
 currentfont ==> !invalidfont
 /Courier 10 selectfont currentfont /FontName get rootfont /FontType get ==> /Courier 1
 /Courier 10 selectfont (abc) stringwidth ==> 18.0 0.0
@@ -437,3 +438,21 @@ save /b /Courier findfont definefont pop restore FontDirectory /b known ==> fals
 StandardEncoding 39 get ISOLatin1Encoding 39 get ISOLatin1Encoding 233 get StandardEncoding length ==> /quoteright /quoteright /eacute 256
 /ISOLatin1Encoding findencoding 65 get ==> /A
 1183615869 internaldict type 5 internaldict ==> dicttype 5 !invalidaccess
+--- images
+8 8 true [8 0 0 -8 0 8] {<ff00>} imagemask 5 ==> 5
+/s <0f0f0f0f> def 2 4 4 [2 0 0 -4 0 4] s image 5 ==> 5
+2 2 8 [2 0 0 -2 0 2] currentfile /ASCIIHexDecode filter image 00ff00ff> 5 ==> 5
+4 2 8 [4 0 0 -2 0 2] /b 4 string def {currentfile b readhexstring pop} bind image 00112233 44556677 5 ==> 5
+2 1 8 [2 0 0 -1 0 1] {<0102>} {<0304>} {<0506>} true 3 colorimage 5 ==> 5
+2 1 8 [2 0 0 -1 0 1] {<010203040506>} false 3 colorimage 5 ==> 5
+2 1 8 [2 0 0 -1 0 1] {<01>} false 2 colorimage ==> 2 1 8 [2 0 0 -1 0 1] {(\x01)} false 2 !rangecheck
+2 1 7 [2 0 0 -1 0 1] {<01>} image ==> 2 1 7 [2 0 0 -1 0 1] {(\x01)} !rangecheck
+2 1 8 [0 0 0 0 0 0] {<01>} image ==> 2 1 8 [0 0 0 0 0 0] {(\x01)} !undefinedresult
+/DeviceRGB setcolorspace << /ImageType 1 /Width 1 /Height 1 /BitsPerComponent 8 /ImageMatrix [1 0 0 1 0 0] /DataSource (abc) >> image 5 ==> 5
+<< /ImageType 1 /Width 1 /Height 1 /BitsPerComponent 8 /DataSource (abc) >> image ==> dict:5 !undefined
+4 4 8 [4 0 0 4 0 0] {()} image 5 ==> 5
+{4 4 8 [4 0 0 4 0 0] {nosuch} image} stopped ==> true
+currentcolorspace /DeviceCMYK setcolorspace currentcolorspace currentcolor ==> [/DeviceGray] [/DeviceCMYK] 0.0 0.0 0.0 1.0
+[/Indexed /DeviceRGB 1 <000000ff8000>] setcolorspace 1 setcolor currentrgbcolor currentcolor ==> 1.0 0.501961 0.0 1.0
+[/Indexed /DeviceRGB 5 <00>] setcolorspace ==> [/Indexed /DeviceRGB 5 (\x00)] !rangecheck
+/DeviceRGB setcolorspace 0.25 0.5 1 setcolor currentrgbcolor currentcolor ==> 0.25 0.5 1.0 0.25 0.5 1.0

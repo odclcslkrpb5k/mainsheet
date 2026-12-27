@@ -19,6 +19,7 @@ use crate::lexer::{self, Ahead, Word};
 use crate::memory::Memory;
 use crate::number;
 use crate::object::{DictId, FileId, NameId, Object, OpId, Part};
+use crate::ops::image::Imaging;
 use crate::ops::show::Showing;
 use crate::ops::{self, State};
 
@@ -159,6 +160,8 @@ pub(crate) enum Frame {
     Show(Box<Showing>),
     /// The end of a font's own procedure for a glyph.
     Built,
+    /// An image whose samples are coming.
+    Image(Box<Imaging>),
     /// An operator to be called once more, with what it asked for.
     Again(OpId),
     /// The string on the stack is for this file.
@@ -182,6 +185,7 @@ impl Frame {
         let one = match self {
             Self::Walk(walk) => return walk.procedures.map(Object::array).to_vec(),
             Self::Show(showing) => return showing.holds(),
+            Self::Image(imaging) => return imaging.holds(),
             Self::Procedure { part, .. } => Some(Object::array(*part)),
             Self::Repeat { body, .. }
             | Self::Loop { body }
@@ -208,6 +212,7 @@ impl Frame {
             | Self::Walk(_)
             | Self::Show(_)
             | Self::Built
+            | Self::Image(_)
             | Self::One(_)
             | Self::Stopped
             | Self::Again(_) => None,
@@ -517,6 +522,13 @@ impl<'d> Machine<'d> {
                 Some(Frame::Show(showing)) => ops::show::step(self, showing),
                 _ => Ok(()),
             },
+            Frame::Image(_) => {
+                let Some(Frame::Image(imaging)) = self.frames.pop() else { return Ok(()) };
+                match ops::image::step(self, imaging) {
+                    Err(Halt::Ask(file, procedure)) => self.ask(file, procedure),
+                    outcome => outcome,
+                }
+            }
             Frame::Built => {
                 self.frames.pop();
                 ops::show::built(self)
@@ -904,6 +916,9 @@ impl<'d> Machine<'d> {
         while let Some(frame) = self.frames.pop() {
             if matches!(frame, Frame::Built) {
                 self.graphics.abandon();
+            }
+            if matches!(frame, Frame::Image(_)) {
+                self.graphics.page.end_image();
             }
             if matches!(frame, Frame::Stopped) {
                 return match self.operands.push(Object::Bool(true)) {

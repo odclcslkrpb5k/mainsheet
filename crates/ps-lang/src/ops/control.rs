@@ -72,7 +72,11 @@ pub(super) const OPERATORS: super::Group = &[
                 | Frame::CountReal { .. }
                 | Frame::Walk(_)
                 | Frame::Each { .. } => return Ok(()),
-                Frame::Stopped | Frame::File { .. } | Frame::Show(_) | Frame::Built => {
+                Frame::Stopped
+                | Frame::File { .. }
+                | Frame::Show(_)
+                | Frame::Built
+                | Frame::Image(_) => {
                     m.frames.push(frame);
                     return Err(Error::InvalidExit.into());
                 }

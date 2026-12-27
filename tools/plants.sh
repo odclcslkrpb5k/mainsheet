@@ -853,3 +853,13 @@ plant_ps_letters_of_one_size() {
   # A kept glyph goes on the page at the size it was drawn at, and not at the text's.
   sed -i 's/^    let to = back\.then(own)\.then(&level);$/    let to = back.then(\&back.invert().unwrap_or(*own)).then(\&level);/' crates/ps-lang/src/ops/show.rs
 }
+plant_ps_image_never_filled_up() {
+  # An image whose data ends early is ended there, and is shorter than it says.
+  sed -i 's/^        while left > 0 {$/        while left > u64::MAX - 1 {/' crates/ps-page/src/images.rs crates/ps-page/src/lib.rs
+}
+plant_ps_font_box_is_an_array() {
+  sed -i 's/^        ("FontBBox", Object::procedure(bounds)),$/        ("FontBBox", Object::array(bounds)),/' crates/ps-lang/src/fonts.rs
+}
+plant_ps_failed_image_goes_on() {
+  sed -i '/if matches!(frame, Frame::Image(_)) {/,/^            }$/s/self\.graphics\.page\.end_image();/self.graphics.page.samples(\&[]);/' crates/ps-lang/src/machine.rs
+}
