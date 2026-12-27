@@ -121,7 +121,9 @@ pub(crate) struct Graphics<'d> {
     /// Pages that were shown.
     pub(crate) shown: u32,
     /// The page's size is the document's own, as an EPS file's, and not the program's to set.
-    pub(crate) is_fixed: bool,
+    is_fixed: bool,
+    /// How pages that stand are turned.
+    turn: Turn,
     /// The current path and its box, while one of an operand is in their place.
     pub(crate) aside: Option<(Rc<Counted>, Option<[f64; 4]>)>,
     then: Option<Then>,
@@ -176,6 +178,7 @@ impl<'d> Graphics<'d> {
             ledger,
             shown: 0,
             is_fixed,
+            turn: sheet.turn,
             aside: None,
             then: None,
         })
@@ -336,8 +339,11 @@ impl<'d> Graphics<'d> {
         }
     }
 
-    pub(crate) fn set_size(&mut self, width: f64, height: f64, turn: Turn) {
+    /// Has pages be of this size, if that is the program's to say. One that stands is turned if the document's comments
+    /// say that it is to be read lying.
+    pub(crate) fn set_size(&mut self, width: f64, height: f64) {
         if !self.is_fixed {
+            let turn = if width < height { self.turn } else { Turn::None };
             self.look.sheet = Sheet { area: [0.0, 0.0, width, height], turn };
         }
     }

@@ -674,8 +674,8 @@ plant_unsafe_crate_unreviewed() {
   sed -i '/^| `gethostname` | /d' docs/dependencies.md
 }
 plant_helper_lockdown_reordered() {
-  sed -i '/^    lockdown::prepare_panics(2);$/d' crates/pdf-render/src/main.rs
-  sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/pdf-render/src/main.rs
+  sed -i '/^    lockdown::prepare_panics(2);$/d' crates/sandbox/src/confined.rs
+  sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/sandbox/src/confined.rs
 }
 plant_frame_before_expose() {
   sed -i 's/^    let (mut shown, mut title) = desk\.render();$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
@@ -686,7 +686,7 @@ plant_dispatcher_reads_past_a_kib() {
 # The check asks about a process that does not exist (pid 0 is never a helper), so it never
 # refuses: a bug clippy cannot see, which only the tests can catch.
 plant_confinement_unchecked() {
-  sed -i 's/^        if !lockdown::is_confined(self.child.id()) {$/        if self.child.id() == 0 \&\& !lockdown::is_confined(self.child.id()) {/' crates/viewer/src/helper.rs
+  sed -i 's/^        if lockdown::is_confined(self\.child\.id()) {$/        if self.child.id() != 0 || lockdown::is_confined(self.child.id()) {/' crates/viewer/src/process.rs
 }
 plant_reply_id_unchecked() {
   sed -i 's/^            Ok(Reply::Rendered { id: got, width: w/            Ok(Reply::Rendered { id: _, width: w/' crates/viewer/src/document.rs
@@ -824,4 +824,24 @@ plant_ps_restore_keeps_the_drawing_state() {
 plant_ps_begin_page_makes_a_page() {
   # What `BeginPage` paints counts as drawn: every program ends with one page too many.
   sed -i '/pub fn forget_marks/,/^    }$/s/self\.has_marks = false;/self.has_marks \&= true;/' crates/ps-page/src/lib.rs
+}
+plant_runner_page_length_believed() {
+  sed -i 's/^        let length = usize::try_from(length)\.ok()\.filter(|l| (1\.\.=PAPER)\.contains(l));$/        let length = usize::try_from(length).ok().filter(|l| (0..=usize::MAX).contains(l));/' crates/viewer/src/runner.rs
+}
+plant_runner_waited_for_ever() {
+  sed -i 's/^            let is_late = self\.patience() == 0;$/            let is_late = self.patience() == i32::MIN;/' crates/viewer/src/runner.rs
+}
+plant_made_page_of_any_kind() {
+  # A page that is not one sound page is shown all the same.
+  sed -i 's/pages: 1, repaired: false, encrypted: false })/.. }) if self.pages < u32::MAX/' crates/viewer/src/document.rs
+}
+plant_program_run_to_its_end_at_once() {
+  # Not one page ahead, but all of them: what nobody looks at is made too.
+  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.saturating_add(2) });$/        making.want(if all || page < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
+}
+plant_eps_box_not_believed() {
+  sed -i 's/^    found\.is_eps = lines\.next()\.is_some_and(/    found.is_eps = lines.next().is_none_or(/' crates/ps-run/src/comments.rs
+}
+plant_wrapping_judged_differently() {
+  sed -i 's/^    let mut rest = window\.strip_prefix(b"\\x04")\.unwrap_or(window);$/    let mut rest = window;/' crates/viewer/src/lib.rs
 }

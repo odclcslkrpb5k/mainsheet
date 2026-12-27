@@ -2,9 +2,11 @@
 //! itself down, the window opened at its final size, and the first page rendered and shown
 //! once (docs/plan.md §7). Then events, each burst handled with at most one render.
 
+use std::time::Duration;
+
 use mainsheet_display::{BACKGROUND, Display};
 
-use crate::clock::Instant;
+use crate::clock::{self, Instant};
 use crate::desk::{Desk, Todo};
 use crate::document::{self, OpenError};
 use crate::hand::Hand;
@@ -16,6 +18,13 @@ use crate::view::{View, opening_window};
 /// never pixels from the helper.
 const PLACEHOLDER: u32 = 0x006b_6b6b;
 const PLACEHOLDER_BORDER: u32 = 0x00c0_4040;
+
+/// Paper.
+const PAPER: u32 = 0x00ff_ffff;
+
+/// How long a program may take to make its first page before the window opens without it: long enough for any simple
+/// drawing, and short enough that nothing seems to be wrong.
+const FIRST_PAGE: Duration = Duration::from_millis(100);
 
 /// The placeholder's border width in pixels.
 const BORDER: u32 = 3;
@@ -32,8 +41,22 @@ pub(crate) struct Options {
 /// What is on screen now, to show again on an expose without rendering again.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Shown {
-    Page { width: u32, height: u32, at: (i32, i32) },
-    Placeholder { width: u32, height: u32, at: (i32, i32) },
+    Page {
+        width: u32,
+        height: u32,
+        at: (i32, i32),
+    },
+    Placeholder {
+        width: u32,
+        height: u32,
+        at: (i32, i32),
+    },
+    /// Empty paper, for a page that is still being made.
+    Paper {
+        width: u32,
+        height: u32,
+        at: (i32, i32),
+    },
 }
 
 fn microseconds(since: Instant) -> u128 {
@@ -66,6 +89,7 @@ pub(crate) fn run(
         Err(OpenError::NotGiven) => return Ok(()),
         Err(e) => return Err(format!("{name}: {e}")),
     };
+    doc.make(1, Some(clock::after(FIRST_PAGE))).map_err(|e| format!("{name}: {e}"))?;
     let opened = microseconds(started);
     let first = doc.size(0);
     let (sw, sh) = display.screen_size();
@@ -84,6 +108,8 @@ pub(crate) fn run(
         layers: None,
         trail: Trail::default(),
         pull: None,
+        to_end: false,
+        note: String::new(),
         asker,
         name,
     };
@@ -98,8 +124,9 @@ pub(crate) fn run(
         while let Some(event) = display.next_event().map_err(|e| e.to_string())? {
             desk.handle(event, &mut todo);
         }
+        desk.advance(&mut todo);
         desk.search(&mut todo);
-        let Todo { rerender, exposed: expose, represent, quit, copy, trouble } =
+        let Todo { rerender, exposed: expose, represent, retitle, quit, copy, trouble } =
             std::mem::take(&mut todo);
         if quit {
             desk.doc.close();
@@ -108,8 +135,10 @@ pub(crate) fn run(
         let trouble = trouble.or_else(|| desk.copy(copy?, &mut display).err());
         if rerender {
             (shown, title) = desk.render();
+        } else if retitle {
+            title = desk.title();
         }
-        if desk.hand.look(&desk.view, &mut desk.doc) || rerender || trouble.is_some() {
+        if desk.hand.look(&desk.view, &mut desk.doc) || rerender || retitle || trouble.is_some() {
             let leads = || desk.hand.leads_to();
             set_title(&mut display, &trouble.or_else(leads).unwrap_or(title.clone()))?;
         }
@@ -154,9 +183,9 @@ fn show(display: &mut Display, shown: Shown) -> Result<(), String> {
     let (window_w, window_h) = display.size();
     let (window_w, window_h) = (i32::from(window_w), i32::from(window_h));
     let (width, height, (left, top)) = match shown {
-        Shown::Page { width, height, at } | Shown::Placeholder { width, height, at } => {
-            (width, height, at)
-        }
+        Shown::Page { width, height, at }
+        | Shown::Placeholder { width, height, at }
+        | Shown::Paper { width, height, at } => (width, height, at),
     };
     let right = left.saturating_add(i32::try_from(width).unwrap_or(i32::MAX));
     let bottom = top.saturating_add(i32::try_from(height).unwrap_or(i32::MAX));
@@ -170,6 +199,9 @@ fn show(display: &mut Display, shown: Shown) -> Result<(), String> {
     display.fill(BACKGROUND, &around).map_err(|e| e.to_string())?;
     match shown {
         Shown::Page { .. } => display.present(width, height, left, top).map_err(|e| e.to_string()),
+        Shown::Paper { .. } => {
+            display.fill(PAPER, &[(left, top, width, height)]).map_err(|e| e.to_string())
+        }
         Shown::Placeholder { .. } => {
             let edge = i32::try_from(BORDER).unwrap_or(0);
             let inner = |v: u32| v.saturating_sub(2 * BORDER);

@@ -8,11 +8,13 @@ set -euo pipefail
 IFS=$'\n\t'
 cd "$(dirname "$0")/.."
 target_dir=${CARGO_TARGET_DIR:-target}
-viewer=$target_dir/release/mainsheet-pdf
+viewers=$target_dir/release
 helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 fail() { printf 'ttff-check: %s\n' "$*" >&2; exit 1; }
-[[ -x $viewer && -x $helper ]] || fail "build the release first (the gate's release build step)"
-for doc in corpus/raster/caps.pdf corpus/raster/many-shapes.pdf corpus/raster/rotate-90.pdf; do
+[[ -x $viewers/mainsheet-pdf && -x $viewers/mainsheet-ps && -x $helper && -x ${helper%/*}/mainsheet-ps-run ]] || fail "build the release first (the gate's release build step)"
+for doc in corpus/raster/caps.pdf corpus/raster/many-shapes.pdf corpus/raster/rotate-90.pdf \
+  corpus/fixtures/drawing.eps; do
+  case $doc in *.pdf) viewer=$viewers/mainsheet-pdf ;; *) viewer=$viewers/mainsheet-ps ;; esac
   [[ -f $doc ]] || fail "no fixture $doc"
   # Longer than tools/xrun waits for the window manager, so that what it says of that is seen.
   out=$(timeout 90 tools/xrun "$viewer" --helper "$helper" --trace --exit-after-first-frame "$doc" 2>&1) ||

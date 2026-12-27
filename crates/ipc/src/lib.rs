@@ -26,6 +26,8 @@
 //! lockdown and sends [`Request::Go`]; the helper opens the document and sends
 //! [`Reply::Opened`] or [`Reply::Refused`]; then requests and replies alternate, one at a time.
 
+pub mod run;
+
 use std::fmt;
 
 /// The size of every frame: a 4-byte header and seven 4-byte words. Small enough to read and

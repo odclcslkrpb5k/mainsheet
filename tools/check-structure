@@ -70,21 +70,21 @@ for dir in crates/*/; do
   fi
 done
 
-# 3b. Every product crate the render helper links has its panics listed (tools/panic-crates.txt):
+# 3b. Every product crate a confined program links has its panics listed (tools/panic-crates.txt):
 #     the tool cannot know of one that is missing.
 while IFS= read -r name; do
   grep -qE "^$name( |\$)" tools/panic-crates.txt || bad "tools/panic-crates.txt: $name is not listed"
-done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render \
+done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render -p mainsheet-ps-run \
   --prefix none --format '{p}' | sed -nE 's/^(mainsheet-[^ ]+) v.*/\1/p' | sort -u)
 
 # 4. unsafe: `unsafe_code` is deny, so each exception needs an #[expect]; there are exactly as many
 #    as listed here, all in these files, and no unsafe code anywhere else (docs/plan.md §4).
 # The proof's one `unsafe` is its call of sys::close_inherited, whose contract only main can vouch for.
-unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox-proof/src/main.rs
-  crates/pdf-render/src/main.rs)
-# One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts. The
-# render helper's one is its close_inherited, around mapping the framebuffer.
-expected_exceptions=5
+unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox/src/confined.rs
+  crates/sandbox-proof/src/main.rs crates/pdf-render/src/main.rs crates/ps-run/src/main.rs)
+# One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts. The start that the
+# confined programs share has its close_inherited, and each of them the call of that start.
+expected_exceptions=7
 exceptions=$(code_grep '\bunsafe_code\b' crates/*/src crates/*/tests | grep -v '^crates/lint-canary/' |
   grep -v 'forbid(unsafe_code)' || true)
 count=$(grep -c . <<<"$exceptions" || true)
@@ -145,7 +145,7 @@ done
 #     that tie it to its viewer; x11rb is named only by the display crate and the probe tool, and the
 #     toolkit only by the program that asks.
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
-viewers=(mainsheet-pdf) helpers=(mainsheet-pdf-render)
+viewers=(mainsheet-pdf mainsheet-ps) helpers=(mainsheet-pdf-render mainsheet-ps-run)
 for viewer in "${viewers[@]}"; do
   leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
@@ -243,8 +243,13 @@ lockdown_order() {
 steps="prepare check_descriptors set_not_dumpable prepare_panics confine"
 [[ "$(lockdown_order crates/sandbox-proof/src/main.rs)" == "close_inherited $steps" ]] ||
   bad "crates/sandbox-proof: lockdown steps out of order: $(lockdown_order crates/sandbox-proof/src/main.rs)"
-[[ "$(lockdown_order crates/pdf-render/src/main.rs)" == "close_inherited close_inherited $steps" ]] ||
-  bad "crates/pdf-render: lockdown steps out of order: $(lockdown_order crates/pdf-render/src/main.rs)"
+[[ "$(lockdown_order crates/sandbox/src/confined.rs)" == "close_inherited close_inherited $steps" ]] ||
+  bad "crates/sandbox: lockdown steps out of order: $(lockdown_order crates/sandbox/src/confined.rs)"
+# And the programs that are confined start no other way.
+for helper in "${helpers[@]}"; do
+  grep -qE '^    unsafe \{ confined::run\(&ARENA, serve\) \}$' "crates/${helper#mainsheet-}/src/main.rs" ||
+    bad "$helper does not start by confined::run"
+done
 
 # 8. CD-9, in the tests, which the gate's "explained constants" step passes over: a constant
 #    initialised from a literal says what the value is and why, in a comment above it; one comment

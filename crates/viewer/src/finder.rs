@@ -18,6 +18,7 @@ const WORD_EVERY: u32 = 100;
 #[derive(Debug, Clone, Copy)]
 struct Scan {
     page: u32,
+    /// No more than there are pages, but how many that is may not be known yet.
     left: u32,
     back: bool,
 }
@@ -71,7 +72,7 @@ impl Finder {
                 ("find", wanted) => {
                     wanted.clone_into(&mut self.wanted);
                     self.places.clear();
-                    self.scan = Some(Scan { page: showing, left: pages, back: false });
+                    self.scan = Some(Scan { page: showing, left: u32::MAX, back: false });
                     Step::Marks
                 }
                 ("next", _) => self.next(false, showing, pages),
@@ -94,7 +95,7 @@ impl Finder {
             return self.go(next);
         }
         let page = if on_page { beside(showing, back, pages) } else { showing };
-        self.scan = Some(Scan { page, left: pages, back });
+        self.scan = Some(Scan { page, left: u32::MAX, back });
         Step::Nothing
     }
 
@@ -108,7 +109,12 @@ impl Finder {
 
     /// Searches one more page, if one waits.
     pub(crate) fn step(&mut self, doc: &mut Document) -> Step {
+        // Around the ends of the document only once it has an end.
+        if doc.is_growing() {
+            return Step::Nothing;
+        }
         let Some(Scan { page, left, back }) = self.scan.take() else { return Step::Nothing };
+        let left = left.min(doc.pages());
         if left == 0 {
             self.places.clear();
             self.window.tell("not found\n".to_owned());

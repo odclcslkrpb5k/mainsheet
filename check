@@ -126,8 +126,8 @@ fuzz_checks() {
 
 release_build() {
   cargo build --release --locked --workspace --exclude mainsheet-lint-canary
-  # The render helper ships as static musl (docs/plan.md §7).
-  cargo build --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render
+  # The confined programs ship as static musl (docs/plan.md §7).
+  cargo build --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run
 }
 
 committable_tree() {
@@ -157,6 +157,7 @@ step "release build" release_build
 step "dispatcher" tools/test-dispatcher
 step "time to first frame (counters, under Xvfb)" tools/ttff-check
 step "keys and mouse (under Xvfb)" tools/window-check
+step "a program's pages (under Xvfb)" tools/ps-check
 step "asking for a password (under Xvfb)" tools/ask-check
 step "panic and overflow behaviour (CP-3)" tools/cp3
 step "sandbox proof (glibc and static musl)" tools/sandbox-proof

@@ -22,7 +22,8 @@
 # parts of 256 KiB, and for a dash pattern. The graphics state: paths, which are counted together, one million segments of
 # 56 bytes; and what geometry hands back, which has a most of its own (half a million points). Outlines
 # made from paths: std's sorts, by total_cmp, which is a total order (panic_on_ord_violation), its BTreeMap, and its
-# chunk_by, whose split lies within the slice. rotate_right in `roll`: by the remainder of the length. The additions in
+# chunk_by, whose split lies within the slice. The runner: as the language, whose
+# memory limits lie below its heap. rotate_right in `roll`: by the remainder of the length. The additions in
 # iterators and `join`, `from_digit` with a base of 2 to 36, and std's BTreeMap and BTreeSet as before.
 #
 # Reviewed 2026-12-26, layers that are switched: all inside std's BTreeMap and BTreeSet (inserting, cloning, dropping)
@@ -989,6 +990,8 @@ mainsheet-ps-page: mainsheet_ps_page::number::put::<6> -> alloc::raw_vec::handle
 mainsheet-ps-page: mainsheet_ps_page::number::put_digits -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
 mainsheet-ps-page: mainsheet_ps_page::number::put_int -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-page: mainsheet_ps_page::scaled_dash -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-run: <mainsheet_ps_run::Run>::new -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-ps-run: <mainsheet_ps_run::comments::Found>::note -> alloc::raw_vec::handle_error (through <core::str::iter::SplitWhitespace as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-raster: <[mainsheet_raster::outline::Edge] as core::ops::index::IndexMut<core::ops::range::RangeFrom<usize>>>::index_mut -> core::slice::index::slice_index_fail (through <core::ops::range::RangeFrom as core::slice::index::SliceIndex>::index_mut)
 mainsheet-raster: <[mainsheet_raster::outline::Edge]>::split_at_mut -> core::panicking::panic_fmt
 mainsheet-raster: <mainsheet_raster::coverage::Cell as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_raster::coverage::Cell]>::sort_unstable_by_key<i64, <mainsheet_raster::coverage::Rasterizer>::sweep::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
@@ -1006,6 +1009,8 @@ mainsheet-raster: mainsheet_raster::outline::intersection -> core::option::unwra
 mainsheet-raster: mainsheet_raster::outline::intersection -> core::panicking::panic_fmt (through <[f64]>::sort_by)
 mainsheet-raster: mainsheet_raster::outline::intersection -> core::slice::index::slice_index_fail (through <[f64]>::sort_by)
 mainsheet-raster: mainsheet_raster::outline::intersection -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[f64]>::sort_by)
+mainsheet-sandbox: mainsheet_sandbox::confined::arguments -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-sandbox: mainsheet_sandbox::confined::arguments -> alloc::raw_vec::handle_error (through <core::iter::adapters::skip::Skip as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through alloc::fmt::format)

@@ -114,6 +114,7 @@ dependencies = [
  "mainsheet-pdf-syntax",
  "mainsheet-ps-lang",
  "mainsheet-ps-page",
+ "mainsheet-ps-run",
 ]
 
 [[package]]
@@ -176,7 +177,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-ps-run"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-ps-lang",
+ "mainsheet-ps-page",
+ "mainsheet-sandbox",
+]
+
+[[package]]
 name = "mainsheet-raster"
+version = "0.1.0"
+
+[[package]]
+name = "mainsheet-sandbox"
 version = "0.1.0"
 
 [[package]]

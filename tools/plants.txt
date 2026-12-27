@@ -151,7 +151,7 @@ installer_ignores_signature|install (signed release, into a throwaway prefix, an
 viewer_links_raster|structure|mainsheet-pdf links document code: mainsheet-raster
 x11rb_outside_display|structure|crates/viewer/Cargo.toml: only crates/display may use x11rb
 unsafe_crate_unreviewed|structure|reviewed-unsafe lists .*, linked with unsafe: .*gethostname
-helper_lockdown_reordered|structure|crates/pdf-render: lockdown steps out of order
+helper_lockdown_reordered|structure|crates/sandbox: lockdown steps out of order
 frame_before_expose|time to first frame (counters, under Xvfb)|2 frames presented, not 1
 dispatcher_reads_past_a_kib|dispatcher|%PDF- past the first KiB was accepted
 confinement_unchecked|tests|a_helper_that_is_not_confined_is_never_given_the_go_ahead
@@ -253,3 +253,9 @@ ps_paths_not_counted|tests|what_grows_for_ever_meets_a_limit
 ps_page_copies_free|tests|copies_cost_more_the_more_there_are
 ps_restore_keeps_the_drawing_state|tests|each_program_leaves_what_the_reference_says
 ps_begin_page_makes_a_page|tests|pages_are_made_where_the_program_says
+runner_page_length_believed|tests|a_runner_that_misbehaves_costs_only_the_pages_to_come
+runner_waited_for_ever|tests|a_runner_that_misbehaves_costs_only_the_pages_to_come
+made_page_of_any_kind|tests|a_made_page_is_trusted_no_further_than_a_document
+program_run_to_its_end_at_once|a program's pages (under Xvfb)|at the first page the title is
+eps_box_not_believed|tests|comments_say_how_large_a_page_is
+wrapping_judged_differently|tests|a_file_is_judged_alike_everywhere

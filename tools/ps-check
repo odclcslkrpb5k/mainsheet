@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Gate step: the window on a document that is a program, with the release programs, under Xvfb:
+#   ./dev tools/ps-check
+# 1. the title says that there may be more pages (`1/2+`), for the program runs only one page ahead; End has it run
+#    to its end, shows the last page, and the title knows how many there are;
+# 2. a program that is slow to make its first page has its window at once, with empty paper, and its page when it is
+#    done; one that never ends its second page keeps nobody from looking at the first, or from leaving.
+# What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
+set -euo pipefail
+IFS=$'\n\t'
+cd "$(dirname "$0")/.."
+target_dir=${CARGO_TARGET_DIR:-target}
+viewer=$target_dir/release/mainsheet-ps
+helper=$target_dir/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+probe=$target_dir/release/mainsheet-probe
+# The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
+dash='.*'
+fail() { printf 'ps-check: %s\n' "$*" >&2; exit 1; }
+if [[ "${1:-}" != --inside ]]; then
+  [[ -x $viewer && -x $helper && -x ${helper%/*}/mainsheet-ps-run && -x $probe ]] || fail "build the release first (the gate's release build step)"
+  timeout 100 tools/xrun "$0" --inside
+  exit
+fi
+
+# Until COMMAND succeeds, for 10 s.
+await() {
+  local end=$((SECONDS + 10))
+  until "$@"; do ((SECONDS < end)) || return 1; done
+}
+said=$(mktemp)
+# Opens DOCUMENT, and finds its window.
+show() {
+  "$viewer" --helper "$helper" "corpus/fixtures/$1" >"$said" 2>&1 &
+  window=$(timeout 30 xdotool search --sync --onlyvisible --name "^$1" | tail -n1)
+  [[ -n $window ]] || fail "$1: no window: $(cat "$said")"
+}
+title() { xdotool getwindowname "$window"; }
+says() { [[ $(title) =~ $1 ]]; }
+# Whether the middle of the window is of the colour RRGGBB.
+is() {
+  local WIDTH=0 HEIGHT=0 X=0 Y=0
+  xdotool windowraise "$window"
+  eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(WIDTH|HEIGHT)=[0-9]+$')"
+  xdotool mousemove --window "$window" $((WIDTH / 2)) $((HEIGHT / 2))
+  eval "$(xdotool getmouselocation --shell | grep -E '^(X|Y)=[0-9]+$')"
+  [[ $("$probe" pixels "$X,$Y") == "$1" ]]
+}
+
+show pages.ps
+await is 0000cc || fail "the first page does not show: $(title)"
+await says "^pages.ps $dash 1/2\\+ $dash [0-9]+%\$" || fail "at the first page the title is: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key Next
+await says " 2/3\\+ " || fail "at the second page the title is: $(title)"
+is 0000cc || fail "the second page does not show"
+xdotool key End
+await says " 7/7 $dash [0-9]+%\$" || fail "at the last page the title is: $(title)"
+await is cc0000 || fail "the last page does not show"
+xdotool key Home
+await says " 1/7 " || fail "back at the first page the title is: $(title)"
+await is 0000cc || fail "the first page does not show again"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+
+show slow.ps
+await says "being drawn" || fail "while the page is being made the title is: $(title)"
+is ffffff || fail "a page that is being made is not empty paper"
+await is 009900 || fail "the page does not show when it is made: $(title)"
+await says "^slow.ps $dash 1/1\\+ $dash [0-9]+%\$" || fail "while the second is being made the title is: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key plus
+await says " 125%\$" || says " [0-9]+%\$" || fail "the window does not answer while the program runs: $(title)"
+start=$(date +%s%N)
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+took=$((($(date +%s%N) - start) / 1000000))
+((took < 2000)) || fail "it took $took ms to leave while the program ran"
+# By the name the kernel keeps, 15 characters: a command line that builds them has their names too.
+! pgrep -x 'mainsheet-ps-ru|mainsheet-pdf-r' >/dev/null || fail "a confined program outlived its viewer"
+rm "$said"
+printf 'ps-check: pages come as they are made, and a slow program keeps nobody waiting\n'

@@ -119,6 +119,19 @@ pub struct Sheet {
     pub turn: Turn,
 }
 
+impl Sheet {
+    /// Its width and height as it is shown, in points.
+    #[must_use]
+    pub fn shown(&self) -> (f64, f64) {
+        let [left, bottom, right, top] = self.area;
+        let (width, height) = (right - left, top - bottom);
+        match self.turn {
+            Turn::None | Turn::Half => (width, height),
+            Turn::Quarter | Turn::ThreeQuarters => (height, width),
+        }
+    }
+}
+
 /// Quarter turns clockwise when the page is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Turn {

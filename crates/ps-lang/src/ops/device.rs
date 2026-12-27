@@ -1,8 +1,6 @@
 //! Pages and the page device (§6; docs/plan-postscript.md §6): what a program sets decides the size of its pages, and its
 //! procedures for the beginning and the end of a page are run.
 
-use mainsheet_ps_page::Turn;
-
 use super::put;
 use crate::error::Error;
 use crate::machine::{Done, Frame, Machine};
@@ -91,6 +89,36 @@ pub(super) fn initial(memory: &mut Memory, width: f64, height: f64) -> Result<Di
     Ok(device)
 }
 
+/// Paper by the names of the procedures that printers have for it (they are in no list of operators, but in every
+/// printer's `userdict`), in points.
+const PAPERS: [(&str, i32, i32); 13] = [
+    ("letter", 612, 792),
+    ("lettersmall", 612, 792),
+    ("legal", 612, 1008),
+    ("ledger", 1224, 792),
+    ("11x17", 792, 1224),
+    ("note", 612, 792),
+    ("a3", 842, 1191),
+    ("a4", 595, 842),
+    ("a4small", 595, 842),
+    ("a5", 420, 595),
+    ("a6", 297, 420),
+    ("b4", 729, 1032),
+    ("b5", 516, 729),
+];
+
+/// Defines those names in `user`: each `{<< /PageSize [WIDTH HEIGHT] >> setpagedevice}`, with the dictionary made once.
+pub(super) fn papers(memory: &mut Memory, user: DictId) -> Result<(), Error> {
+    for (name, width, height) in PAPERS {
+        let size = Object::array(memory.array(&[Object::Int(width), Object::Int(height)], false)?);
+        let request = memory.new_dict(1, false)?;
+        put(memory, request, PAGE_SIZE, size)?;
+        let body = memory.array(&[Object::dict(request), operator("setpagedevice")], false)?;
+        put(memory, user, name, Object::procedure(body))?;
+    }
+    Ok(())
+}
+
 fn entry(m: &mut Machine<'_>, name: &str) -> Result<Option<Object>, Error> {
     let key = Object::name(m.memory.name(name.as_bytes())?);
     Ok(m.memory.get(m.graphics.look.device, key))
@@ -150,7 +178,7 @@ fn set_device(m: &mut Machine<'_>) -> Done {
     m.memory.set_dict_access(device, Access::ReadOnly)?;
     m.graphics.look.device = device;
     m.graphics.look.nowhere = false;
-    m.graphics.set_size(width, height, Turn::None);
+    m.graphics.set_size(width, height);
     m.graphics.page.begin();
     m.graphics.reset()?;
     m.push_frame(Frame::One(operator("%beginpage")))?;

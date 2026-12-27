@@ -27,6 +27,10 @@ const OTHERS: Tint = Tint { colour: 0x00ff_e000, opacity: 100 };
 /// and leaves time to draw it.
 const PULL_EVERY: Duration = Duration::from_millis(25);
 
+/// What is said of a page that a program is still to make, and of a program that has made none.
+const NOT_YET: &str = " — being drawn";
+const NO_PAGES: &str = "the program draws no page";
+
 /// What a burst of events leaves to be done, once for all of them.
 #[derive(Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "separate things to do, any of them together")]
@@ -36,6 +40,8 @@ pub(crate) struct Todo {
     pub(crate) exposed: bool,
     /// What is marked has changed.
     pub(crate) represent: bool,
+    /// Only the title has.
+    pub(crate) retitle: bool,
     pub(crate) quit: bool,
     /// The selected text goes there.
     pub(crate) copy: Option<Owned>,
@@ -53,6 +59,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) trail: Trail,
     /// When a selection past the window's edge next brings more of the page in.
     pub(crate) pull: Option<Instant>,
+    /// The last page is to show, and there may be more to come.
+    pub(crate) to_end: bool,
+    /// What there is to say about the page that shows.
+    pub(crate) note: String,
     /// `mainsheet-ask`, and the name of the document.
     pub(crate) asker: &'a Path,
     pub(crate) name: &'a str,
@@ -121,6 +131,7 @@ impl Desk<'_> {
             Key::ZoomFit => Action::ZoomFit,
         };
         let Self { doc, view, hand, trail, .. } = self;
+        self.to_end = act == Action::LastPage;
         let from = view.place();
         view.act(act, doc.size(view.page()));
         if matches!(act, Action::FirstPage | Action::LastPage) {
@@ -194,6 +205,32 @@ impl Desk<'_> {
         Ok(())
     }
 
+    /// Takes what a program has made of its pages meanwhile, and has it go on: one page ahead of the reader, or to its end
+    /// for a search and for the last page.
+    pub(crate) fn advance(&mut self, todo: &mut Todo) {
+        let page = usize::try_from(self.view.page()).unwrap_or(usize::MAX);
+        let all = self.to_end || self.finder.as_ref().is_some_and(Finder::is_searching);
+        let Some(making) = self.doc.making() else { return };
+        // The one that shows, and the one after it.
+        making.want(if all { usize::MAX } else { page.saturating_add(2) });
+        if !making.advance() {
+            return;
+        }
+        let was_missing =
+            page >= usize::try_from(self.view.pages()).unwrap_or(0) || self.note == NOT_YET;
+        self.view.set_pages(self.doc.pages());
+        if self.to_end {
+            let size = self.doc.size(self.view.page());
+            self.view.act(Action::LastPage, size);
+        }
+        let is_other = usize::try_from(self.view.page()).unwrap_or(usize::MAX) != page;
+        todo.rerender |= was_missing || is_other;
+        todo.retitle = true;
+        if !self.doc.is_growing() && self.doc.pages() == 0 {
+            todo.trouble = Some(format!("{} — {NO_PAGES}", self.name));
+        }
+    }
+
     /// Searches one more page, if a search is under way.
     pub(crate) fn search(&mut self, todo: &mut Todo) {
         if let Some(finder) = &mut self.finder {
@@ -231,27 +268,40 @@ impl Desk<'_> {
     /// Renders the current page into the framebuffer (or decides on a placeholder), to be put on the
     /// screen; and the title that goes with it.
     pub(crate) fn render(&mut self) -> (Shown, String) {
-        let Self { doc, view, name, .. } = self;
+        let Self { doc, view, .. } = self;
         let page = view.page();
         let size = doc.size(page);
         let Layout { dpi_milli, viewport, dest } = view.layout(size);
-        let (number, pages) = (page.saturating_add(1), view.pages());
-        let position = format!("{name} — {number}/{pages} — {}%", view.percent(size));
-        match doc.render(page, dpi_milli, viewport) {
+        let (_, _, width, height) = viewport;
+        let placeholder = Shown::Placeholder { width, height, at: dest };
+        let (shown, note) = match doc.render(page, dpi_milli, viewport) {
             Outcome::Rendered { width, height, features } => {
                 let note = crate::describe(&features);
                 let note = note.map_or_else(String::new, |n| format!(" ({n})"));
-                (Shown::Page { width, height, at: dest }, format!("{position}{note}"))
+                (Shown::Page { width, height, at: dest }, note)
             }
-            Outcome::Failed(why) => (
-                Shown::Placeholder { width: viewport.2, height: viewport.3, at: dest },
-                format!("{position} — this page cannot be drawn ({why:?})"),
-            ),
-            Outcome::Poisoned(why) => (
-                Shown::Placeholder { width: viewport.2, height: viewport.3, at: dest },
-                format!("{position} — this page could not be drawn: {why}"),
-            ),
-        }
+            Outcome::Failed(why) => {
+                (placeholder, format!(" — this page cannot be drawn ({why:?})"))
+            }
+            Outcome::Poisoned(why) => {
+                (placeholder, format!(" — this page could not be drawn: {why}"))
+            }
+            Outcome::NotYet => (Shown::Paper { width, height, at: dest }, NOT_YET.to_owned()),
+        };
+        self.note = note;
+        (shown, self.title())
+    }
+
+    /// The document's name, where in it the reader is, and what there is to say about that.
+    pub(crate) fn title(&mut self) -> String {
+        let Self { doc, view, name, note, .. } = self;
+        let page = view.page();
+        let size = doc.size(page);
+        let (number, pages) = (page.saturating_add(1), view.pages());
+        // There may be more, or there would have been.
+        let more = if doc.is_growing() { "+" } else { "" };
+        let trouble = doc.trouble().map_or_else(String::new, |why| format!(" — {why}"));
+        format!("{name} — {number}/{pages}{more} — {}%{note}{trouble}", view.percent(size))
     }
 
     /// Marks what is selected and what was found, over the page as it was just shown.
@@ -295,18 +345,23 @@ impl Desk<'_> {
         let contents = self.contents.as_ref().map_or(-1, Contents::fd);
         let finder = self.finder.as_ref().map_or(-1, Finder::fd);
         let layers = self.layers.as_ref().map_or(-1, Layers::fd);
-        let mut fds = [display.fd(), contents, finder, layers].map(|fd| PollFd {
+        // One that has pages to make is heard too, and has to answer in time.
+        let growing = self.doc.is_growing();
+        let (made, slice) = self.doc.making().map_or((-1, -1), |m| (m.fd(), m.patience()));
+        let mut fds = [display.fd(), contents, finder, layers, made].map(|fd| PollFd {
             fd,
             events: POLLIN,
             revents: 0,
         });
-        let searching = self.finder.as_ref().is_some_and(Finder::is_searching);
-        let patience = self.pull(todo);
+        let searching = !growing && self.finder.as_ref().is_some_and(Finder::is_searching);
+        // The shorter of the two, where below zero is for ever.
+        let pull = self.pull(todo);
+        let patience = if pull < 0 || (0..pull).contains(&slice) { slice } else { pull };
         match sys::poll(&mut fds, if searching { 0 } else { patience }) {
             Ok(_) | Err(sys::Errno::EINTR) => {}
             Err(e) => return Err(e.to_string()),
         }
-        let [_, contents, finder, layers] = fds.map(|fd| fd.revents != 0);
+        let [_, contents, finder, layers, _] = fds.map(|fd| fd.revents != 0);
         if let Some(window) = self.contents.as_mut().filter(|_| contents) {
             match window.hear() {
                 Said::Place(Some(place)) => {

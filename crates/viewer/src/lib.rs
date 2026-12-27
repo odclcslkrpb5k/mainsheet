@@ -39,8 +39,10 @@ mod hand;
 mod helper;
 mod image;
 mod layers;
+mod process;
 mod render;
 mod run;
+mod runner;
 mod trail;
 mod view;
 
@@ -76,6 +78,15 @@ pub fn check(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> 
     check::run(spec, bytes.to_vec(), dpi)
 }
 
+/// Opens `bytes`; the pages of a program are all made first.
+fn opened(spec: Spec, bytes: &[u8]) -> Result<Document, String> {
+    let mut doc = document::start(spec, bytes)
+        .and_then(document::Pending::finish)
+        .map_err(|e| e.to_string())?;
+    doc.make(usize::MAX, None).map_err(|e| e.to_string())?;
+    Ok(doc)
+}
+
 /// The links at `places` of page `page` (from 0), each in points from its top left as shown, as the
 /// window finds them through `spec`'s helper.
 ///
@@ -87,8 +98,7 @@ pub fn links(
     page: u32,
     places: &[(f64, f64)],
 ) -> Result<Vec<Option<Link>>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
-    let mut doc = opened.map_err(|e| e.to_string())?;
+    let mut doc = opened(spec, bytes)?;
     let found = places.iter().map(|at| doc.link_at(page, *at)).collect();
     doc.close();
     Ok(found)
@@ -106,8 +116,7 @@ pub fn select(
     from: (f64, f64),
     to: (f64, f64),
 ) -> Result<Option<(Vec<Bounds>, String)>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
-    let mut doc = opened.map_err(|e| e.to_string())?;
+    let mut doc = opened(spec, bytes)?;
     let part = doc.select(page, from, to, mainsheet_ipc::Unit::Letters);
     let text = part.as_ref().and_then(|part| doc.selected(page, part));
     doc.close();
@@ -119,8 +128,7 @@ pub fn select(
 /// # Errors
 /// Why the document cannot be opened.
 pub fn find(spec: Spec, bytes: &[u8], wanted: &str) -> Result<Vec<u32>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
-    let mut doc = opened.map_err(|e| e.to_string())?;
+    let mut doc = opened(spec, bytes)?;
     let found = (0..doc.pages()).map(|page| doc.find(page, wanted)).collect();
     doc.close();
     Ok(found)
@@ -131,8 +139,7 @@ pub fn find(spec: Spec, bytes: &[u8], wanted: &str) -> Result<Vec<u32>, String> 
 /// # Errors
 /// Why the document or its outline cannot be read.
 pub fn outline(spec: Spec, bytes: &[u8]) -> Result<Vec<Entry>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
-    let mut doc = opened.map_err(|e| e.to_string())?;
+    let mut doc = opened(spec, bytes)?;
     let outline = doc.outline();
     doc.close();
     outline
@@ -144,8 +151,7 @@ pub fn outline(spec: Spec, bytes: &[u8]) -> Result<Vec<Entry>, String> {
 /// # Errors
 /// Why the document or its layers cannot be read.
 pub fn layers(spec: Spec, bytes: &[u8], switched: &[(u32, bool)]) -> Result<Vec<Layer>, String> {
-    let opened = document::start(spec, bytes).and_then(document::Pending::finish);
-    let mut doc = opened.map_err(|e| e.to_string())?;
+    let mut doc = opened(spec, bytes)?;
     let done = switched.iter().try_for_each(|(line, shown)| doc.switch(*line, *shown));
     let layers = done.and_then(|()| doc.layers());
     doc.close();
@@ -157,8 +163,12 @@ pub fn layers(spec: Spec, bytes: &[u8], switched: &[(u32, bool)]) -> Result<Vec<
 pub struct Format {
     /// Its name, for messages: "PDF".
     pub name: &'static str,
-    /// Bytes its files carry within their first KiB.
-    pub magic: &'static [u8],
+    /// The viewer's own program name.
+    pub program: &'static str,
+    /// Whether a file is one, by its first bytes.
+    pub is_one: fn(&[u8]) -> bool,
+    /// The program that runs a document and makes its pages, for a format that needs one, found beside the helper.
+    pub runner: Option<&'static str>,
     /// The render helper's program name, found beside the viewer's own.
     pub helper: &'static str,
 }
@@ -174,6 +184,9 @@ const MAGIC_WINDOW: usize = 1024;
 const ARENA_SHARE: u64 = 4;
 const ARENA_MIN_MIB: u64 = 256;
 const ARENA_MAX_MIB: u64 = 4096;
+
+/// The most for a page that a program has made.
+const MADE_PAGE_MIB: u64 = 1024;
 
 /// The one stdout path: the check mode's report.
 #[expect(clippy::disallowed_methods, reason = "the viewer's one output function")]
@@ -334,10 +347,35 @@ fn helper_program(args: &Args, format: Format) -> Result<PathBuf, String> {
     args.helper.clone().map_or_else(|| beside(format.helper), Ok)
 }
 
-/// The magic within the first KiB.
-fn has_magic(bytes: &[u8], magic: &[u8]) -> bool {
+/// Whether a file is a PDF: its mark is within the first KiB, as every reader allows.
+#[must_use]
+pub fn is_pdf(bytes: &[u8]) -> bool {
+    /// What every PDF begins with (ISO 32000-2 §7.5.2); the version follows.
+    const MARK: &[u8] = b"%PDF-";
     let window = bytes.get(..MAGIC_WINDOW).unwrap_or(bytes);
-    !magic.is_empty() && window.windows(magic.len()).any(|w| w == magic)
+    window.windows(MARK.len()).any(|w| w == MARK)
+}
+
+/// Whether a file is PostScript, by its first KiB (docs/plan-postscript.md §6): `%!` at its very beginning, or behind a
+/// Ctrl-D, or behind the header of a printer job; or the binary header of an EPS file from DOS. The runner judges by
+/// the same grammar, and has the last word.
+#[must_use]
+pub fn is_postscript(bytes: &[u8]) -> bool {
+    /// "Universal exit language", which a printer job begins with.
+    const JOB: &[u8] = b"\x1b%-12345X";
+    let window = bytes.get(..MAGIC_WINDOW).unwrap_or(bytes);
+    if window.starts_with(b"\xc5\xd0\xd3\xc6") {
+        return true;
+    }
+    let mut rest = window.strip_prefix(b"\x04").unwrap_or(window);
+    while let Some(job) = rest.strip_prefix(JOB) {
+        rest = job;
+        while rest.starts_with(b"@PJL") {
+            let line = rest.iter().position(|b| *b == b'\n');
+            rest = line.and_then(|at| rest.get(at.saturating_add(1)..)).unwrap_or_default();
+        }
+    }
+    rest.starts_with(b"%!")
 }
 
 /// `--render`: one page as an image file.
@@ -392,8 +430,8 @@ pub fn main(format: Format) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(args) = parse(&args) else {
         warn(&format!(
-            "usage: mainsheet-{} [--check [--dpi N] | --render --output FILE|- [--page N] [--dpi N | --size PX] [--format png|ppm]] [--helper PATH] FILE | --stdin [--name NAME]",
-            format.name.to_lowercase()
+            "usage: {} [--check [--dpi N] | --render --output FILE|- [--page N] [--dpi N | --size PX] [--format png|ppm]] [--helper PATH] FILE | --stdin [--name NAME]",
+            format.program
         ));
         return ExitCode::from(2);
     };
@@ -405,7 +443,7 @@ pub fn main(format: Format) -> ExitCode {
         }
     };
     let name = display_name(&args);
-    if !has_magic(&bytes, format.magic) {
+    if !(format.is_one)(&bytes) {
         if args.check && !args.render {
             say("open: refused: not this format");
             return ExitCode::SUCCESS;
@@ -414,7 +452,13 @@ pub fn main(format: Format) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let spec = match helper_program(&args, format) {
-        Ok(program) => Spec { program, arena_mib: arena_mib(), deadlines: Deadlines::default() },
+        Ok(program) => {
+            let runner = format.runner.map(|name| program.with_file_name(name));
+            // A page that a program made needs no more than this (docs/plan-postscript.md §5).
+            let most = if runner.is_some() { MADE_PAGE_MIB } else { ARENA_MAX_MIB };
+            let arena_mib = arena_mib().min(most);
+            Spec { program, runner, arena_mib, deadlines: Deadlines::default() }
+        }
         Err(e) => {
             warn(&format!("mainsheet: cannot find the render helper: {e}"));
             return ExitCode::FAILURE;

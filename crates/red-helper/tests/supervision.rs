@@ -16,9 +16,16 @@ type Clock = std::time::Instant;
 fn spec() -> Spec {
     let second = Duration::from_secs(1);
     Spec {
+        runner: None,
         program: env!("CARGO_BIN_EXE_mainsheet-red-helper").into(),
         arena_mib: 64,
-        deadlines: Deadlines { ready: second, open: second, render: second, geometry: second },
+        deadlines: Deadlines {
+            ready: second,
+            open: second,
+            render: second,
+            geometry: second,
+            slice: second,
+        },
     }
 }
 
@@ -251,4 +258,62 @@ fn a_lie_about_the_text_is_nothing_selected_and_the_rest_is_made_safe() {
     let honest = (vec![[0.0, 0.0, 1.0, 1.0]], "plain[31m\nnext".to_owned());
     assert_eq!(at(350.0), Some(honest));
     assert_eq!(find(spec(), b"%PDF-red:good", "x"), Ok(vec![2, 0, 0]));
+}
+
+/// The check report for a red runner in `mode`, whose pages go to a red helper.
+fn run_report(mode: &str) -> Vec<String> {
+    let start = Clock::now();
+    let red = spec();
+    let spec = Spec { runner: Some(red.program.clone()), ..red };
+    let lines = check(spec, format!("%!red:{mode}").as_bytes(), 72).unwrap_or_default();
+    assert!(start.elapsed() < Duration::from_secs(15), "{mode}: took {:?}", start.elapsed());
+    lines
+}
+
+/// Whatever a runner does, what it had made before is shown, and the viewer says what happened.
+#[test]
+fn a_runner_that_misbehaves_costs_only_the_pages_to_come() {
+    assert_eq!(
+        run_report("good"),
+        [
+            "open: 2 pages",
+            "page 1: ok 612x792",
+            "page 2: ok 612x792",
+            "summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns"
+        ]
+    );
+    for (mode, why) in [
+        ("too-long", "broke the protocol: a page of no size, or larger than the paper"),
+        ("past-the-paper", "broke the protocol: a page of no size, or larger than the paper"),
+        ("empty-page", "broke the protocol: a page of no size, or larger than the paper"),
+        ("late", "took too long"),
+        ("crash", "was stopped by its sandbox"),
+        ("size-again", "broke the protocol: Size"),
+        ("garbage", "broke the protocol: a spare byte"),
+    ] {
+        let lines = run_report(mode);
+        assert_eq!(lines[..2], ["open: 1 pages", "page 1: ok 612x792"], "{mode}");
+        assert!(
+            lines[2].starts_with("end: the program's runner ") && lines[2].contains(why),
+            "{mode}: {lines:?}"
+        );
+    }
+    let lines = run_report("no-size");
+    assert!(has(&lines, "open: failed: the render helper broke the protocol: NotYet"), "{lines:?}");
+    assert!(has(&run_report("two-answers"), "summary: 3 ok"));
+}
+
+/// Pages that are not as pages are made are not shown, and ones that end their helper cost no more helpers than a
+/// document's would.
+#[test]
+fn a_made_page_is_trusted_no_further_than_a_document() {
+    let lines = run_report("three-in-one");
+    assert!(has(&lines, "page 1: poisoned: the page is not as pages are made"), "{lines:?}");
+    let lines = run_report("crashing-pages");
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("stopped by its sandbox")).count(),
+        3,
+        "{lines:?}"
+    );
+    assert_eq!(lines.iter().filter(|l| l.contains("failed too often")).count(), 3, "{lines:?}");
 }

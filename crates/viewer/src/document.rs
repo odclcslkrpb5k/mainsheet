@@ -1,11 +1,16 @@
 //! A document as the viewer holds it: its sealed bytes, the framebuffer, and the helper that
 //! renders it, started again after a fault, a few times at most. A page whose render ended a
 //! helper is poisoned: it is never asked for again, and shows a placeholder.
+//!
+//! A document that is a program is run by a second one, [`Making`], which makes its pages one after another, each a
+//! document of one page for the helper: it is started anew for the page that is asked about, and there is never more
+//! than one, for all draw into the same framebuffer.
 
 use std::collections::BTreeMap;
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Duration;
 
+use mainsheet_ipc::run::Allowance;
 use mainsheet_ipc::{
     Failure, LayerState, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit,
     feature_names,
@@ -15,11 +20,15 @@ use mainsheet_sandbox::memfd;
 use crate::ask::Password;
 use crate::clock;
 use crate::helper::{Deadlines, Fault, Helper, Spec, Started, sanitize};
+use crate::runner::Making;
 use crate::view::FRAMEBUFFER_SIDE;
 
 /// Helpers started after the first, per document. Each fault poisons the page that caused it,
 /// so a document gets this many before every page left is shown as a placeholder.
 const MAX_RESPAWNS: u32 = 3;
+
+/// What a page says after that.
+const TOO_OFTEN: &str = "the render helper failed too often";
 
 /// Bytes per framebuffer pixel (BGRX).
 const BYTES_PER_PIXEL: usize = 4;
@@ -40,6 +49,8 @@ pub enum OpenError {
     NotGiven,
     /// It needs a password, and nobody could be asked for it.
     CannotAsk(String),
+    /// The program that makes the pages ended before the first; why.
+    NoPages(String),
 }
 
 impl std::fmt::Display for OpenError {
@@ -56,6 +67,7 @@ impl std::fmt::Display for OpenError {
             Self::Setup(e) => write!(f, "cannot set up: {e}"),
             Self::NotGiven => f.write_str("no password was given"),
             Self::CannotAsk(why) => write!(f, "the document needs a password; {why}"),
+            Self::NoPages(why) => write!(f, "there is no page to show: {why}"),
         }
     }
 }
@@ -69,6 +81,8 @@ pub enum Outcome {
     Failed(Failure),
     /// The page ended a helper (now or before); the reason.
     Poisoned(String),
+    /// The program that makes the pages has not come to this one.
+    NotYet,
 }
 
 /// Where a link leads.
@@ -133,7 +147,14 @@ pub(crate) struct Pending {
     spec: Spec,
     sealed: OwnedFd,
     framebuffer: OwnedFd,
-    helper: Helper,
+    reader: Reader,
+}
+
+/// Who reads the document: the render helper, or the program that makes pages for it.
+#[derive(Debug)]
+enum Reader {
+    Helper(Helper),
+    Runner(Making),
 }
 
 /// An open document.
@@ -145,6 +166,9 @@ pub struct Document {
     sealed: OwnedFd,
     framebuffer: OwnedFd,
     helper: Option<Helper>,
+    /// For a document that is run: its pages, and the one the helper has.
+    making: Option<Making>,
+    loaded: Option<u32>,
     respawns: u32,
     pages: u32,
     pub repaired: bool,
@@ -191,9 +215,12 @@ pub(crate) fn start(spec: Spec, bytes: &[u8]) -> Result<Pending, OpenError> {
     let document = memfd::create_sealed(b"mainsheet-document\0", bytes).map_err(setup)?;
     let framebuffer =
         memfd::create_framebuffer(b"mainsheet-framebuffer\0", framebuffer_len()).map_err(setup)?;
-    let helper =
-        Helper::spawn(&spec, document.as_fd(), framebuffer.as_fd()).map_err(OpenError::Fault)?;
-    Ok(Pending { spec, sealed: document, framebuffer, helper })
+    let reader = match &spec.runner {
+        Some(runner) => Making::start(runner, &document, spec.deadlines).map(Reader::Runner),
+        None => Helper::spawn(&spec, document.as_fd(), framebuffer.as_fd()).map(Reader::Helper),
+    };
+    let reader = reader.map_err(OpenError::Fault)?;
+    Ok(Pending { spec, sealed: document, framebuffer, reader })
 }
 
 /// Asks the user for a password: told whether one was tried already, gives one, or `None` when the
@@ -215,7 +242,13 @@ impl Pending {
     /// # Errors
     /// As [`Pending::finish`], and [`OpenError::NotGiven`] or [`OpenError::CannotAsk`].
     pub(crate) fn finish_with(self, mut ask: Option<Asking<'_>>) -> Result<Document, OpenError> {
-        let Self { spec, sealed, framebuffer, mut helper } = self;
+        let Self { spec, sealed, framebuffer, reader } = self;
+        let mut helper = match reader {
+            Reader::Helper(helper) => helper,
+            Reader::Runner(making) => {
+                return Document::run(spec, sealed, framebuffer, making, ask.is_some());
+            }
+        };
         let mut password = Password::default();
         let mut again = false;
         loop {
@@ -223,20 +256,12 @@ impl Pending {
             let why = match helper.open(password.bytes(), ready, open) {
                 Ok(Started::Opened { helper, pages, repaired, encrypted }) => {
                     return Ok(Document {
-                        spec,
                         password,
-                        sealed,
-                        framebuffer,
                         helper: Some(helper),
-                        respawns: 0,
                         pages,
                         repaired,
                         encrypted,
-                        poisoned: BTreeMap::new(),
-                        sizes: BTreeMap::new(),
-                        switched: Vec::new(),
-                        address: None,
-                        next_id: 0,
+                        ..Document::new(spec, sealed, framebuffer)
                     });
                 }
                 Ok(Started::Refused(why)) => why,
@@ -254,9 +279,128 @@ impl Pending {
 }
 
 impl Document {
+    /// One that nothing is known of yet.
+    fn new(spec: Spec, sealed: OwnedFd, framebuffer: OwnedFd) -> Self {
+        Self {
+            spec,
+            password: Password::default(),
+            sealed,
+            framebuffer,
+            helper: None,
+            making: None,
+            loaded: None,
+            respawns: 0,
+            pages: 0,
+            repaired: false,
+            encrypted: false,
+            poisoned: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            switched: Vec::new(),
+            address: None,
+            next_id: 0,
+        }
+    }
+
+    /// One whose pages `making` makes: for a reader, or only for a moment.
+    fn run(
+        spec: Spec,
+        sealed: OwnedFd,
+        framebuffer: OwnedFd,
+        mut making: Making,
+        is_read: bool,
+    ) -> Result<Self, OpenError> {
+        let allowance = if is_read { Allowance::Reading } else { Allowance::Brief };
+        making.begin(allowance).map_err(OpenError::Fault)?;
+        Ok(Self { making: Some(making), ..Self::new(spec, sealed, framebuffer) })
+    }
+
+    /// The pages there are; of a program, those it has made so far.
     #[must_use]
     pub fn pages(&self) -> u32 {
-        self.pages
+        let made = self.making.as_ref().map(|m| u32::try_from(m.pages().len()).unwrap_or(u32::MAX));
+        made.unwrap_or(self.pages)
+    }
+
+    /// Whether there may be more pages than [`Document::pages`] says.
+    pub(crate) fn is_growing(&self) -> bool {
+        self.making.as_ref().is_some_and(Making::is_growing)
+    }
+
+    /// The pages being made, if they are.
+    pub(crate) fn making(&mut self) -> Option<&mut Making> {
+        self.making.as_mut()
+    }
+
+    /// Has a program run until there are `pages`, or to its end if there never are, or until `by`.
+    ///
+    /// # Errors
+    /// [`OpenError::NoPages`] if it has ended without any.
+    pub(crate) fn make(
+        &mut self,
+        pages: usize,
+        by: Option<clock::Instant>,
+    ) -> Result<(), OpenError> {
+        let Some(making) = self.making.as_mut() else { return Ok(()) };
+        making.want(pages);
+        making.wait(by);
+        if making.pages().is_empty() && !making.is_growing() {
+            let why = making.trouble().unwrap_or("the program draws none");
+            return Err(OpenError::NoPages(why.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Why there are no more pages, if something went wrong.
+    pub(crate) fn trouble(&self) -> Option<&str> {
+        self.making.as_ref().and_then(Making::trouble)
+    }
+
+    /// Whether `page` may come yet: there is nothing to ask about it, and nothing wrong with it.
+    fn is_to_come(&self, page: u32) -> bool {
+        self.making.is_some() && page >= self.pages()
+    }
+
+    /// The number of `page` in what the helper has: that is a document of one page, if pages are made.
+    fn within(&self, page: u32) -> u32 {
+        if self.making.is_some() { 0 } else { page }
+    }
+
+    /// Has the helper be one that has `page`, if pages are made: another one is ended first.
+    fn load(&mut self, page: u32) -> Result<(), String> {
+        let Some(making) = &self.making else { return Ok(()) };
+        if self.loaded == Some(page) && self.helper.is_some() {
+            return Ok(());
+        }
+        if let Some(helper) = self.helper.take() {
+            helper.quit();
+        }
+        self.loaded = None;
+        if self.respawns >= MAX_RESPAWNS {
+            return Err(TOO_OFTEN.to_owned());
+        }
+        let bytes = usize::try_from(page).ok().and_then(|page| making.pages().get(page));
+        let bytes = bytes.ok_or("the program has not made this page")?;
+        self.sealed =
+            memfd::create_sealed(b"mainsheet-page\0", bytes).map_err(|e| e.to_string())?;
+        let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd());
+        let Deadlines { ready, open, .. } = self.spec.deadlines;
+        match started.and_then(|helper| helper.open(&[], ready, open)) {
+            // What the page writer makes is a sound PDF of one page: anything else is not from there.
+            Ok(Started::Opened { helper, pages: 1, repaired: false, encrypted: false }) => {
+                self.helper = Some(helper);
+                self.loaded = Some(page);
+                Ok(())
+            }
+            Ok(Started::Opened { helper, .. }) => {
+                helper.quit();
+                Err("the page is not as pages are made".to_owned())
+            }
+            Ok(Started::Refused(_)) => Err("the render helper refused the page".to_owned()),
+            Err(fault) => {
+                self.respawns = self.respawns.saturating_add(1);
+                Err(fault.to_string())
+            }
+        }
     }
 
     #[must_use]
@@ -275,9 +419,10 @@ impl Document {
     /// A helper to ask, starting one if the last ended; `None` once the respawns are spent or
     /// a new one fails to start (the reason is returned).
     fn helper(&mut self) -> Result<&mut Helper, String> {
-        if self.helper.is_none() {
+        // Of a page that is made, the helper is started by `load`.
+        if self.helper.is_none() && self.making.is_none() {
             if self.respawns >= MAX_RESPAWNS {
-                return Err("the render helper failed too often".to_owned());
+                return Err(TOO_OFTEN.to_owned());
             }
             self.respawns = self.respawns.saturating_add(1);
             let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
@@ -313,14 +458,27 @@ impl Document {
     fn ask_of(&mut self, request: Request, by: Duration) -> Result<Reply, String> {
         let reply = self.helper()?.ask(request, clock::after(by));
         reply.map_err(|fault| {
-            self.helper = None;
+            self.lost();
             fault.to_string()
         })
     }
 
+    /// The helper is gone. One that has made pages is started for each anyway, so there each loss counts at once.
+    fn lost(&mut self) {
+        self.helper = None;
+        if self.making.is_some() {
+            self.respawns = self.respawns.saturating_add(1);
+        }
+    }
+
     /// Asks the helper, or poisons `page` with the reason.
     fn ask(&mut self, page: u32, request: Request, by: Duration) -> Result<Reply, String> {
-        if self.helper.is_none() {
+        if self.is_to_come(page) {
+            return Err("the program has not come to this page".to_owned());
+        }
+        if self.making.is_some() {
+            self.load(page).inspect_err(|why| self.poison(page, why.clone()))?;
+        } else if self.helper.is_none() {
             // One that does not start again is not this page's doing.
             self.helper()?;
         }
@@ -335,6 +493,7 @@ impl Document {
     fn broken(&mut self, what: &str) -> String {
         if let Some(helper) = self.helper.take() {
             helper.quit();
+            self.lost();
         }
         Fault::Protocol(what.to_owned()).to_string()
     }
@@ -362,6 +521,10 @@ impl Document {
     /// Why the helper could not say.
     pub fn outline(&mut self) -> Result<Vec<Entry>, String> {
         let mut entries = Vec::new();
+        // Made pages have none, nor layers or links: they are not even asked.
+        if self.making.is_some() {
+            return Ok(entries);
+        }
         // The first answer has the whole outline read; all of them together may take as long as a page.
         let by = clock::after(self.spec.deadlines.render);
         for entry in 0..MAX_ENTRIES {
@@ -392,6 +555,9 @@ impl Document {
     /// Why the helper could not say.
     pub fn layers(&mut self) -> Result<Vec<Layer>, String> {
         let mut layers = Vec::new();
+        if self.making.is_some() {
+            return Ok(layers);
+        }
         let by = clock::after(self.spec.deadlines.render);
         for line in 0..MAX_LAYERS {
             let left = clock::remaining_ms(by).ok_or("the layers take too long to read")?;
@@ -434,13 +600,18 @@ impl Document {
         if self.poisoned.contains_key(&page) {
             return FALLBACK_PAGE;
         }
-        let size = match self.ask(page, Request::Geometry { page }, self.spec.deadlines.geometry) {
+        if self.is_to_come(page) {
+            return self.making.as_ref().map_or(FALLBACK_PAGE, Making::promised);
+        }
+        let at = self.within(page);
+        let request = Request::Geometry { page: at };
+        let size = match self.ask(page, request, self.spec.deadlines.geometry) {
             Ok(Reply::Geometry { page: p, width_milli, height_milli })
-                if p == page && width_milli > 0 && height_milli > 0 =>
+                if p == at && width_milli > 0 && height_milli > 0 =>
             {
                 (f64::from(width_milli) / 1000.0, f64::from(height_milli) / 1000.0)
             }
-            Ok(Reply::Failed { id, .. }) if id == page => FALLBACK_PAGE,
+            Ok(Reply::Failed { id, .. }) if id == at => FALLBACK_PAGE,
             Ok(other) => {
                 self.protocol_fault(page, &format!("{other:?} for a size"));
                 FALLBACK_PAGE
@@ -453,7 +624,7 @@ impl Document {
 
     /// The link at `(x, y)` of `page`, in points from its top left as shown.
     pub fn link_at(&mut self, page: u32, (x, y): (f64, f64)) -> Option<Link> {
-        if self.poisoned.contains_key(&page) {
+        if self.poisoned.contains_key(&page) || self.making.is_some() {
             return None;
         }
         let request = Request::LinkAt { page, x_milli: milli(x), y_milli: milli(y) };
@@ -499,7 +670,8 @@ impl Document {
         unit: Unit,
     ) -> Option<Part> {
         let spot = |(x, y)| Spot { x_milli: milli(x), y_milli: milli(y) };
-        let request = Request::Select { page, from: spot(from), to: spot(to), unit };
+        let page_there = self.within(page);
+        let request = Request::Select { page: page_there, from: spot(from), to: spot(to), unit };
         let (boxes, len) = self.part(page, request)?;
         Some(Part { boxes, len, from, to, unit })
     }
@@ -519,7 +691,10 @@ impl Document {
 
     /// In how many places `page` says `wanted`; none if it cannot be read.
     pub fn find(&mut self, page: u32, wanted: &str) -> u32 {
-        if self.poisoned.contains_key(&page) {
+        if self.poisoned.contains_key(&page) || self.is_to_come(page) {
+            return 0;
+        }
+        if self.load(page).inspect_err(|why| self.poison(page, why.clone())).is_err() {
             return 0;
         }
         for piece in Piece::all(wanted.as_bytes(), MAX_NEEDLE) {
@@ -531,9 +706,10 @@ impl Document {
                 break;
             }
         }
-        match self.ask(page, Request::Find { page }, self.spec.deadlines.render) {
-            Ok(Reply::Found { page: p, count }) if p == page => count,
-            Ok(Reply::Failed { id, .. }) if id == page => 0,
+        let at = self.within(page);
+        match self.ask(page, Request::Find { page: at }, self.spec.deadlines.render) {
+            Ok(Reply::Found { page: p, count }) if p == at => count,
+            Ok(Reply::Failed { id, .. }) if id == at => 0,
             Ok(other) => {
                 self.protocol_fault(page, &format!("{other:?} for a search"));
                 0
@@ -544,7 +720,8 @@ impl Document {
 
     /// Where the place `index` is that was found on `page`.
     pub fn found(&mut self, page: u32, index: u32) -> Vec<Bounds> {
-        self.part(page, Request::Match { page, index }).map_or_default(|(boxes, _)| boxes)
+        self.part(page, Request::Match { page: self.within(page), index })
+            .map_or_default(|(boxes, _)| boxes)
     }
 
     /// Asks about a part of `page`'s text: its boxes, and how many bytes it says.
@@ -552,9 +729,10 @@ impl Document {
         if self.poisoned.contains_key(&page) {
             return None;
         }
+        let at = self.within(page);
         let (count, len) = match self.ask(page, request, self.spec.deadlines.render) {
-            Ok(Reply::Part { page: p, boxes, len }) if p == page => (boxes, len),
-            Ok(Reply::Failed { id, .. }) if id == page => return None,
+            Ok(Reply::Part { page: p, boxes, len }) if p == at => (boxes, len),
+            Ok(Reply::Failed { id, .. }) if id == at => return None,
             Ok(other) => {
                 self.protocol_fault(page, &format!("{other:?} for a part of the text"));
                 return None;
@@ -591,12 +769,16 @@ impl Document {
         if let Some(why) = self.poisoned.get(&page) {
             return Outcome::Poisoned(why.clone());
         }
+        if self.is_to_come(page) {
+            return Outcome::NotYet;
+        }
         let (x, y, width, height) = viewport;
         let side = FRAMEBUFFER_SIDE;
         let (width, height) = (width.clamp(1, side), height.clamp(1, side));
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        let request = Request::Render { id, page, dpi_milli, x, y, width, height };
+        let request =
+            Request::Render { id, page: self.within(page), dpi_milli, x, y, width, height };
         match self.ask(page, request, self.spec.deadlines.render) {
             // The helper may cut the viewport to the page, never grow it.
             Ok(Reply::Rendered { id: got, width: w, height: h, features, .. })

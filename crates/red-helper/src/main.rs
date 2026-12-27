@@ -5,9 +5,13 @@
 //! It locks itself down as the real helper does (so the viewer's check passes and the misdeed
 //! comes after the go-ahead), except in `unconfined`. It "renders" by filling the viewport with
 //! grey, and reports three pages.
+//!
+//! Handed `%!red:MODE`, it is a runner of programs gone bad instead (docs/plan-postscript.md §4), whose pages are
+//! documents for this same helper.
 
 use std::os::fd::AsFd;
 
+use mainsheet_ipc::run::{Answer, End, Order};
 use mainsheet_ipc::{
     FRAME, Failure, Frame, LayerState, Piece, Place, Refusal, Reply, Request, Spot,
 };
@@ -60,21 +64,73 @@ fn hang() -> ! {
     }
 }
 
+/// The runner: two pages that a helper gone good would draw, or a lie about them.
+fn run(mode: &str, paper: &mut [u8]) -> ! {
+    let say = |answer: Answer| {
+        let _ignored = sys::write_all(1, &answer.encode());
+    };
+    say(Answer::Ready { fds: 0b111 });
+    let order = || read_frame().and_then(|f| Order::decode(&f).ok());
+    if !matches!(order(), Some(Order::Go(_))) {
+        sys::exit(0);
+    }
+    if mode == "no-size" {
+        say(Answer::NotYet);
+        hang();
+    }
+    say(Answer::Size { width_milli: 612_000, height_milli: 792_000 });
+    // One page each, as made pages are; three pages; and one that ends its helper.
+    let page: &[u8] = match mode {
+        "three-in-one" => b"%PDF-red:good",
+        "crashing-pages" => b"%PDF-red:one-crash",
+        _ => b"%PDF-red:one",
+    };
+    let mut count = 0;
+    while order() == Some(Order::On) {
+        for (to, from) in paper.iter_mut().zip(page) {
+            *to = *from;
+        }
+        let honest = Answer::Page { length: number(page.len()) };
+        match (mode, count) {
+            ("too-long", 1) => say(Answer::Page { length: u32::MAX }),
+            ("past-the-paper", 1) => say(Answer::Page { length: number(paper.len()) + 1 }),
+            ("empty-page", 1) => say(Answer::Page { length: 0 }),
+            ("late", 1) => hang(),
+            ("crash", 1) => crash(),
+            ("size-again", 1) => say(Answer::Size { width_milli: 1, height_milli: 1 }),
+            ("garbage", 1) => {
+                let _ignored = sys::write_all(1, &[0xEE; FRAME]);
+            }
+            // Two answers to one order: the second is taken for the next slice's, and no harm is done.
+            ("two-answers", 1) => {
+                say(honest);
+                say(honest);
+            }
+            ("crashing-pages", 0..6) | (_, 0..2) => say(honest),
+            _ => say(Answer::End(End::Finished)),
+        }
+        count += 1;
+    }
+    sys::exit(0)
+}
+
 #[expect(clippy::too_many_lines, reason = "a fixture: one misdeed per mode, side by side")]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let parent: u32 = args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0);
     let Ok(mut framebuffer) = Framebuffer::map(FRAMEBUFFER_FD) else { sys::exit(3) };
     let Ok(document) = SealedDocument::map(std::io::stdin().as_fd()) else { sys::exit(3) };
-    let mode = String::from_utf8_lossy(document.bytes())
-        .trim()
-        .strip_prefix("%PDF-red:")
-        .unwrap_or("")
-        .to_owned();
+    let text = String::from_utf8_lossy(document.bytes()).trim().to_owned();
+    let runs = text.strip_prefix("%!red:").map(str::to_owned);
+    let mode = text.strip_prefix("%PDF-red:").unwrap_or("").to_owned();
     // `count-changes`: the first helper of a viewer leaves a mark (before lockdown, while it
     // still may) and claims three pages; every one started after it finds the mark and claims
     // five. The test removes the mark.
-    let mut pages = if mode == "crash-always" { MANY_PAGES } else { PAGES };
+    let mut pages = match mode.as_str() {
+        "crash-always" => MANY_PAGES,
+        "one" | "one-crash" => 1,
+        _ => PAGES,
+    };
     if mode == "count-changes" {
         let mark = std::env::temp_dir().join(format!("mainsheet-red-{parent}"));
         if mark.exists() {
@@ -92,6 +148,9 @@ fn main() {
         if lockdown::confine().is_err() {
             sys::exit(3);
         }
+    }
+    if let Some(mode) = runs {
+        run(&mode, framebuffer.bytes_mut());
     }
     match mode.as_str() {
         "silent" => hang(),
@@ -156,7 +215,7 @@ fn main() {
             Request::Render { id, page, width, height, .. } => {
                 match mode.as_str() {
                     "crash-on-page-2" if page == BAD_PAGE => crash(),
-                    "crash-always" => crash(),
+                    "crash-always" | "one-crash" => crash(),
                     "count-changes" if page == 0 => crash(),
                     "fail-render" => {
                         send(&Reply::Failed { id, why: Failure::TooLarge });

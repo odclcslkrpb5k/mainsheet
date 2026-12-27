@@ -293,6 +293,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-ps"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-viewer",
+]
+
+[[package]]
 name = "mainsheet-ps-lang"
 version = "0.1.0"
 dependencies = [
@@ -313,6 +320,17 @@ dependencies = [
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
  "proptest",
+]
+
+[[package]]
+name = "mainsheet-ps-run"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-ps-lang",
+ "mainsheet-ps-page",
+ "mainsheet-sandbox",
+ "mainsheet-viewer",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ mainsheet-font::fuel 2
 mainsheet-font::truetype 30
 mainsheet-font::type1 23
 mainsheet-ipc::frames 14
+mainsheet-ipc::run 2
 mainsheet-jbig2::meter 1
 mainsheet-jbig2::suite 14
 mainsheet-jpx::meter 1
@@ -57,9 +58,11 @@ mainsheet-ps-lang::meter 1
 mainsheet-ps-lang::operators 2
 mainsheet-ps-lang::pages 5
 mainsheet-ps-page::page 10
+mainsheet-ps-run::end_to_end 6
+mainsheet-ps-run::run 4
 mainsheet-raster::outline 5
 mainsheet-raster::raster 55
-mainsheet-red-helper::supervision 16
+mainsheet-red-helper::supervision 18
 mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4

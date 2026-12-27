@@ -23,8 +23,10 @@ default-members = [
     "crates/pdf-render",
     "crates/pdf-syntax",
     "crates/probe",
+    "crates/ps",
     "crates/ps-lang",
     "crates/ps-page",
+    "crates/ps-run",
     "crates/raster",
     "crates/red-helper",
     "crates/sandbox",
@@ -50,6 +52,7 @@ mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "crates/pdf-interp" }
+mainsheet-ps-lang = { path = "crates/ps-lang" }
 mainsheet-ps-page = { path = "crates/ps-page" }
 mainsheet-raster = { path = "crates/raster" }
 mainsheet-ipc = { path = "crates/ipc" }

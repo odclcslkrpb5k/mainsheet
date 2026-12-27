@@ -148,6 +148,12 @@ impl View {
         self.pages
     }
 
+    /// The document has `pages` pages by now.
+    pub fn set_pages(&mut self, pages: u32) {
+        self.pages = pages.max(1);
+        self.page = self.page.min(self.pages.saturating_sub(1));
+    }
+
     /// What shows now, to [`View::return_to`].
     #[must_use]
     pub fn place(&self) -> Place {

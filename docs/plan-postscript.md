@@ -80,8 +80,8 @@ mainsheet  →  mainsheet-ps   (viewer; trusted; links no parser)
 |---|---|
 | Ready | its open descriptors, as now |
 | Size | the first page's size as the comments promise it, before the program runs |
-| Not yet | the work done so far |
-| Page | its number, length and size; what was missing or replaced (fonts, say), as bits |
+| Not yet | — |
+| Page | its length |
 | End | why: finished, an error by its number, or which allowance was used up |
 
 **One renderer at a time** (Eliminate). All would draw into the same framebuffer, so the old one is ended and gone before
@@ -207,8 +207,8 @@ last one: many EPS files have no `showpage`. `copypage` makes one and leaves the
 
 - EPS: `%%HiResBoundingBox`, else `%%BoundingBox`, also when it stands at the end; the drawing is moved there, and a
   box that is empty or not a number is not believed.
-- Others: what the program sets (`setpagedevice`, `a4`, `letter`); else `%%DocumentMedia`; else a `%%BoundingBox` of
-  a page's size; else US Letter. `%%Orientation: Landscape` turns the page as it is shown.
+- Others: what the program sets (`setpagedevice`, `a4`, `letter`); else `%%DocumentMedia`,
+  `%%DocumentPaperSizes` or `%%PaperSize`; else a `%%BoundingBox` of a page's size; else US Letter. `%%Orientation: Landscape` turns the page as it is shown.
 - Comments are hints from whoever wrote the file. They decide no more than size and turning, never where a page is.
 
 **What is a PostScript file** is written down once as a grammar, with test files that the dispatcher and the viewer both
@@ -269,8 +269,8 @@ table, not a program that is run at each start as Ghostscript's are. `tools/ttff
 | | Milestone | Done when |
 |---|---|---|
 | P0, **done 2026-12-27** (§13) | What could sink it | **The list of every operator in the language reference, each with its verdict: as specified, a constant, no effect, or not there.** Three spikes: a small interpreter and page writer that show one dvips, one gnuplot and one Illustrator-style file; the two processes with a page handed over; memory and work used by a 600 dpi scan and a 500-page file. And the survey: operators, fonts and memory in real files. Then D4, and this plan again |
-| P1 | The language | Scanner, objects, memory, control, resources, and filters that say what they took; operator tests; attack classes; fuzzed |
-| P2 | Drawing | The page writer, every row of §6 for paths and clips, geometry handed back, page sizes, the viewer with an unknown number of pages: first page on the screen |
+| P1, **done 2026-12-27** | The language | Scanner, objects, memory, control, resources, and filters that say what they took; operator tests; attack classes; fuzzed |
+| P2, **done 2026-12-27** | Drawing | The page writer, every row of §6 for paths and clips, geometry handed back, page sizes, the viewer with an unknown number of pages: first page on the screen |
 | P3 | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
 | P4 | Images and colour | All forms and filters, colour spaces, tints, patterns, shadings. **The first release**, with the dispatcher and the desktop entry |
 | P5 | Fonts, second half | Type 42, CFF, composite fonts |

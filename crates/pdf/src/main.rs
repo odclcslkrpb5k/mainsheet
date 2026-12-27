@@ -13,8 +13,14 @@
 //! `mainsheet-pdf`: the PDF viewer (docs/plan.md §4). The shared viewer with the PDF render
 //! helper; it links no parser code (tools/check-structure).
 
-use mainsheet_viewer::Format;
+use mainsheet_viewer::{Format, is_pdf};
 
 fn main() -> std::process::ExitCode {
-    mainsheet_viewer::main(Format { name: "PDF", magic: b"%PDF-", helper: "mainsheet-pdf-render" })
+    mainsheet_viewer::main(Format {
+        name: "PDF",
+        program: "mainsheet-pdf",
+        is_one: is_pdf,
+        runner: None,
+        helper: "mainsheet-pdf-render",
+    })
 }

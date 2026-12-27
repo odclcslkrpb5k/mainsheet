@@ -97,6 +97,11 @@ const OPERANDS: [&str; 32] = [
 ];
 
 fuzz_target!(|data: &[u8]| {
+    // What a file is wrapped in, and what its comments say of its page: always a page there can be.
+    if let Some(program) = mainsheet_ps_run::program(data) {
+        let (width, height) = mainsheet_ps_run::comments::read(program).sheet.shown();
+        assert!((1.0..=14_400.0).contains(&width) && (1.0..=14_400.0).contains(&height));
+    }
     let Some((&choice, rest)) = data.split_first() else { return };
     let mut program = Vec::new();
     if choice & 1 == 0 {

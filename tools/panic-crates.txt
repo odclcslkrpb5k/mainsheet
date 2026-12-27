@@ -10,6 +10,7 @@ mainsheet-filters
 mainsheet-pdf-syntax
 mainsheet-ps-lang
 mainsheet-ps-page
+mainsheet-ps-run
 mainsheet-font
 mainsheet-color
 mainsheet-crypt

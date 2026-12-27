@@ -391,6 +391,8 @@ gsave << /PageSize [200 100] >> setpagedevice grestore clippath pathbbox pop rou
 << /BeginPage {/b exch def} /EndPage {/r exch def /n exch def true} >> setpagedevice showpage showpage b n r ==> 2 1 0
 << /Install {/i 7 def} >> setpagedevice i ==> 7
 << /PageSize [0 5] >> setpagedevice ==> dict:1 !rangecheck
+a4 clippath pathbbox 4 {round cvi 4 1 roll} repeat ==> 0 0 595 842
+userdict /legal known currentpagedevice /PageSize get letter ==> true [612.0 792.0]
 currentpagedevice /EndPage get type ==> arraytype
 nulldevice 0 0 9 9 rectfill showpage 5 ==> 5
 [/Title (a) /DOCINFO pdfmark 1 ==> 1

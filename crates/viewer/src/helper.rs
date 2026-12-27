@@ -1,37 +1,22 @@
-//! One render helper process, from the viewer's side (docs/plan.md §4, §5): spawn it with the
-//! document and the framebuffer, check its lockdown before it may read a byte, and exchange
-//! frames with it under deadlines. The helper is untrusted from the go-ahead on: whatever it
-//! sends is decoded whole and checked against what was asked, and any fault (a bad frame, a
-//! late answer, an exit) ends it, killed and reaped.
+//! The render helper, from the viewer's side (docs/plan.md §4): what is asked of it and answered, over a
+//! [`Process`]. Whatever it sends is decoded whole and checked against what was asked.
 
-use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::ExitStatusExt;
+use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use mainsheet_ipc::{FRAME, Frame, MAX_PASSWORD, Piece, Refusal, Reply, Request};
-use mainsheet_sandbox::lockdown;
-use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
+use mainsheet_ipc::{Frame, MAX_PASSWORD, Piece, Refusal, Reply, Request};
 
-use crate::clock::{Instant, remaining_ms};
-
-/// The descriptor the helper expects the framebuffer on.
-const FRAMEBUFFER_FD: i32 = 3;
-
-/// The descriptors a locked-down helper holds, as the bit set it reports: 0, 1 and 2.
-const STANDARD_FDS: u32 = 0b111;
-
-/// How much of a dead helper's stderr is kept for the reason shown to the user.
-const STDERR_KEPT: usize = 512;
+use crate::clock::Instant;
+use crate::process::Process;
 
 /// What to start.
 #[derive(Debug, Clone)]
 pub struct Spec {
     /// The helper program.
     pub program: PathBuf,
+    /// The program that runs a document and makes the pages for the helper, for a format that needs one.
+    pub runner: Option<PathBuf>,
     /// Its heap, in MiB.
     pub arena_mib: u64,
     /// How long it may take for each step.
@@ -50,6 +35,8 @@ pub struct Deadlines {
     pub render: Duration,
     /// To report a page's size: it reads one page dictionary.
     pub geometry: Duration,
+    /// To run one slice of a program, which should take 20 milliseconds, and 150 at worst.
+    pub slice: Duration,
 }
 
 impl Default for Deadlines {
@@ -59,6 +46,7 @@ impl Default for Deadlines {
             open: Duration::from_secs(30),
             render: Duration::from_secs(20),
             geometry: Duration::from_secs(5),
+            slice: Duration::from_secs(5),
         }
     }
 }
@@ -101,10 +89,7 @@ impl std::fmt::Display for Fault {
 /// A helper that is running.
 #[derive(Debug)]
 pub(crate) struct Helper {
-    child: Child,
-    socket: UnixStream,
-    /// Bytes of a frame read so far.
-    partial: Vec<u8>,
+    process: Process,
 }
 
 /// How starting a helper ended.
@@ -130,10 +115,14 @@ pub fn sanitize(text: &str, max: usize) -> String {
     text.chars().filter(|&c| !c.is_control() && !bidi(c)).take(max).collect()
 }
 
+/// The reply in a frame.
+fn decoded(frame: &Frame) -> Result<Reply, Fault> {
+    Reply::decode(frame).map_err(|e| Fault::Protocol(e.to_string()))
+}
+
 impl Helper {
-    /// Starts the helper with `document` (a sealed memfd) as its stdin and `framebuffer` as its
-    /// descriptor 3. Returns at once: the helper locks itself down while the caller does other
-    /// work (connecting to X); [`Helper::open`] continues.
+    /// Starts the helper with `document` (a sealed memfd) and `framebuffer`. Returns at once: it locks itself down while
+    /// the caller does other work (connecting to X); [`Helper::open`] continues.
     ///
     /// # Errors
     /// [`Fault::Spawn`].
@@ -142,24 +131,8 @@ impl Helper {
         document: BorrowedFd<'_>,
         framebuffer: BorrowedFd<'_>,
     ) -> Result<Self, Fault> {
-        let spawn = |e: std::io::Error| Fault::Spawn(e.to_string());
-        let document: OwnedFd = document.try_clone_to_owned().map_err(spawn)?;
-        let (ours, theirs) = UnixStream::pair().map_err(spawn)?;
-        ours.set_nonblocking(true).map_err(spawn)?;
-        let mut command = Command::new(&spec.program);
-        command
-            .args(["--parent", &std::process::id().to_string()])
-            .args(["--arena-mib", &spec.arena_mib.to_string()])
-            .env_clear()
-            .stdin(Stdio::from(document))
-            .stdout(Stdio::from(OwnedFd::from(theirs)))
-            .stderr(Stdio::piped());
-        sys::give_descriptor(&mut command, framebuffer, FRAMEBUFFER_FD);
-        let child = command.spawn().map_err(spawn)?;
-        // The command still holds the child's ends; without this the socket never reports the
-        // helper's exit.
-        drop(command);
-        Ok(Self { child, socket: ours, partial: Vec::with_capacity(FRAME) })
+        let process = Process::spawn(&spec.program, spec.arena_mib, document, framebuffer)?;
+        Ok(Self { process })
     }
 
     /// Waits for READY, checks the lockdown, gives the password (if it is not empty) and GO, and waits
@@ -173,23 +146,20 @@ impl Helper {
         ready: Duration,
         open: Duration,
     ) -> Result<Started, Fault> {
-        match self.wait(crate::clock::after(ready)) {
-            Ok(Reply::Ready { fds }) if fds == STANDARD_FDS => {}
-            Ok(Reply::Ready { fds }) => {
-                return Err(self.end(Fault::NotConfined(format!("descriptors {fds:#b}"))));
-            }
-            Ok(other) => return Err(self.end(Fault::Protocol(format!("{other:?} before READY")))),
-            Err(fault) => return Err(self.end(fault)),
-        }
-        if !lockdown::is_confined(self.child.id()) {
-            return Err(self.end(Fault::NotConfined("no seccomp filter of its own".to_owned())));
+        let confined = match self.wait(crate::clock::after(ready)) {
+            Ok(Reply::Ready { fds }) => self.process.check(fds),
+            Ok(other) => Err(Fault::Protocol(format!("{other:?} before READY"))),
+            Err(fault) => Err(fault),
+        };
+        if let Err(fault) = confined {
+            return Err(self.process.end(fault));
         }
         // Only a helper that proved its confinement hears it.
         for request in
             Piece::all(password, MAX_PASSWORD).map(Request::Password).chain([Request::Go])
         {
-            if let Err(fault) = self.send(request) {
-                return Err(self.end(fault));
+            if let Err(fault) = self.process.send(&request.encode()) {
+                return Err(self.process.end(fault));
             }
         }
         // The open deadline starts at GO: locking down does not use up the time to open.
@@ -201,8 +171,10 @@ impl Helper {
                 self.quit();
                 Ok(Started::Refused(why))
             }
-            Ok(other) => Err(self.end(Fault::Protocol(format!("{other:?} instead of OPENED")))),
-            Err(fault) => Err(self.end(fault)),
+            Ok(other) => {
+                Err(self.process.end(Fault::Protocol(format!("{other:?} instead of OPENED"))))
+            }
+            Err(fault) => Err(self.process.end(fault)),
         }
     }
 
@@ -211,8 +183,8 @@ impl Helper {
     /// # Errors
     /// The [`Fault`].
     pub(crate) fn ask(&mut self, request: Request, by: Instant) -> Result<Reply, Fault> {
-        let answer = self.send(request).and_then(|()| self.wait(by));
-        answer.map_err(|fault| self.kill(fault))
+        let answer = self.process.send(&request.encode()).and_then(|()| self.wait(by));
+        answer.map_err(|fault| self.process.kill(fault))
     }
 
     /// Sends `request`, which has no answer. A fault ends the helper.
@@ -220,100 +192,15 @@ impl Helper {
     /// # Errors
     /// The [`Fault`].
     pub(crate) fn tell(&mut self, request: Request) -> Result<(), Fault> {
-        self.send(request).map_err(|fault| self.kill(fault))
+        self.process.send(&request.encode()).map_err(|fault| self.process.kill(fault))
     }
 
-    fn send(&mut self, request: Request) -> Result<(), Fault> {
-        // One frame at a time, each answered before the next but the few pieces of a password or a search: the
-        // socket's buffer always has room, so a non-blocking write of one frame is whole or the helper is gone.
-        match self.socket.write(&request.encode()) {
-            Ok(FRAME) => Ok(()),
-            Ok(_) => Err(Fault::Protocol("a partial write".to_owned())),
-            Err(e) if e.kind() == ErrorKind::BrokenPipe => Err(self.died()),
-            Err(e) => Err(Fault::Protocol(e.to_string())),
-        }
-    }
-
-    /// Reads one whole frame by `by`.
     fn wait(&mut self, by: Instant) -> Result<Reply, Fault> {
-        loop {
-            let mut chunk = [0u8; FRAME];
-            let want = FRAME.saturating_sub(self.partial.len());
-            match self.socket.read(chunk.get_mut(..want).unwrap_or_default()) {
-                Ok(0) => return Err(self.died()),
-                Ok(n) => {
-                    self.partial.extend_from_slice(chunk.get(..n).unwrap_or_default());
-                    if self.partial.len() == FRAME {
-                        let frame = Frame::try_from(self.partial.as_slice()).map_err(|_e| {
-                            Fault::Protocol("a frame of the wrong size".to_owned())
-                        })?;
-                        self.partial.clear();
-                        return Reply::decode(&frame).map_err(|e| Fault::Protocol(e.to_string()));
-                    }
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    let Some(ms) = remaining_ms(by) else { return Err(Fault::Deadline) };
-                    let mut fds =
-                        [PollFd { fd: self.socket.as_raw_fd(), events: POLLIN, revents: 0 }];
-                    match sys::poll(&mut fds, ms) {
-                        Ok(_) | Err(sys::Errno::EINTR) => {}
-                        Err(e) => return Err(Fault::Protocol(e.to_string())),
-                    }
-                }
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) => return Err(Fault::Protocol(e.to_string())),
-            }
-        }
-    }
-
-    /// The helper exited: collects how, and what it said.
-    fn died(&mut self) -> Fault {
-        let _ignored = self.child.kill();
-        let status = self.child.wait().ok();
-        let mut said = Vec::new();
-        if let Some(stderr) = self.child.stderr.take() {
-            let _ignored =
-                stderr.take(u64::try_from(STDERR_KEPT).unwrap_or(0)).read_to_end(&mut said);
-        }
-        let said = String::from_utf8_lossy(&said);
-        Fault::Died {
-            code: status.and_then(|s| s.code()),
-            signal: status.and_then(|s| s.signal()),
-            said: sanitize(said.lines().next().unwrap_or(""), 120),
-        }
-    }
-
-    /// Ends the helper for `fault`, and returns the fault (or, if it had already died, how).
-    fn end(mut self, fault: Fault) -> Fault {
-        self.kill(fault)
-    }
-
-    fn kill(&mut self, fault: Fault) -> Fault {
-        if let Ok(Some(_)) = self.child.try_wait() {
-            return match fault {
-                Fault::Died { .. } => fault,
-                Fault::Spawn(_) | Fault::NotConfined(_) | Fault::Protocol(_) | Fault::Deadline => {
-                    self.died()
-                }
-            };
-        }
-        let _ignored = self.child.kill();
-        let _ignored = self.child.wait();
-        fault
+        self.process.wait(by).and_then(|frame| decoded(&frame))
     }
 
     /// Asks the helper to exit, and makes sure it has.
-    pub(crate) fn quit(mut self) {
-        let _ignored = self.socket.write(&Request::Quit.encode());
-        let _ignored = self.child.kill();
-        let _ignored = self.child.wait();
-    }
-}
-
-impl Drop for Helper {
-    fn drop(&mut self) {
-        // However the viewer lets go of a helper, the process does not outlive it.
-        let _ignored = self.child.kill();
-        let _ignored = self.child.wait();
+    pub(crate) fn quit(self) {
+        self.process.quit(&Request::Quit.encode());
     }
 }

@@ -99,6 +99,8 @@ the installer prints the command.
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
 | `mainsheet-ps-lang` | The PostScript language: scanner, objects, memory, control, files and filters (`plan-postscript.md`) | yes |
 | `mainsheet-ps-page` | Writes what a PostScript program draws as a PDF of one page | yes |
+| `mainsheet-ps-run` | The confined program that runs a PostScript document, page by page | yes |
+| `mainsheet-ps` | The PostScript viewer: the shared viewer, that program, and the PDF render helper | — |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 

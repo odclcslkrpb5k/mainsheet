@@ -153,6 +153,7 @@ impl State {
         }
         put(memory, error_info, "newerror", Object::Bool(false))?;
         parameters::constants(memory, system, status)?;
+        device::papers(memory, user)?;
         let state = Self {
             system,
             error_dict,

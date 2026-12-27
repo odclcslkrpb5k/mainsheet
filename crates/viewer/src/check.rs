@@ -48,11 +48,19 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
     // Sealed into the memfd now: the viewer keeps no second copy of the file.
     drop(bytes);
     let opened = pending.and_then(document::Pending::finish);
-    let mut doc = match opened {
+    // A program is run to its end, or until it has made more pages than are checked.
+    let most = usize::try_from(MAX_PAGES).unwrap_or(0).saturating_add(1);
+    let made = opened.and_then(|mut doc| doc.make(most, None).map(|()| doc));
+    let mut doc = match made {
         Ok(doc) => doc,
         Err(OpenError::Setup(e)) => return Err(e),
         Err(e @ OpenError::Refused(_)) => return Ok(vec![format!("open: refused: {e}")]),
-        Err(e @ (OpenError::Fault(_) | OpenError::NotGiven | OpenError::CannotAsk(_))) => {
+        Err(
+            e @ (OpenError::Fault(_)
+            | OpenError::NotGiven
+            | OpenError::CannotAsk(_)
+            | OpenError::NoPages(_)),
+        ) => {
             return Ok(vec![format!("open: failed: {e}")]);
         }
     };
@@ -83,6 +91,10 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
                 failed = failed.saturating_add(1);
                 format!("page {number}: failed {}", failure(f))
             }
+            Outcome::NotYet => {
+                failed = failed.saturating_add(1);
+                format!("page {number}: not made")
+            }
             Outcome::Poisoned(why) => {
                 poisoned = poisoned.saturating_add(1);
                 format!("page {number}: poisoned: {why}")
@@ -91,6 +103,9 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
     }
     let respawns = doc.respawns();
     let skipped = doc.pages().saturating_sub(checked);
+    if let Some(why) = doc.trouble() {
+        lines.push(format!("end: {why}"));
+    }
     doc.close();
     lines.push(format!(
         "summary: {ok} ok, {failed} failed, {poisoned} poisoned, {skipped} not checked, {respawns} respawns"

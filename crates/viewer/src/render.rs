@@ -96,6 +96,8 @@ pub(crate) fn run(
     // Sealed into the memfd now: the viewer keeps no second copy of the file.
     drop(bytes);
     let mut doc = pending.and_then(document::Pending::finish).map_err(|e| e.to_string())?;
+    let needed = usize::try_from(request.page).unwrap_or(usize::MAX).saturating_add(1);
+    doc.make(needed, None).map_err(|e| e.to_string())?;
     let pages = doc.pages();
     if request.page >= pages {
         doc.close();
@@ -123,6 +125,7 @@ pub(crate) fn run(
             Err("not enough memory to render the page".to_owned())
         }
         Outcome::Failed(why) => Err(format!("the page could not be rendered ({why:?})")),
+        Outcome::NotYet => Err("the page was not made".to_owned()),
         Outcome::Poisoned(why) => Err(format!("the page could not be rendered: {why}")),
     };
     doc.close();

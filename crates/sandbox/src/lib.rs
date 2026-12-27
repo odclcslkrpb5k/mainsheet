@@ -21,6 +21,7 @@
 compile_error!("mainsheet-sandbox supports Linux on x86-64 only");
 
 pub mod arena;
+pub mod confined;
 pub mod filter;
 pub mod lockdown;
 pub mod memfd;

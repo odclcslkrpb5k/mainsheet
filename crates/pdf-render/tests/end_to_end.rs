@@ -8,6 +8,7 @@ use mainsheet_viewer::{Deadlines, Spec, check, render_png};
 
 fn spec() -> Spec {
     Spec {
+        runner: None,
         program: env!("CARGO_BIN_EXE_mainsheet-pdf-render").into(),
         arena_mib: 256,
         deadlines: Deadlines { render: Duration::from_secs(60), ..Deadlines::default() },
