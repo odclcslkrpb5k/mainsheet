@@ -19,7 +19,7 @@ qpdf-458540abe19c21af.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-45fc1289d95a653a.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-4bb5f36c64336740.bin	crash-repro	ok repaired, 2 page(s), failed streams: 0
 qpdf-4e208ef45c64e9e1.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
-qpdf-5651551e96f31087.bin	crash-repro	refused (error: no page tree)
+qpdf-5651551e96f31087.bin	crash-repro	ok repaired, 8 page(s), failed streams: 1 ASCII85Decode+FlateDecode: an invalid byte at 61; 1 ASCII85Decode+FlateDecode: flate: the compressed data ended early; 1 ASCII85Decode+F���������������������������������������������������������������������������������������������lateDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 130 with only 45 bytes before it; 2 FlateDecode: flate: a stored block's length check failed
 qpdf-5ab5693d1d9207bb.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-5ac1e4326bd16d24.bin	crash-repro	refused (error: no document catalog)
 qpdf-5b42c90f64625446.bin	crash-repro	refused (error: no document catalog)
@@ -57,7 +57,7 @@ qpdf-c1613481f268e216.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-c243b02b25242e41.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
 qpdf-c4de97eecb0b3394.bin	crash-repro	refused (error: no page tree)
 qpdf-c80c77c352458e73.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
-qpdf-cae04d881238c8a1.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-cae04d881238c8a1.bin	crash-repro	ok repaired, 29 page(s), failed streams: 0
 qpdf-d0d5d465a41af6e1.bin	crash-repro	ok repaired, 1 page(s), failed streams: 0
 qpdf-d11c45fc1576ba42.bin	crash-repro	refused (error: no document catalog)
 qpdf-d2796cfac6aa1d96.bin	crash-repro	refused (error: no page tree)
@@ -72,11 +72,11 @@ qpdf-e3b0c44298fc1c14.bin	crash-repro	refused (error: no document catalog)
 qpdf-e42b1bc9987d82f1.bin	crash-repro	refused (error: no document catalog)
 qpdf-e975e2647d5b0578.bin	crash-repro	refused (error: no document catalog)
 qpdf-ecfefdc0dcd93d05.bin	crash-repro	ok repaired, 14 page(s), failed streams: 0
-qpdf-f48ab767bb70f431.bin	crash-repro	refused (error: no page tree)
+qpdf-f48ab767bb70f431.bin	crash-repro	ok repaired, 25 page(s), failed streams: 18 ASCII85Decode+FlateDecode: an invalid byte at 0; 5 ASCII85Decode+FlateDecode: an invalid byte at 1; 3 ASCII85Decode+FlateDecode: an invalid byte at 2; 1 ASCII85Decode+FlateDecode: an invalid byte at 6; 1 ASCII85Decode+LZWDecode: an invalid byte at 1; 26 FlateDecode: flate: the zlib header is invalid
 qpdf-f56cc2ce630bc365.bin	crash-repro	ok repaired, 1 page(s), failed streams: 1 DCTDecode: a filter this decoder does not handle
-qpdf-f6768ac41928adbb.bin	crash-repro	refused (error: no page tree)
+qpdf-f6768ac41928adbb.bin	crash-repro	ok repaired, 27 page(s), failed streams: 1 ASCII85Decode+FlateDecode: an invalid byte at 10; 1 ASCII85Decode+FlateDecode: an invalid byte at 26; 1 ASCII85Decode+FlateDecode: an invalid byte at 894; 1 FlateDecode: flate: a back-reference of 1428 with only 1375 bytes before it; 1 FlateDecode: flate: a back-reference of 478 with only 213 bytes before it; 1 FlateDecode: flate: the compressed data ended early
 qpdf-fb96eaf9356040bf.bin	crash-repro	refused (error: no document catalog)
-qpdf-fe4e804419432765.bin	crash-repro	ok repaired, 0 page(s), failed streams: 
+qpdf-fe4e804419432765.bin	crash-repro	ok repaired, 3 page(s), failed streams: 1 ASCII85Decode+FlateDecode: an invalid byte at 3; 1 ASCII85Decode+FlateDecode: an invalid byte at 35; 1 Flat: a filter this decoder does not handle; 1 FlataDecode: a filter this decoder does not handle; 1 FlateDecode: flate: a back-reference of 156 with only 14 bytes before it; 1 FlateDecode: flate: a block of the reserved type 3; 1 FlateDecode: flate: the zlib header is invalid
 qpdf-feecc0e02db761fd.bin	crash-repro	ok table, 1 page(s), failed streams: 1 FlateDecode: flate: the Huffman code lengths are invalid; 1 JPXDecode: a filter this decoder does not handle
 pdf101-016ab4d15c332e77.bin	disclosure	ok table, 1 page(s), failed streams: 0
 pdf101-026929a04337e8ce.bin	manipulation	ok repaired, 1 page(s), failed streams: 0

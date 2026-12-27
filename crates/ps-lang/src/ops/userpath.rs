@@ -43,14 +43,20 @@ const CODES: [(&str, Build, usize); 12] = [
 /// A code above this says how often the next one is meant: so many times more than this.
 const REPEATS: u8 = 32;
 
+/// The longest list of numbers: they are taken out of the program's memory, in twice as many bytes.
+const MOST_NUMBERS: u32 = 2 << 20;
+
 /// Units for reading a number or a code.
 const READ: u64 = 8;
 
 /// Whether `top` is six numbers, and not a user path, which has an operator in it or an array.
 pub(super) fn is_matrix(m: &Machine<'_>, top: Object) -> bool {
     let Object::Array { part, .. } = top else { return false };
+    if part.len() != 6 {
+        return false;
+    }
     let items = m.memory.items(part);
-    items.len() == 6 && items.iter().all(|o| o.number().is_some())
+    items.iter().all(|o| o.number().is_some())
 }
 
 /// Puts the current path aside for one of an operand; `paint.rs` has it back.
@@ -141,6 +147,9 @@ pub(super) fn numbers(m: &mut Machine<'_>, list: Object) -> Result<Vec<f64>, cra
     };
     if access < Access::ReadOnly {
         return Err(Error::InvalidAccess.into());
+    }
+    if part.len() > MOST_NUMBERS {
+        return Err(Error::LimitCheck.into());
     }
     m.charge(u64::from(part.len()).saturating_mul(READ))?;
     if matches!(list, Object::Array { .. }) {

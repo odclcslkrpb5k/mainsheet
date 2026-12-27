@@ -11,6 +11,7 @@ use super::userpath;
 use crate::error::Error;
 use crate::fonts::{Key, Shape};
 use crate::graphics::{Building, Look};
+use crate::held::Held;
 use crate::machine::{Done, Frame, Halt, Machine};
 use crate::object::{Access, Object, Part};
 use crate::outlines::{along, character};
@@ -120,6 +121,7 @@ pub(crate) struct Showing {
     is_drawing: bool,
     /// The procedure between has run.
     is_after: bool,
+    held: Held,
 }
 
 impl Showing {
@@ -137,6 +139,7 @@ impl Showing {
             between: None,
             is_drawing: false,
             is_after: false,
+            held: Held::default(),
         }
     }
 
@@ -181,7 +184,10 @@ fn is_composite(m: &mut Machine<'_>) -> Result<bool, Error> {
     Ok(entry(m, font, "FontType")? == Some(Object::Int(0)))
 }
 
-fn begin(m: &mut Machine<'_>, showing: Showing) -> Done {
+fn begin(m: &mut Machine<'_>, mut showing: Showing) -> Done {
+    let places = showing.advances.as_ref().map_or(0, |(all, ..)| all.len());
+    showing.held = m.shelf.share();
+    showing.held.set(places.saturating_mul(size_of::<f64>()).saturating_add(showing.text.len()))?;
     if is_composite(m)? && (showing.between.is_some() || showing.glyph.is_some()) {
         return Err(Error::InvalidFont.into());
     }
@@ -367,7 +373,7 @@ fn build(m: &mut Machine<'_>, one: &One, of: Object, mut building: Building, bod
     m.graphics.look.nowhere |= !building.is_drawn;
     m.graphics.new_path()?;
     m.graphics.building.push(building);
-    m.push_frame(Frame::Built)?;
+    m.push_frame(Frame::Built { saves: m.state.saves.len() })?;
     m.push(Object::dict(one.font))?;
     m.push(of)?;
     m.enter(body)
@@ -379,7 +385,10 @@ fn keep(m: &mut Machine<'_>, advance: Point) -> Done {
         let building = m.graphics.building.last().ok_or(Error::Undefined)?;
         m.fonts.units(building.font)?
     };
-    let is_free = !m.graphics.page.is_in_glyph() && !m.graphics.look.nowhere;
+    // While an image comes, the paper is taken.
+    let is_free = !m.graphics.page.is_in_glyph()
+        && !m.graphics.look.nowhere
+        && m.graphics.page.image_left() == 0;
     let building = m.graphics.building.last_mut().ok_or(Error::Undefined)?;
     building.advance = advance;
     if is_free && !building.is_kept && units.invert().is_some() {

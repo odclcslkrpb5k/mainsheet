@@ -75,10 +75,10 @@ pub(super) const OPERATORS: super::Group = &[
                 Frame::Stopped
                 | Frame::File { .. }
                 | Frame::Show(_)
-                | Frame::Built
+                | Frame::Built { .. }
                 | Frame::Image(_)
                 | Frame::Ink(_)
-                | Frame::Tile
+                | Frame::Tile { .. }
                 | Frame::Curve(_) => {
                     m.frames.push(frame);
                     return Err(Error::InvalidExit.into());

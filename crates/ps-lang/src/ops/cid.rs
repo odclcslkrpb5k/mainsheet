@@ -58,8 +58,7 @@ fn characters(m: &mut Machine<'_>, font: DictId) -> Result<Option<Rc<Characters>
     let Some(Object::Dict { id, .. }) = entry(m, font, "CIDSystemInfo")? else { return Ok(None) };
     let Some(Object::String { part, .. }) = entry(m, id, "Ordering")? else { return Ok(None) };
     // Longer names there are none.
-    let name =
-        m.memory.bytes(part).get(..8.min(m.memory.bytes(part).len())).unwrap_or(&[]).to_vec();
+    let name = m.memory.bytes(part.head(8)).to_vec();
     let (found, ranges) = m.fonts.faces.characters(&name);
     m.charge(u64::try_from(ranges).unwrap_or(u64::MAX).saturating_mul(16))?;
     Ok(found)
@@ -98,7 +97,7 @@ fn ordering_by_name(name: &[u8]) -> &'static [u8] {
             b"Korea1",
         ),
     ];
-    let name = String::from_utf8_lossy(name).to_ascii_lowercase();
+    let name = String::from_utf8_lossy(name.get(..128).unwrap_or(name)).to_ascii_lowercase();
     let fits = |(words, _): &&(&[&str], &[u8])| words.iter().any(|w| name.contains(w));
     SAYS.iter().find(fits).map_or(b"Japan1", |(_, ordering)| *ordering)
 }
@@ -188,7 +187,7 @@ impl Pieces {
         let mut all = Vec::new();
         for part in parts.into_iter().filter(|p| !p.is_empty()) {
             all.push((length, part));
-            length = length.saturating_add(m.memory.bytes(part).len());
+            length = length.saturating_add(usize::try_from(part.len()).unwrap_or(usize::MAX));
         }
         Ok(Self { all, length })
     }
@@ -199,10 +198,11 @@ impl Pieces {
         let first = self.all.partition_point(|(begins, _)| *begins <= at).checked_sub(1)?;
         let mut out = Vec::new();
         for (begins, part) in self.all.get(first..)?.iter().take_while(|(b, _)| *b < end) {
-            let bytes = memory.bytes(*part);
-            let from = at.saturating_sub(*begins).min(bytes.len());
-            let to = end.saturating_sub(*begins).min(bytes.len());
-            let piece = bytes.get(from..to)?;
+            let length = usize::try_from(part.len()).ok()?;
+            let from = at.saturating_sub(*begins).min(length);
+            let to = end.saturating_sub(*begins).min(length);
+            let of = u32::try_from(to.checked_sub(from)?).ok()?;
+            let piece = memory.bytes(part.part(u32::try_from(from).ok()?, of)?);
             if piece.len() == count {
                 return Some(Cow::Borrowed(piece));
             }
@@ -297,6 +297,9 @@ fn of_type1(m: &mut Machine<'_>, font: DictId, cid: u32, fuel: &mut Fuel) -> Res
         return Ok(drawn);
     }
     let of_font = size(m, font, "FDBytes", 0)?;
+    if of_font > 4 {
+        return Err(Error::InvalidFont.into());
+    }
     let cid = usize::try_from(cid).map_err(|_e| Error::InvalidFont)?;
     let directory = entry(m, font, "GlyphDirectory")?;
     let (number, bytes, data) = if directory.is_some() {
@@ -335,10 +338,7 @@ fn of_type1(m: &mut Machine<'_>, font: DictId, cid: u32, fuel: &mut Fuel) -> Res
     let Some(Object::Dict { id: private, .. }) = entry(m, of, "Private")? else {
         return Err(Error::InvalidFont.into());
     };
-    let skip = match entry(m, private, "lenIV")? {
-        Some(Object::Int(skip)) => usize::try_from(skip).ok(),
-        _ => Some(4),
-    };
+    let skip = glyph::skip(entry(m, private, "lenIV")?)?;
     let subroutines = match entry(m, private, "Subrs")? {
         Some(Object::Array { part, .. }) => Subroutines::Array(part),
         _ => match size(m, private, "SubrCount", 0)? {

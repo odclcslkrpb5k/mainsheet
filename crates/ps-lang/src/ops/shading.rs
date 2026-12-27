@@ -20,8 +20,21 @@ pub(super) const OPERATORS: super::Group = &[("shfill", |m| {
     super::paint::found_room(m)
 })];
 
-/// The most data of a mesh or a sampled function.
-const MAX_DATA: usize = 16 << 20;
+/// The most bytes that a shading may have, all functions in it together, while it is put into words.
+const MAX_DATA: usize = 32 << 20;
+
+/// What a number counts for in that: it is held as one, among others of its corner, and written.
+const NUMBER: usize = 48;
+
+/// What is left of [`MAX_DATA`].
+struct Room(usize);
+
+impl Room {
+    fn take(&mut self, bytes: usize) -> Result<(), Error> {
+        self.0 = self.0.checked_sub(bytes).ok_or(Error::LimitCheck)?;
+        Ok(())
+    }
+}
 
 /// Functions within functions.
 const MAX_DEPTH: u32 = 4;
@@ -71,17 +84,32 @@ impl Words {
 }
 
 /// The numbers of the array `key` of `dict`; `None` if there is none.
-fn list(m: &mut Machine<'_>, dict: DictId, key: &str) -> Result<Option<Vec<f64>>, Halt> {
+fn list(
+    m: &mut Machine<'_>,
+    room: &mut Room,
+    dict: DictId,
+    key: &str,
+) -> Result<Option<Vec<f64>>, Halt> {
     match entry(m, dict, key)? {
-        Some(array @ Object::Array { .. }) => numbers(m, array).map(Some),
+        Some(array @ Object::Array { part, .. }) => {
+            take_numbers(m, room, part)?;
+            numbers(m, array).map(Some)
+        }
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(Error::TypeCheck.into()),
     }
 }
 
+/// Room for the numbers of `part`, and the work of writing them.
+fn take_numbers(m: &mut Machine<'_>, room: &mut Room, part: Part) -> Done {
+    let count = usize::try_from(part.len()).unwrap_or(usize::MAX);
+    room.take(count.saturating_mul(NUMBER))?;
+    m.charge(u64::from(part.len()).saturating_mul(256))
+}
+
 /// The same, which has to be there.
-fn needed(m: &mut Machine<'_>, dict: DictId, key: &str) -> Result<Vec<f64>, Halt> {
-    Ok(list(m, dict, key)?.ok_or(Error::Undefined)?)
+fn needed(m: &mut Machine<'_>, room: &mut Room, dict: DictId, key: &str) -> Result<Vec<f64>, Halt> {
+    Ok(list(m, room, dict, key)?.ok_or(Error::Undefined)?)
 }
 
 fn integer(m: &mut Machine<'_>, dict: DictId, key: &str) -> Result<i32, Error> {
@@ -94,6 +122,7 @@ fn integer(m: &mut Machine<'_>, dict: DictId, key: &str) -> Result<i32, Error> {
 
 /// The shading that `dict` says.
 pub(super) fn shading(m: &mut Machine<'_>, dict: DictId) -> Result<Described, Halt> {
+    let room = &mut Room(MAX_DATA);
     let mut out = Words::default();
     let kind = integer(m, dict, "ShadingType")?;
     out.say(&format!("/ShadingType {kind}"));
@@ -101,7 +130,7 @@ pub(super) fn shading(m: &mut Machine<'_>, dict: DictId) -> Result<Described, Ha
     out.say("/ColorSpace");
     let components = colour_space(m, &mut out, space, 0)?;
     for key in ["Background", "BBox", "Coords", "Domain", "Matrix"] {
-        if let Some(values) = list(m, dict, key)? {
+        if let Some(values) = list(m, room, dict, key)? {
             out.list(key, &values);
         }
     }
@@ -113,13 +142,13 @@ pub(super) fn shading(m: &mut Machine<'_>, dict: DictId) -> Result<Described, Ha
     let has_function = match entry(m, dict, "Function")? {
         Some(Object::Dict { id, .. }) => {
             out.say("/Function");
-            let function = function(m, id, 0)?;
+            let function = function(m, room, id, 0)?;
             out.object(function);
             true
         }
         Some(Object::Array { part, .. }) => {
             out.say("/Function [");
-            functions(m, &mut out, part, 0)?;
+            functions(m, room, &mut out, part, 0)?;
             out.say("]");
             true
         }
@@ -131,30 +160,41 @@ pub(super) fn shading(m: &mut Machine<'_>, dict: DictId) -> Result<Described, Ha
                 return Err(Error::Undefined.into());
             }
             if kind != 1 {
-                needed(m, dict, "Coords")?;
+                needed(m, room, dict, "Coords")?;
             }
             Ok(out.done(None))
         }
         4..=7 => {
             let each = if has_function { 1 } else { components };
-            let data = mesh(m, &mut out, dict, kind, each)?;
+            let data = mesh(m, room, &mut out, dict, kind, each)?;
             Ok(out.done(Some(data)))
         }
         _ => Err(Error::RangeCheck.into()),
     }
 }
 
-fn functions(m: &mut Machine<'_>, out: &mut Words, part: Part, depth: u32) -> Done {
-    for object in m.memory.items(part).iter().take(32).copied().collect::<Vec<_>>() {
+fn functions(
+    m: &mut Machine<'_>,
+    room: &mut Room,
+    out: &mut Words,
+    part: Part,
+    depth: u32,
+) -> Done {
+    for object in m.memory.items(part.head(32)).to_vec() {
         let Object::Dict { id, .. } = object else { return Err(Error::TypeCheck.into()) };
-        let function = function(m, id, depth)?;
+        let function = function(m, room, id, depth)?;
         out.object(function);
     }
     Ok(())
 }
 
 /// A function: from samples, a power, or others put side by side.
-fn function(m: &mut Machine<'_>, dict: DictId, depth: u32) -> Result<Described, Halt> {
+fn function(
+    m: &mut Machine<'_>,
+    room: &mut Room,
+    dict: DictId,
+    depth: u32,
+) -> Result<Described, Halt> {
     if depth > MAX_DEPTH {
         return Err(Error::LimitCheck.into());
     }
@@ -162,29 +202,29 @@ fn function(m: &mut Machine<'_>, dict: DictId, depth: u32) -> Result<Described, 
     let mut out = Words::default();
     let kind = integer(m, dict, "FunctionType")?;
     out.say(&format!("/FunctionType {kind}"));
-    let domain = needed(m, dict, "Domain")?;
+    let domain = needed(m, room, dict, "Domain")?;
     out.list("Domain", &domain);
-    if let Some(range) = list(m, dict, "Range")? {
+    if let Some(range) = list(m, room, dict, "Range")? {
         out.list("Range", &range);
     }
     match kind {
         0 => {
-            let size = needed(m, dict, "Size")?;
+            let size = needed(m, room, dict, "Size")?;
             out.list("Size", &size);
             let bits = integer(m, dict, "BitsPerSample")?;
             out.say(&format!("/BitsPerSample {bits}"));
             for key in ["Encode", "Decode"] {
-                if let Some(values) = list(m, dict, key)? {
+                if let Some(values) = list(m, room, dict, key)? {
                     out.list(key, &values);
                 }
             }
             let source = entry(m, dict, "DataSource")?.ok_or(Error::Undefined)?;
-            let data = data(m, source)?;
+            let data = data(m, room, source)?;
             Ok(out.done(Some(data)))
         }
         2 => {
             for key in ["C0", "C1"] {
-                if let Some(values) = list(m, dict, key)? {
+                if let Some(values) = list(m, room, dict, key)? {
                     out.list(key, &values);
                 }
             }
@@ -195,14 +235,14 @@ fn function(m: &mut Machine<'_>, dict: DictId, depth: u32) -> Result<Described, 
         }
         3 => {
             for key in ["Bounds", "Encode"] {
-                let values = needed(m, dict, key)?;
+                let values = needed(m, room, dict, key)?;
                 out.list(key, &values);
             }
             let Some(Object::Array { part, .. }) = entry(m, dict, "Functions")? else {
                 return Err(Error::TypeCheck.into());
             };
             out.say("/Functions [");
-            functions(m, &mut out, part, depth.saturating_add(1))?;
+            functions(m, room, &mut out, part, depth.saturating_add(1))?;
             out.say("]");
             Ok(out.done(None))
         }
@@ -219,7 +259,7 @@ fn colour_space(
 ) -> Result<usize, Halt> {
     let items = match object {
         Object::Name { .. } => vec![object],
-        Object::Array { part, .. } => m.memory.items(part).iter().take(5).copied().collect(),
+        Object::Array { part, .. } => m.memory.items(part.head(5)).to_vec(),
         _ => return Err(Error::TypeCheck.into()),
     };
     let Some(Object::Name { id, .. }) = items.first().copied() else {
@@ -303,27 +343,26 @@ fn calculator(m: &mut Machine<'_>, procedure: Part, out: &mut String, depth: u32
 }
 
 /// All bytes of a string or a file.
-fn data(m: &mut Machine<'_>, source: Object) -> Result<Vec<u8>, Halt> {
+fn data(m: &mut Machine<'_>, room: &mut Room, source: Object) -> Result<Vec<u8>, Halt> {
     match source {
         Object::String { part, .. } => {
+            room.take(usize::try_from(part.len()).unwrap_or(usize::MAX))?;
             m.charge(u64::from(part.len()))?;
             Ok(m.memory.bytes(part).to_vec())
         }
-        Object::File { id, .. } => whole(m, id),
+        Object::File { id, .. } => whole(m, room, id),
         _ => Err(Error::TypeCheck.into()),
     }
 }
 
-fn whole(m: &mut Machine<'_>, id: FileId) -> Result<Vec<u8>, Halt> {
+fn whole(m: &mut Machine<'_>, room: &mut Room, id: FileId) -> Result<Vec<u8>, Halt> {
     let mut all = Vec::new();
     loop {
         let window = m.files.window(id).to_vec();
         m.charge(u64::try_from(window.len()).unwrap_or(u64::MAX))?;
         m.files.consume(id, window.len());
+        room.take(window.len())?;
         all.extend(window);
-        if all.len() > MAX_DATA {
-            return Err(Error::LimitCheck.into());
-        }
         match m.files.more(id)? {
             More::Some => {}
             More::None => return Ok(all),
@@ -336,6 +375,7 @@ fn whole(m: &mut Machine<'_>, id: FileId) -> Result<Vec<u8>, Halt> {
 /// The data of a mesh, and what it says of it; `each` is how many numbers a colour has.
 fn mesh(
     m: &mut Machine<'_>,
+    room: &mut Room,
     out: &mut Words,
     dict: DictId,
     kind: i32,
@@ -346,7 +386,8 @@ fn mesh(
         out.say(&format!("/VerticesPerRow {row}"));
     }
     let source = entry(m, dict, "DataSource")?.ok_or(Error::Undefined)?;
-    if let Object::Array { .. } = source {
+    if let Object::Array { part, .. } = source {
+        take_numbers(m, room, part)?;
         let values = numbers(m, source)?;
         return packed(out, &values, kind, each);
     }
@@ -358,9 +399,9 @@ fn mesh(
         let bits = integer(m, dict, "BitsPerFlag")?;
         out.say(&format!("/BitsPerFlag {bits}"));
     }
-    let decode = needed(m, dict, "Decode")?;
+    let decode = needed(m, room, dict, "Decode")?;
     out.list("Decode", &decode);
-    data(m, source)
+    data(m, room, source)
 }
 
 /// A corner or a patch: its flag, its places and its colours.
@@ -421,9 +462,6 @@ fn packed(out: &mut Words, values: &[f64], kind: i32, each: usize) -> Result<Vec
         for v in shades {
             let shade = whole_number(part(*v, (dark, light), f64::from(u16::MAX)));
             data.extend_from_slice(&u16::try_from(shade).unwrap_or(u16::MAX).to_be_bytes());
-        }
-        if data.len() > MAX_DATA {
-            return Err(Error::LimitCheck.into());
         }
     }
     Ok(data)

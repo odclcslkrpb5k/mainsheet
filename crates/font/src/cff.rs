@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use mainsheet_bytes::Reader;
 
 use crate::encoding::Base;
-use crate::{Error, Fuel, Op, Outline, Point, tables};
+use crate::{Error, Fuel, MAX_OPS, Op, Outline, Point, tables};
 
 /// Type 2 charstrings may hold at most 48 arguments (#5177, Appendix B).
 pub const MAX_STACK: usize = 48;
@@ -21,6 +21,12 @@ pub const MAX_SUBR_DEPTH: u32 = 10;
 
 /// The transient array's size (#5177: 32 elements).
 const TRANSIENT: usize = 32;
+
+/// Bytes of all Private DICTs of a font together. The longest real ones have some hundred.
+const MAX_PRIVATE: usize = 1 << 20;
+
+/// And subroutines in all the lists that they name: four times what one can have.
+const MAX_SUBRS: usize = 1 << 18;
 
 /// SIDs below this name a standard string; above, the font's own string INDEX (#5176 §10).
 const STANDARD_STRINGS: usize = 391;
@@ -321,9 +327,21 @@ impl<D: AsRef<[u8]>> Font<D> {
                 .map(|o| Index::read(bytes, o))
                 .transpose()?
                 .map_or_else(Index::default, |(i, _)| i);
+            // Nothing keeps them from sharing one Private DICT, or one list of subroutines, that is long.
+            let (mut read, mut subrs) = (0usize, 0usize);
             for i in 0..fds.len().min(256) {
                 let fd = dict(fds.get(bytes, i).ok_or(Error::Malformed)?)?;
-                privates.push(private(bytes, base, &fd));
+                let size = fd.get(&18).and_then(|p| offset(*p.first()?)).unwrap_or(0);
+                read = read.saturating_add(size);
+                if read > MAX_PRIVATE {
+                    return Err(Error::Malformed);
+                }
+                let private = private(bytes, base, &fd);
+                subrs = subrs.saturating_add(private.subrs.len());
+                if subrs > MAX_SUBRS {
+                    return Err(Error::Malformed);
+                }
+                privates.push(private);
                 // A font DICT's matrix comes before the top one's (TN 5176 §18, as FreeType):
                 // with a top matrix, relative to it the FD's is its own; without one, the font
                 // reports the default 0.001 scale, which the FD's matrix replaces (× 1000).
@@ -374,18 +392,36 @@ impl<D: AsRef<[u8]>> Font<D> {
                 .filter_map(|(g, &c)| Some((c, u16::try_from(g).ok()?)))
                 .collect();
         } else {
-            let names: BTreeMap<Vec<u8>, u16> = font
-                .charset
-                .iter()
-                .enumerate()
-                .filter_map(|(g, &sid)| {
-                    Some((font.sid_name(sid)?.to_vec(), u16::try_from(g).ok()?))
-                })
-                .collect();
-            font.names = names;
+            font.names = font.glyph_names();
             font.encoding = font.read_encoding(first(&top, 16).and_then(offset), base);
         }
         Ok(font)
+    }
+
+    /// The glyphs by name. The last one that has a name counts: from the end on, each name is copied once.
+    fn glyph_names(&self) -> BTreeMap<Vec<u8>, u16> {
+        let mut names = BTreeMap::new();
+        for (g, &sid) in self.charset.iter().enumerate().rev() {
+            let (Some(name), Ok(g)) = (self.sid_name(sid), u16::try_from(g)) else { continue };
+            if !names.contains_key(name) {
+                names.insert(name.to_vec(), g);
+            }
+        }
+        names
+    }
+
+    /// About how many bytes it takes beside the file: its lists, and the names of its glyphs.
+    #[must_use]
+    pub fn footprint(&self) -> usize {
+        // A place of eight bytes for each entry of a list; and for a glyph its places in the maps, with their nodes.
+        let private = self.privates.iter().map(|p| p.subrs.len());
+        let lists = [self.charstrings.len(), self.global_subrs.len(), self.strings.len()];
+        let entries = private.chain(lists).fold(0, usize::saturating_add);
+        let names = self.names.keys().map(Vec::len).fold(0, usize::saturating_add);
+        entries
+            .saturating_mul(8)
+            .saturating_add(names)
+            .saturating_add(self.charset.len().saturating_mul(96))
     }
 
     /// The font's own name.
@@ -802,6 +838,9 @@ impl Machine {
         let mut r = Reader::new(code);
         while !r.is_at_end() && !self.ended {
             fuel.spend(1)?;
+            if self.ops.len() > MAX_OPS {
+                return Err(Error::Exhausted);
+            }
             let b0 = r.u8()?;
             match b0 {
                 28 => self.push(f64::from(i16::from_be_bytes(r.array::<2>()?)))?,

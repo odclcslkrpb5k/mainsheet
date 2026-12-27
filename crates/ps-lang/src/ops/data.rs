@@ -286,8 +286,9 @@ fn get(m: &mut Machine<'_>) -> Done {
             m.memory.item(part, at).ok_or(Error::RangeCheck)?
         }
         (Object::String { part, .. }, Object::Int(at)) => {
-            let at = usize::try_from(at).map_err(|_e| Error::RangeCheck)?;
-            Object::Int(i32::from(*m.memory.bytes(part).get(at).ok_or(Error::RangeCheck)?))
+            let one = u32::try_from(at).ok().and_then(|at| part.part(at, 1));
+            let byte = m.memory.bytes(one.ok_or(Error::RangeCheck)?).first();
+            Object::Int(i32::from(*byte.ok_or(Error::RangeCheck)?))
         }
         _ => return Err(Error::TypeCheck.into()),
     };
@@ -312,9 +313,10 @@ fn put(m: &mut Machine<'_>) -> Done {
         }
         (Object::String { part, .. }, Object::Int(at)) => {
             let Object::Int(value) = value else { return Err(Error::TypeCheck.into()) };
-            let at = usize::try_from(at).map_err(|_e| Error::RangeCheck)?;
+            let one = u32::try_from(at).ok().and_then(|at| part.part(at, 1));
             let byte = u8::try_from(value).map_err(|_e| Error::RangeCheck)?;
-            *m.memory.bytes_mut(part).get_mut(at).ok_or(Error::RangeCheck)? = byte;
+            let one = m.memory.bytes_mut(one.ok_or(Error::RangeCheck)?).first_mut();
+            *one.ok_or(Error::RangeCheck)? = byte;
             Ok(())
         }
         _ => Err(Error::TypeCheck.into()),
@@ -473,8 +475,14 @@ fn restore(m: &mut Machine<'_>) -> Done {
     if !m.memory.is_saved(save) {
         return Err(Error::InvalidRestore.into());
     }
-    m.charge(u64::try_from(m.operands.len()).unwrap_or(u64::MAX))?;
-    let found = m.state.saves.iter().find(|s| s.save == save).copied();
+    let looked_at = m.operands.len().saturating_add(m.frames.len().saturating_mul(16));
+    m.charge(u64::try_from(looked_at).unwrap_or(u64::MAX))?;
+    let before = m.state.saves.iter().position(|s| s.save == save);
+    let found = before.and_then(|at| m.state.saves.get(at)).copied();
+    // The state that a font's or a pattern's procedure has to go back to is of a time after that `save`.
+    if m.frames.iter().any(|f| f.began_with().is_some_and(|saves| Some(saves) > before)) {
+        return Err(Error::InvalidRestore.into());
+    }
     let states = found.map_or(0, |s| s.states);
     let is_newer = |o: &Object| match o {
         Object::State(number) => usize::try_from(*number).is_ok_and(|n| n >= states),

@@ -136,6 +136,8 @@ impl Built<'_> {
 
     /// Runs `program`, one of its glyphs.
     pub(crate) fn drawn(&self, program: Object, fuel: &mut Fuel) -> Result<Drawn, Error> {
+        let Object::String { part, .. } = program else { return Err(Error::InvalidFont) };
+        fuel.spend(part.len().into()).map_err(why)?;
         of_charstring(self, &self.program(program).ok_or(Error::InvalidFont)?, fuel)
     }
 }

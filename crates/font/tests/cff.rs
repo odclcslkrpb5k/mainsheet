@@ -1758,3 +1758,23 @@ fn advances_are_helveticas_stated_or_default() {
         assert_eq!(font.advance(gid, &mut Fuel::new(16)), Ok(width), "{name}");
     }
 }
+
+#[test]
+fn what_a_font_makes_of_a_little_is_bounded() {
+    // Two hundred font DICTs with two thousand subroutines each: no font has so many, and each list is held.
+    let font = |fds: usize, subrs: usize| {
+        Font::parse(assemble(&Spec {
+            glyphs: vec![cs(&[ENDCHAR])],
+            charset: Some(charset0(&[])),
+            cid: Some(Cid {
+                fd_subrs: vec![vec![cs(&[RETURN]); subrs]; fds],
+                fd_select: vec![0, 0],
+                extra: vec![],
+            }),
+            ..Spec::default()
+        }))
+        .map(|font| font.footprint())
+    };
+    assert!(font(2, 2000).unwrap() >= 2 * 2000 * 8);
+    assert_eq!(font(200, 2000), Err(Error::Malformed));
+}

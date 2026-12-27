@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::encoding::Base;
-use crate::{Error, Fuel, Op, Outline, Point};
+use crate::{Error, Fuel, MAX_OPS, Op, Outline, Point};
 
 /// The Type 1 interpreter's argument stack (the format's limit is 24; PostScript others push
 /// a little more).
@@ -366,6 +366,7 @@ fn glyph<F: Charstrings>(
         End::Seac { asb, dx, dy, base, accent } if accents => {
             let find = |code: u8| font.named(Base::Standard.glyph(code)?.as_bytes());
             let (Some(b), Some(a)) = (find(base), find(accent)) else { return Ok(()) };
+            fuel.spend_usize(a.len().saturating_add(b.len()))?;
             let mut base_m = Machine { weights: m.weights.clone(), ..Machine::default() };
             glyph(font, &b, fuel, &mut base_m, false)?;
             base_m.close();
@@ -624,6 +625,9 @@ impl Machine {
         let byte = |i: usize| code.get(i).copied().ok_or(Error::Truncated);
         while at < code.len() && !self.ended {
             fuel.spend(1)?;
+            if self.ops.len() > MAX_OPS {
+                return Err(Error::Exhausted);
+            }
             let v = byte(at)?;
             at = at.saturating_add(1);
             match v {

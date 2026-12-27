@@ -229,6 +229,7 @@ pub struct Page<P> {
     /// The one whose samples are coming: how many bytes are still to come, and what stands for those that never do.
     image: Option<Coming>,
     stencil: Option<Stencil>,
+    padded: u64,
     /// While a glyph is being drawn, or the cell of a pattern: what the page had before.
     outside: Option<Box<(Vec<u8>, Written, bool)>>,
     /// It is a cell that has colours of its own.
@@ -264,6 +265,7 @@ impl<P: Paper> Page<P> {
             shadings: Vec::new(),
             image: None,
             stencil: None,
+            padded: 0,
             outside: None,
             is_coloured: false,
         };
@@ -289,6 +291,7 @@ impl<P: Paper> Page<P> {
         self.patterns.clear();
         self.shadings.clear();
         self.image = None;
+        self.stencil = None;
         self.outside = None;
         self.put(b"%PDF-1.7\n");
         self.draw(OPENING);
@@ -302,7 +305,8 @@ impl<P: Paper> Page<P> {
     /// Whether anything was painted, seen or not.
     #[must_use]
     pub fn has_marks(&self) -> bool {
-        self.has_marks
+        // While a glyph is drawn, what the page had by then counts too.
+        self.has_marks || self.outside.as_ref().is_some_and(|outside| outside.2)
     }
 
     /// Takes what is painted so far for no mark: a program's frame around every page does not make one.
@@ -389,6 +393,13 @@ impl<P: Paper> Page<P> {
     /// Has `tile` on the page, under `number`, before anything is painted with it.
     pub fn pattern(&mut self, number: u32, pattern: &Pattern) {
         if self.outside.is_some() || self.image.is_some() || self.has_pattern(number) {
+            return;
+        }
+        let cost = match pattern {
+            Pattern::Tile(tile) => tile.drawing.len(),
+            Pattern::Shading(shading, _) => shading.cost(),
+        };
+        if !self.has_room(cost) {
             return;
         }
         let tile = match pattern {
@@ -633,6 +644,11 @@ impl<P: Paper> Page<P> {
         }
     }
 
+    /// Bytes that were written for samples that never came, since this was last asked.
+    pub fn take_padded(&mut self) -> u64 {
+        std::mem::take(&mut self.padded)
+    }
+
     /// Ends the image: what never came shows nothing, or white.
     pub fn end_image(&mut self) {
         /// Bytes that are written at a time for that.
@@ -642,6 +658,7 @@ impl<P: Paper> Page<P> {
             // It never came.
             Some(Coming::Dot { .. }) => self.image = None,
             Some(Coming::Samples { mut left, blank }) => {
+                self.padded = self.padded.saturating_add(left);
                 let piece = [blank; PIECE];
                 while left > 0 {
                     self.samples(&piece);
@@ -686,6 +703,7 @@ impl<P: Paper> Page<P> {
             self.fill_colour(ink.colour);
             // A glyph within a glyph is part of its drawing, which has no fonts of its own.
             self.draw_in_place(glyph, matrix);
+            self.settle(PART);
             return;
         }
         self.fill_colour(ink.colour);
@@ -698,24 +716,33 @@ impl<P: Paper> Page<P> {
         if let Some(count) = self.runs.get_mut(way) {
             *count = count.saturating_add(1);
         }
-        let place = self.fonts.place(id).unwrap_or_else(|| {
-            let mut text = glyphs::opening(glyph.advance);
-            match &glyph.drawing {
-                Drawing::Outline(path) => {
-                    let page = std::mem::replace(&mut self.drawing, text);
-                    self.segments(path, None, usize::MAX);
-                    self.draw(b"f");
-                    text = std::mem::replace(&mut self.drawing, page);
-                }
-                Drawing::Operators(operators) => text.extend_from_slice(operators),
-            }
-            let object = self.stream(&text);
-            self.fonts.add(id, em, object, glyph)
-        });
+        let Some(place) = self.have_glyph(id, glyph, em) else { return };
         let line = self.written.line.take();
         self.written.line =
             Some(Line::put(line, &mut self.drawing, place, (glyph.advance, em), matrix));
         self.settle(PART);
+    }
+
+    /// Has `glyph` on the page: where it is; `None` if there is no room.
+    fn have_glyph(&mut self, id: GlyphId, glyph: &Glyph, em: f64) -> Option<(usize, u8)> {
+        if let Some(place) = self.fonts.place(id) {
+            return Some(place);
+        }
+        let mut text = glyphs::opening(glyph.advance);
+        match &glyph.drawing {
+            Drawing::Outline(path) => {
+                let page = std::mem::replace(&mut self.drawing, text);
+                self.segments(path, None, usize::MAX);
+                self.draw(b"f");
+                text = std::mem::replace(&mut self.drawing, page);
+            }
+            Drawing::Operators(operators) => text.extend_from_slice(operators),
+        }
+        if !self.has_room(text.len()) {
+            return None;
+        }
+        let object = self.stream(&text);
+        Some(self.fonts.add(id, em, object, glyph))
     }
 
     fn draw_in_place(&mut self, glyph: &Glyph, matrix: &Transform) {
@@ -860,6 +887,16 @@ impl<P: Paper> Page<P> {
     }
 
     // --- objects ---
+
+    /// Whether `bytes` more fit on the paper beside what ending the page takes. If not, the page is full.
+    fn has_room(&mut self, bytes: usize) -> bool {
+        let needed = u64::try_from(bytes)
+            .unwrap_or(u64::MAX)
+            .saturating_add(count_of(&self.drawing))
+            .saturating_add(self.reserve());
+        self.is_full |= needed > self.paper.room();
+        !self.is_full
+    }
 
     fn put(&mut self, bytes: &[u8]) {
         if self.paper.put(bytes) {

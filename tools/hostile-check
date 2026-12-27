@@ -32,11 +32,12 @@ fi
 record=docs/accuracy/hostile.txt
 laugh_record=docs/accuracy/laugh-off.txt
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/work/.cache/target}
-cargo build --quiet --release --locked -p mainsheet-pdf-probe -p mainsheet-pdf
-cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render
+cargo build --quiet --release --locked -p mainsheet-pdf-probe -p mainsheet-pdf -p mainsheet-ps
+cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run
 probe=$CARGO_TARGET_DIR/release/mainsheet-pdf-probe
 viewer=$CARGO_TARGET_DIR/release/mainsheet-pdf
 helper=$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+ps_viewer=$CARGO_TARGET_DIR/release/mainsheet-ps
 tools/corpus-fetch --hostile --verify >/dev/null
 
 results=$(mktemp)
@@ -47,9 +48,22 @@ timings=$(mktemp)
 unpacked=$(mktemp -d)
 trap 'rm -rf "$results" "$laughs" "$timings" "$unpacked"' EXIT
 
+# is_postscript PATH: whether bin/mainsheet takes it for PostScript: it is no PDF, and begins with %!, perhaps behind a Ctrl-D or a printer
+# job's header, or with an EPS file's binary header.
+is_postscript() {
+  # What is a PDF as well is opened as one.
+  if head -c 1024 "$1" | grep -aq '%PDF-'; then return 1; fi
+  [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' ') =~ ^(2521|042521|1b252d31|c5d0d3c6) ]]
+}
+
 # judge NAME CLASS PATH: runs the probe on PATH and appends NAME's outcome to the results.
 judge() {
   local name=$1 class=$2 path=$3 start status=0 line outcome took_ms
+  # A PostScript program has no structure to read: only the viewer judges it.
+  if is_postscript "$path"; then
+    laugh "$name" "$class" "$path"
+    return
+  fi
   start=$(date +%s%N)
   line=$(timeout -s KILL 20 prlimit --as=2147483648 -- "$probe" "$path" 2>/dev/null) || status=$?
   took_ms=$((($(date +%s%N) - start) / 1000000))
@@ -80,8 +94,9 @@ judge() {
 
 # laugh NAME CLASS PATH: the shipped viewer and helper on PATH; appends NAME's outcome.
 laugh() {
-  local name=$1 class=$2 path=$3 status=0 report last outcome
-  report=$(timeout -s KILL 300 "$viewer" --check --helper "$helper" -- "$path" 2>/dev/null) || status=$?
+  local name=$1 class=$2 path=$3 status=0 report last outcome with=$viewer
+  if is_postscript "$path"; then with=$ps_viewer; fi
+  report=$(timeout -s KILL 300 "$with" --check --helper "$helper" -- "$path" 2>/dev/null) || status=$?
   last=$(tail -n1 <<<"$report")
   if ((status == 137)); then
     outcome="FAIL the viewer hung (300 s)"

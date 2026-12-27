@@ -228,7 +228,7 @@ fn read(m: &mut Machine<'_>, object: Object, depth: u32) -> Result<Space, Error>
     let items = match object {
         Object::Name { .. } => vec![object],
         Object::Array { part, access, .. } if access >= Access::ReadOnly => {
-            m.memory.items(part).iter().take(5).copied().collect()
+            m.memory.items(part.head(5)).to_vec()
         }
         Object::Array { .. } => return Err(Error::InvalidAccess),
         _ => return Err(Error::TypeCheck),
@@ -345,7 +345,7 @@ fn make_pattern(m: &mut Machine<'_>) -> Done {
         matrix: back.then(&whole),
         is_coloured,
     };
-    note(m, copy, Pattern::Tile(tile))?;
+    let number = note(m, copy, Pattern::Tile(tile))?;
     m.push(Object::dict(copy))?;
     if m.graphics.page.is_in_glyph() || m.graphics.page.image_left() > 0 {
         // Within another drawing there is none of its own: it stays empty.
@@ -353,32 +353,37 @@ fn make_pattern(m: &mut Machine<'_>) -> Done {
     }
     m.graphics.save(None)?;
     m.graphics.begin_tile(units, is_coloured)?;
-    m.push_frame(Frame::Tile)?;
+    m.push_frame(Frame::Tile { saves: m.state.saves.len(), number })?;
     m.push(Object::dict(copy))?;
     m.enter(body)
 }
 
-/// Notes `pattern`, and in the dictionary which it is.
-fn note(m: &mut Machine<'_>, dict: DictId, pattern: Pattern) -> Done {
-    let made = m.graphics.patterns.len();
-    if made >= MAX_PATTERNS || !m.graphics.has_room_for(&pattern) {
+/// Notes `pattern`, and in the dictionary which it is: its number.
+fn note(
+    m: &mut Machine<'_>,
+    dict: DictId,
+    pattern: Pattern,
+) -> Result<usize, crate::machine::Halt> {
+    let number = m.graphics.patterns.len();
+    if number >= MAX_PATTERNS || !m.graphics.has_room_for(&pattern) {
         return Err(Error::LimitCheck.into());
     }
     m.graphics.patterns.push(Rc::new(pattern));
-    let made = i32::try_from(made).map_err(|_e| Error::LimitCheck)?;
+    let made = i32::try_from(number).map_err(|_e| Error::LimitCheck)?;
     super::put(&mut m.memory, dict, MADE, Object::Int(made))?;
-    Ok(m.memory.set_dict_access(dict, Access::ReadOnly)?)
+    m.memory.set_dict_access(dict, Access::ReadOnly)?;
+    Ok(number)
 }
 
 /// Patterns that a program can make: their drawings lie outside of its memory.
 const MAX_PATTERNS: usize = 4096;
 
 /// The cell is drawn.
-pub(crate) fn end_pattern(m: &mut Machine<'_>) -> Done {
+pub(crate) fn end_pattern(m: &mut Machine<'_>, number: usize) -> Done {
     let drawing = m.graphics.page.end_glyph();
     m.charge(u64::try_from(drawing.len()).unwrap_or(u64::MAX))?;
     m.graphics.restore();
-    if !m.graphics.keep_tile(drawing) {
+    if !m.graphics.keep_tile(number, drawing) {
         return Err(Error::LimitCheck.into());
     }
     super::paint::found_room(m)

@@ -68,7 +68,8 @@ fn font_set(m: &mut Machine<'_>, name: Object, data: Part) -> Done {
     // Its lists are gone through once, some of them for every glyph.
     m.charge(u64::try_from(length).unwrap_or(u64::MAX))?;
     let face = cff::Font::parse(Cow::Owned(bytes)).map_err(|_e| Error::InvalidFont)?;
-    m.charge(u64::from(face.glyph_count()).saturating_mul(32))?;
+    let length = length.saturating_add(face.footprint());
+    m.charge(u64::try_from(length).unwrap_or(u64::MAX))?;
     let number = m.fonts.faces.number()?;
     let face = m.fonts.faces.cffs.keep(number, length, face);
     let key = Object::name(m.memory.name(face.name())?);
@@ -174,5 +175,7 @@ pub(super) fn face(m: &mut Machine<'_>, holder: DictId) -> Result<Option<Rc<Face
     let length = bytes.len();
     m.charge(u64::try_from(length).unwrap_or(u64::MAX)).map_err(|_halt| Error::LimitCheck)?;
     let face = cff::Font::parse(Cow::Owned(bytes)).map_err(|_e| Error::InvalidFont)?;
+    let length = length.saturating_add(face.footprint());
+    m.owe(length);
     Ok(Some(m.fonts.faces.cffs.keep(number, length, face)))
 }

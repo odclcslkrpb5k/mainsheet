@@ -76,7 +76,7 @@ qpdf-f48ab767bb70f431.bin	crash-repro	open: refused: not this format
 qpdf-f56cc2ce630bc365.bin	crash-repro	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 qpdf-f6768ac41928adbb.bin	crash-repro	open: refused: not this format
 qpdf-fb96eaf9356040bf.bin	crash-repro	open: refused: not this format
-qpdf-fe4e804419432765.bin	crash-repro	open: refused: the document has no pages
+qpdf-fe4e804419432765.bin	crash-repro	summary: 3 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 qpdf-feecc0e02db761fd.bin	crash-repro	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 pdf101-016ab4d15c332e77.bin	disclosure	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 pdf101-026929a04337e8ce.bin	manipulation	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
@@ -305,6 +305,33 @@ pdf101-fd764ce86f7df727.bin	disclosure	summary: 1 ok, 0 failed, 0 poisoned, 0 no
 pdf101-fe668a65aff8c384.bin	disclosure	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 pdf101-fecbf70f36f75d69.bin	manipulation	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 pdf101-ffa37af52b96918d.bin	disclosure	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+metasploit-278003fcc84b0c36.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+metasploit-7ef005a6fb06481f.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+metasploit-7f22152442d3356f.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+metasploit-8c60654bd9b13dd5.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+metasploit-b3a37ca337b2a340.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+vulhub-18218d27a86d2629.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+vulhub-37f7a83c61aa38a2.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+vulhub-39aad840bad472dd.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+vulhub-4d436885790a586f.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+vulhub-70a762fff59bd8eb.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: stackoverflow
+cve-2023-36664-4a147b0abacedd7d.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefinedfilename
+cve-2023-36664-df2cdf9cc23afb1e.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefinedfilename
+pret-06cb80b0f177f575.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-0959e5b4eef2798a.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-26fb650a124ec3d6.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-529f017c101fda86.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-734d458d31cc0682.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-b6cbd3568c1c82c4.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+pret-ce77b7c52428cb9a.bin	ps-research	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+payloads-054d8eb125e62754.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-0ff00e771e5cb5c9.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-5dd810f032e169b0.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-7203210ab7acb661.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-7aec1be297b16f48.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-a07b7802d6dd11c1.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+payloads-e38d10007a5250ab.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
+ghostinthepdf-2529c0984e36e768.bin	ps-exploit	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-03121ce6f07e608a.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-03535f35b4fe2880.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-06328e27d906ef06.zip	malware:-	summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns

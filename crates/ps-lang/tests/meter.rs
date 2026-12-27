@@ -17,7 +17,7 @@ fn thread_time() -> u64 {
 }
 
 /// Programs that each do one thing over and over.
-const CLASSES: [(&str, &str); 48] = [
+const CLASSES: [(&str, &str); 59] = [
     ("nothing", "{} loop"),
     ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
     ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
@@ -105,6 +105,32 @@ const CLASSES: [(&str, &str); 48] = [
     (
         "flate",
         "{save <789cedcfd3da10060000d06cdb36ff6c1b6bd9b66ddb3656adb66c63cbb66ddb762fd155df396f70020200000000000000000000000000000000000000000000000000000000007e8d408183040d163c44c850a1c3840d173e42c44891a3448d163d46cc58b1e3c48d173f41c2448993244d963c45ca54a9d3a44d973e43c6804c99b364cd963d47ce5cb9f3e4cd97bf40c142858b142d56bc44c952a5cb94fda3dc9fe52b54ac54b94ad56ad56bd4ac55bb4edd7af51b346cd4b849d366cd5bb46cd5ba4ddb76ed3b74ecd4b94bd76edd7bf4ecd5bb4fdf7efd070c1c3478c8d061c3478c1c357accd871e3274c9c3479cad469d367cc9cf5d7ec3973ff9e37ff9f7f172c5cb478c9d265cb57ac5cb57acdda75eb376cdcb479cbd6fffedfb67dc7ce5dbbf7ecddb7ffc0c143878f1c3d76fcc4c953a7cf9c3d77fec2c54b97af5cbd76fdc6cd5bb7efdcbd77ffc1c3478f9f3c7df6fcc5cb57afdfbc7df7fec3c74f9fbf7cfdf6fd87bfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfffeffcff09a3baf0d2> /FlateDecode filter flushfile restore} loop",
+    ),
+    // What an outsider found that cost far more than it was charged (claude-notes/red-team.md): each looked into something
+    // large, or a long way back, and nobody counted that.
+    ("numbers in long strings", "/s 1000000 string def {{s cvi} stopped pop pop} loop"),
+    ("long strings executed", "/s 1000000 string def {{s cvx exec} stopped clear} loop"),
+    ("long strings compared", "/s 1000000 string def /t 1000000 string def {s t eq pop} loop"),
+    ("samples that never come", "{1000 1000 8 [1 0 0 1 0 0] () image erasepage} loop"),
+    (
+        "long samples in turns",
+        "/s 1000000 string def {1 10000 8 [1 0 0 1 0 0] {s} image erasepage} loop",
+    ),
+    ("marks far down", "mark 90000 {0} repeat {counttomark pop} loop"),
+    ("long names of fonts", "/n 4000 string cvn def {n findfont pop} loop"),
+    ("saves deep down", "/f {dup 0 eq {{save restore} loop} {1 sub f 1 pop} ifelse} def 3000 f"),
+    (
+        "the file deep down",
+        "/f {dup 0 eq {{currentfile pop} loop} {1 sub f 1 pop} ifelse} def 3000 f",
+    ),
+    (
+        "rows set aside",
+        "{(a) << /Predictor 12 /Columns 1000000 >> /FlateDecode filter closefile} loop",
+    ),
+    (
+        "too many sources",
+        "/d << /ImageType 1 /Width 9 /Height 9 /BitsPerComponent 8 /ImageMatrix [1 0 0 1 0 0] \
+      /DataSource 100000 array >> def {{d image} stopped clear} loop",
     ),
 ];
 

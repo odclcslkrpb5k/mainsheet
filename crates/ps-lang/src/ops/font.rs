@@ -97,6 +97,8 @@ fn stand_in(m: &mut Machine<'_>, key: Object) -> Result<Object, Error> {
     } else {
         Vec::new()
     };
+    // Some fifty words are looked for at every place of what counts of it.
+    m.owe(name.len().min(standard::LONGEST).saturating_mul(64));
     let face = standard::stand_in(&name);
     if let Some(id) = m.fonts.built.get(&face).copied() {
         return Ok(Object::dict(id));

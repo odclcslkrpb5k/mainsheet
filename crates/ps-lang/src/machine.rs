@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::files::{DOCUMENT, Files, More};
 use crate::fonts::Fonts;
 use crate::graphics::{Finished, Graphics};
+use crate::held::{Held, Shelf};
 use crate::lexer::{self, Ahead, Word};
 use crate::memory::Memory;
 use crate::number;
@@ -29,6 +30,9 @@ const MAX_OPERANDS: usize = 100_000;
 const MAX_DICTS: usize = 1_000;
 const MAX_FRAMES: usize = 10_000;
 const MAX_BRACES: usize = 1_000;
+
+/// Items of a procedure that is being read between one look at how many all have and the next.
+const NOTED: usize = 1_024;
 
 /// Units for a step, whatever it does: some tens of nanoseconds (`tests/meter.rs`).
 const STEP: u64 = 24;
@@ -159,10 +163,15 @@ pub(crate) enum Frame {
     Walk(Box<Walk>),
     /// `show`, `stringwidth` and their like.
     Show(Box<Showing>),
-    /// The end of a font's own procedure for a glyph.
-    Built,
-    /// The end of drawing the cell of a pattern.
-    Tile,
+    /// The end of a font's own procedure for a glyph; and how many `save`s there were at its beginning.
+    Built {
+        saves: usize,
+    },
+    /// The end of drawing the cell of the pattern with that number; and the same.
+    Tile {
+        saves: usize,
+        number: usize,
+    },
     /// An image whose samples are coming.
     Image(Box<Imaging>),
     /// The colours of an ink, for an image that is to come.
@@ -204,12 +213,21 @@ impl Frame {
             Self::One(object) => Some(*object),
             Self::File { .. }
             | Self::Stopped
-            | Self::Built
-            | Self::Tile
+            | Self::Built { .. }
+            | Self::Tile { .. }
             | Self::Again(_)
             | Self::Give(_) => None,
         };
         one.into_iter().collect()
+    }
+
+    /// How many `save`s there were when the drawing of a glyph or a cell began, if this is its end.
+    pub(crate) fn began_with(&self) -> Option<usize> {
+        if let Self::Built { saves } | Self::Tile { saves, .. } = self {
+            Some(*saves)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn file(&self) -> Option<FileId> {
@@ -223,8 +241,8 @@ impl Frame {
             | Self::Each { .. }
             | Self::Walk(_)
             | Self::Show(_)
-            | Self::Built
-            | Self::Tile
+            | Self::Built { .. }
+            | Self::Tile { .. }
             | Self::Image(_)
             | Self::Ink(_)
             | Self::Curve(_)
@@ -240,6 +258,7 @@ impl Frame {
 pub(crate) struct Building {
     items: Vec<Object>,
     starts: Vec<usize>,
+    held: Held,
 }
 
 /// The operand stack. What is popped stays where it was until something is pushed over it, so that an operator
@@ -310,6 +329,8 @@ pub struct Machine<'d> {
     pub(crate) state: State,
     pub(crate) graphics: Graphics<'d>,
     pub(crate) fonts: Fonts,
+    /// What the frames hold beside the memory.
+    pub(crate) shelf: Shelf,
     /// Units spent on this page, on decoding for it, and on everything before.
     page_work: u64,
     page_decoding: u64,
@@ -379,6 +400,7 @@ impl<'d> Machine<'d> {
             state,
             graphics,
             fonts: Fonts::default(),
+            shelf: Shelf::default(),
             page_work: 0,
             page_decoding: 0,
             before: 0,
@@ -480,11 +502,18 @@ impl<'d> Machine<'d> {
     }
 
     fn settle_work(&mut self) {
-        let work = std::mem::take(&mut self.memory.work)
-            .saturating_add(std::mem::take(&mut self.files.work));
+        let work = self.memory.take_work().saturating_add(std::mem::take(&mut self.files.work));
         self.page_work = self.page_work.saturating_add(work).saturating_add(STEP);
+        // Samples that never came are written all the same.
+        let padded = self.graphics.page.take_padded() / 8;
+        self.page_work = self.page_work.saturating_add(padded);
         let decoding = std::mem::take(&mut self.files.decoding);
         self.page_decoding = self.page_decoding.saturating_add(decoding);
+    }
+
+    /// Notes `units` that were spent, where nothing can be refused any more.
+    pub(crate) fn owe(&mut self, units: usize) {
+        self.page_work = self.page_work.saturating_add(u64::try_from(units).unwrap_or(u64::MAX));
     }
 
     /// Charges `units` before they are spent.
@@ -552,13 +581,14 @@ impl<'d> Machine<'d> {
                     outcome => outcome,
                 }
             }
-            Frame::Built => {
+            Frame::Built { .. } => {
                 self.frames.pop();
                 ops::show::built(self)
             }
-            Frame::Tile => {
+            Frame::Tile { number, .. } => {
+                let number = *number;
                 self.frames.pop();
-                ops::colour::end_pattern(self)
+                ops::colour::end_pattern(self, number)
             }
             Frame::Give(id) => {
                 let id = *id;
@@ -634,7 +664,7 @@ impl<'d> Machine<'d> {
         let item = match of {
             Object::Array { part, .. } => self.memory.item(part, at).map(|v| (None, v)),
             Object::String { part, .. } => {
-                let byte = usize::try_from(at).ok().and_then(|i| self.memory.bytes(part).get(i));
+                let byte = part.part(at, 1).and_then(|one| self.memory.bytes(one).first());
                 byte.map(|b| (None, Object::Int(i32::from(*b))))
             }
             Object::Dict { id, .. } => match self.memory.entry(id, at) {
@@ -827,9 +857,14 @@ impl<'d> Machine<'d> {
                 }
                 Ok(Ahead::Nothing(_)) if ended => return Ok(Scanned::End),
                 Ok(Ahead::Nothing(used) | Ahead::Cut(used)) => {
+                    // A word that is cut is read again from its beginning when there is more of it, and that may be a byte.
+                    let again = self.files.window(id).len().saturating_mul(4);
+                    self.charge(u64::try_from(again).unwrap_or(u64::MAX))?;
                     self.files.consume(id, used);
                     match self.files.more(id)? {
-                        More::Some | More::None => continue,
+                        // That may go on for long: it is a step of its own.
+                        More::Some => return Ok(Scanned::Part),
+                        More::None => continue,
                         More::Ask(file, procedure) => return Err(Halt::Ask(file, procedure)),
                     }
                 }
@@ -860,7 +895,10 @@ impl<'d> Machine<'d> {
     fn build(&mut self, made: &Made, open: &mut Option<Box<Building>>) -> Result<Scanned, Halt> {
         let object = match made {
             Made::Open => {
-                let building = open.get_or_insert_default();
+                let all = &self.shelf;
+                let building = open.get_or_insert_with(|| {
+                    Box::new(Building { held: all.share(), ..Building::default() })
+                });
                 if building.starts.len() >= MAX_BRACES {
                     return Err(Error::LimitCheck.into());
                 }
@@ -886,6 +924,11 @@ impl<'d> Machine<'d> {
             Some(building) => {
                 if building.items.len() >= MAX_OPERANDS.saturating_mul(10) {
                     return Err(Error::LimitCheck.into());
+                }
+                // Every so often it is noted how much they are.
+                if building.items.len().is_multiple_of(NOTED) {
+                    let items = building.items.len().saturating_add(NOTED);
+                    building.held.set(items.saturating_mul(size_of::<Object>()))?;
                 }
                 building.items.push(object);
                 Ok(Scanned::Part)
@@ -941,13 +984,13 @@ impl<'d> Machine<'d> {
     /// Goes back to the last `stopped`; the end, if there is none.
     fn stop(&mut self) -> Option<End> {
         while let Some(frame) = self.frames.pop() {
-            if matches!(frame, Frame::Built) {
+            if matches!(frame, Frame::Built { .. }) {
                 self.graphics.abandon();
             }
             if matches!(frame, Frame::Curve(_)) {
                 self.graphics.curve_asked = false;
             }
-            if matches!(frame, Frame::Tile) {
+            if matches!(frame, Frame::Tile { .. }) {
                 self.graphics.page.end_glyph();
                 self.graphics.restore();
             }

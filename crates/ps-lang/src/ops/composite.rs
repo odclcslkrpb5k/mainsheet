@@ -205,7 +205,7 @@ fn by_ranges(
         return Err(Error::InvalidFont);
     };
     // As many as fonts can be, of two bytes each.
-    let vector = m.memory.bytes(part).get(..512.min(m.memory.bytes(part).len())).unwrap_or(&[]);
+    let vector = m.memory.bytes(part.head(512));
     let (more, ranges) = vector.split_first().ok_or(Error::InvalidFont)?;
     let size = usize::from(*more).saturating_add(1);
     if size > 2 {
@@ -277,7 +277,7 @@ pub(super) fn downwards(
     };
     let stated = match entry(m, one.font, "Metrics2")? {
         Some(Object::Dict { id, .. }) => match m.memory.get(id, key) {
-            Some(Object::Array { part, .. }) => m.memory.items(part).to_vec(),
+            Some(Object::Array { part, .. }) if part.len() == 4 => m.memory.items(part).to_vec(),
             _ => Vec::new(),
         },
         _ => Vec::new(),
@@ -368,6 +368,11 @@ fn made(m: &mut Machine<'_>, key: Object, map: Object, fonts: &[Object]) -> Resu
 
 /// The font that a name made of two asks for: a font with a character collection, a hyphen, and a character map (§5.11.3).
 pub(super) fn by_name(m: &mut Machine<'_>, name: &[u8]) -> Result<Option<Object>, Halt> {
+    /// A name that is longer is no font's.
+    const LONGEST: usize = 128;
+    if name.len() > LONGEST {
+        return Ok(None);
+    }
     let hyphens: Vec<usize> =
         name.iter().enumerate().filter(|(_, b)| **b == b'-').map(|(at, _)| at).collect();
     for at in hyphens {

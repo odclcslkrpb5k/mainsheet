@@ -433,13 +433,10 @@ impl<'d> Graphics<'d> {
         self.tiled <= MAX_TILED
     }
 
-    /// Notes the drawing of the pattern that was made last; whether there is room for it.
-    pub(crate) fn keep_tile(&mut self, drawing: Vec<u8>) -> bool {
+    /// Notes the drawing of pattern `number`; whether there is room for it.
+    pub(crate) fn keep_tile(&mut self, number: usize, drawing: Vec<u8>) -> bool {
         self.tiled = self.tiled.saturating_add(drawing.len());
-        let is_open =
-            |p: &&mut Rc<Pattern>| matches!(p.as_ref(), Pattern::Tile(t) if t.drawing.is_empty());
-        let last = self.patterns.iter_mut().rev().find(is_open);
-        if let Some(Pattern::Tile(tile)) = last.and_then(Rc::get_mut) {
+        if let Some(Pattern::Tile(tile)) = self.patterns.get_mut(number).and_then(Rc::get_mut) {
             tile.drawing = drawing;
         }
         self.tiled <= MAX_TILED

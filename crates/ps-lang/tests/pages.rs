@@ -468,3 +468,76 @@ fn a_page_shows_images_with_a_mask() {
         assert_eq!(squares(&program), std::slice::from_ref(&crossed), "{space} {data}");
     }
 }
+
+#[test]
+fn drawings_in_one_another_stay_apart() {
+    let glyph = |body: &str| {
+        format!(
+            "/f 9 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+             /BuildChar {{pop pop 1 0 0 0 1 1 setcachedevice {body}}} def end definefont pop "
+        )
+    };
+    let tile = |body: &str| {
+        format!(
+            "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /PaintProc {{pop {body}}} >>"
+        )
+    };
+    let cases = [
+        // A glyph that draws an image, shown by the procedure of another image: what the outer one has by then stays.
+        (
+            glyph("1 1 8 [1 0 0 1 0 0] {<00>} image")
+                + "gsave 40 40 scale 2 2 8 [2 0 0 2 0 0] {gsave 0 0 moveto /f 1 selectfont (a) show grestore <0000>} image \
+                   grestore 4 4 s showpage",
+            vec![vec![(0, 0), (0, 1), (1, 0), (1, 1), (4, 4)]],
+        ),
+        // The procedure of an image with a mask erases the page; the next image has none, and the second letter
+        // before it is not that mask.
+        (
+            "/s <0000> def << /ImageType 3 /InterleaveType 2 /DataDict << /ImageType 1 /Width 1 /Height 2 \
+             /BitsPerComponent 8 /ImageMatrix [1 0 0 2 0 0] /DataSource {erasepage s} >> /MaskDict << /ImageType 1 \
+             /Width 1 /Height 2 /BitsPerComponent 1 /ImageMatrix [1 0 0 2 0 0] /Decode [0 1] >> >> {image} stopped clear \
+             /ZapfDingbats 25 selectfont -50 0 moveto (o) show 60 60 moveto (n) show \
+             gsave 20 20 scale 1 1 8 [1 0 0 1 0 0] {<00>} image grestore showpage"
+                .to_owned(),
+            vec![vec![(0, 0), (3, 3)]],
+        ),
+        // A pattern that is made while the cell of another is drawn: each has its own drawing.
+        (
+            format!(
+                "/in {} def /out {} matrix makepattern def out setpattern 0 0 20 20 rectfill showpage \
+                 q setpattern 0 0 20 20 rectfill 1 1 s showpage",
+                tile(""),
+                tile("/q in matrix makepattern def 0 setgray 0 0 20 20 rectfill")
+            ),
+            vec![vec![(0, 0)], vec![]],
+        ),
+    ];
+    for (program, wanted) in cases {
+        assert_eq!(squares(&program), wanted, "{program}");
+    }
+    // A `save` from before a glyph's own procedure cannot be gone back to within it: its font would be gone.
+    let back = "true setglobal /F << /FontType 3 /FontMatrix [1 0 0 1 0 0] /Encoding 256 array /BuildChar {pop pop sv restore} \
+                >> definefont false setglobal /sv save def 10 scalefont setfont 0 0 moveto (a) show";
+    let (_, end) = pages_of(back, small(), PLENTY);
+    assert_eq!(end, End::Error(mainsheet_ps_lang::error::Error::InvalidRestore));
+    // What is on the page is shown when the allowance ends within a glyph, too.
+    let endless = format!("{SQUARE}1 1 s {}/f 9 selectfont 0 0 moveto (a) show", glyph("{} loop"));
+    let (pages, end) = pages_of(&endless, small(), PLENTY);
+    assert_eq!(end, End::PageWork);
+    assert_eq!(pages.iter().map(dark).collect::<Vec<_>>(), [vec![(1, 1)]]);
+}
+
+#[test]
+fn a_page_without_room_says_so() {
+    // Nearly all of the paper is taken by an image; the drawing of a glyph, or of a pattern's cell, is too much for the rest.
+    let fill = "400 400 8 [400 0 0 400 0 0] {400 string} image ";
+    let glyph = "/f 9 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+                 /BuildChar {pop pop 1 0 0 0 1 1 setcachedevice 200 200 8 [1 0 0 1 0 0] {200 string} image} def end \
+                 definefont pop /f 9 selectfont 0 0 moveto (a) show";
+    let tile = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 \
+                /PaintProc {pop 200 200 8 [1 0 0 1 0 0] {200 string} image} >> matrix makepattern setpattern 0 0 9 9 rectfill";
+    for last in [glyph, tile] {
+        let (pages, end) = pages_of(format!("{fill}{last}"), small(), 180_000);
+        assert_eq!((pages.len(), end), (1, End::PageFull), "{last}");
+    }
+}

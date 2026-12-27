@@ -11,6 +11,7 @@ use super::font::entry;
 use super::transfer::Curves;
 use crate::error::Error;
 use crate::files::More;
+use crate::held::Held;
 use crate::machine::{Done, End, Frame, Halt, Machine};
 use crate::object::{Access, DictId, FileId, Object, Part};
 
@@ -310,7 +311,11 @@ fn of_dictionary(
     let matrix = m.pop_matrix()?;
     let source = entry(m, dict, "DataSource")?.ok_or(Error::Undefined)?;
     let sources = match source {
-        Object::Array { part, exec: false, .. } => m.memory.items(part).to_vec(),
+        Object::Array { part, exec: false, .. } => {
+            // One more than fits is enough to see that there are too many.
+            let most = u32::try_from(components.saturating_add(1)).unwrap_or(u32::MAX);
+            m.memory.items(part.head(most)).to_vec()
+        }
         _ => vec![source],
     };
     if sources.len() != 1 && sources.len() != components {
@@ -364,7 +369,13 @@ fn numbers_of(m: &mut Machine<'_>, dict: DictId, name: &str) -> Result<Vec<f64>,
 #[derive(Debug)]
 enum Source {
     File(FileId),
-    Procedure { body: Part, held: Vec<u8>, ended: bool },
+    /// What came of it, and how much of that is used.
+    Procedure {
+        body: Part,
+        came: Vec<u8>,
+        at: usize,
+        ended: bool,
+    },
 }
 
 /// An image whose samples are coming.
@@ -386,9 +397,20 @@ pub(crate) struct Imaging {
     curves: Option<(Rc<Curves>, usize, usize)>,
     /// The source whose procedure is running.
     asked: Option<usize>,
+    held: Held,
 }
 
 impl Imaging {
+    /// Notes how much is held here.
+    fn note(&mut self) -> Result<(), Error> {
+        let came = |source: &Source| match source {
+            Source::Procedure { came, .. } => came.len(),
+            Source::File(_) => 0,
+        };
+        let all = self.sources.iter().map(came).fold(self.kept.len(), usize::saturating_add);
+        self.held.set(all)
+    }
+
     /// Has the transfer functions change `samples`.
     fn bend(&mut self, samples: &mut [u8]) {
         if let Some((curves, components, at)) = &mut self.curves {
@@ -434,7 +456,7 @@ fn start(
                 Source::File(m.files.of_bytes(bytes)?)
             }
             Object::Array { part, exec: true, .. } => {
-                Source::Procedure { body: part, held: Vec::new(), ended: false }
+                Source::Procedure { body: part, came: Vec::new(), at: 0, ended: false }
             }
             _ => return Err(Error::TypeCheck.into()),
         });
@@ -469,6 +491,10 @@ fn start(
         && order == Order::Whole
     {
         is_jpeg = m.files.pass_on_jpeg(id);
+    }
+    if let Samples::Indexed { table, .. } = &picture.samples {
+        // It is written in digits.
+        m.charge(u64::try_from(table.len()).unwrap_or(u64::MAX).saturating_mul(32))?;
     }
     let bits = if picture.bits == 12 { 16 } else { picture.bits };
     let mut written = Picture { bits, is_jpeg, ..picture.clone() };
@@ -518,6 +544,7 @@ fn start(
         kept: Vec::new(),
         curves,
         asked: None,
+        held: m.shelf.share(),
     };
     m.push_frame(Frame::Image(Box::new(imaging)))
 }
@@ -527,12 +554,15 @@ pub(crate) fn step(m: &mut Machine<'_>, mut imaging: Box<Imaging>) -> Done {
     /// Bytes that go on to the page in one step.
     const PIECE: usize = 1 << 16;
     if let Some(asked) = imaging.asked.take()
-        && let Some(Source::Procedure { held, ended, .. }) = imaging.sources.get_mut(asked)
+        && let Some(Source::Procedure { came, at, ended, .. }) = imaging.sources.get_mut(asked)
     {
         let Object::String { part, .. } = m.pop()? else { return Err(Error::TypeCheck.into()) };
         m.charge(u64::from(part.len()) / 4)?;
-        held.extend_from_slice(m.memory.bytes(part));
+        let used = std::mem::take(at).min(came.len());
+        came.drain(..used);
+        came.extend_from_slice(m.memory.bytes(part));
         *ended = part.is_empty();
+        imaging.note()?;
     }
     if imaging.rows == 0 || imaging.left == 0 {
         return through(m, *imaging);
@@ -575,6 +605,7 @@ pub(crate) fn step(m: &mut Machine<'_>, mut imaging: Box<Imaging>) -> Done {
         m.charge(u64::try_from(samples.len()).unwrap_or(u64::MAX) / 2)?;
         if let Order::First { .. } = imaging.order {
             imaging.kept.extend_from_slice(&samples);
+            imaging.note()?;
         } else {
             m.graphics.page.samples(&samples);
         }
@@ -680,7 +711,9 @@ enum Wait {
 /// Sees to it that source `number` has `least` bytes, or is at its end.
 fn ready(m: &mut Machine<'_>, imaging: &Imaging, number: usize, least: usize) -> Result<(), Wait> {
     match imaging.sources.get(number) {
-        Some(Source::Procedure { body, held, ended }) if held.len() < least && !ended => {
+        Some(Source::Procedure { body, came, at, ended })
+            if came.len().saturating_sub(*at) < least && !ended =>
+        {
             Err(Wait::Procedure(*body))
         }
         Some(Source::File(id)) => {
@@ -709,9 +742,11 @@ fn take(m: &mut Machine<'_>, source: &mut Source, count: usize) -> Result<Vec<u8
             m.files.settle(*id)?;
             Ok(bytes)
         }
-        Source::Procedure { held, .. } => {
-            let rest = held.split_off(count.min(held.len()));
-            Ok(std::mem::replace(held, rest))
+        Source::Procedure { came, at, .. } => {
+            let end = at.saturating_add(count).min(came.len());
+            let bytes = came.get(*at..end).unwrap_or_default().to_vec();
+            *at = end;
+            Ok(bytes)
         }
     }
 }

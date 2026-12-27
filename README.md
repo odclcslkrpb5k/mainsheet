@@ -32,7 +32,10 @@ PostScript and EPS (2026-12-27):
   text with their character maps, across and down the page; such a font that is only named is stood in for.
 - The 35 fonts that every PostScript printer has are there: TeX Gyre's shapes, each glyph as wide as Adobe's own metrics
   say.
-- Colours by CIE's measures are taken for the screen's.
+- **27 PostScript attacks, 27 laughed off**: every published exploit of Ghostscript we found, and what a printer
+  exploitation kit prints. They join the 405 PDFs below. An independent reviewer then wrote 47 programs against the
+  interpreter; what those broke is fixed, and among the tests.
+- Colours by CIE's measures are taken for the screen's; that is what they were in every file we have that uses one.
 
 Stand-in fonts (2026-12-24):
 - **A font a document names but does not embed is drawn as PDFium draws it, with PDFium's own

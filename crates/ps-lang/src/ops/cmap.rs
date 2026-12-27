@@ -38,7 +38,7 @@ pub(super) const OPERATORS: super::Group = &[
             return Err(Error::UndefinedResource.into());
         };
         let base = of(m, id)?;
-        charge(m, base.as_ref().map_or(0, |b| b.ranges.len()))?;
+        charge(m, base.as_ref().map_or(0, |b| b.ranges.len().saturating_add(b.spaces.len())))?;
         if let Some(draft) = &mut m.fonts.faces.draft {
             draft.base = base;
         }
@@ -153,8 +153,14 @@ pub(super) fn find(m: &mut Machine<'_>, key: Object) -> Result<Option<Object>, H
     }
     let Object::Name { id, .. } = key else { return Ok(None) };
     let name = m.memory.name_text(id).to_vec();
-    let Some((number, ranges)) = m.fonts.faces.named(&name)? else { return Ok(None) };
-    charge(m, ranges)?;
+    let number = if let Some(number) = m.fonts.faces.unpacked(&name) {
+        number
+    } else {
+        let Some(map) = CMap::named(faces::as_known(&name)) else { return Ok(None) };
+        // Whether there is room for it or not.
+        charge(m, map.ranges.len())?;
+        m.fonts.faces.keep_predefined(&name, map)?
+    };
     let vertical = m.fonts.faces.map(number).is_some_and(|map| map.vertical);
     let global = m.state.global;
     let dict = m.memory.new_dict(5, global)?;

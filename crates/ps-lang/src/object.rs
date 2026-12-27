@@ -39,6 +39,12 @@ impl Part {
         let start = self.start.checked_add(from)?;
         (end <= self.len).then_some(Self { start, len, global: self.global })
     }
+
+    /// The first `most` cells, or all it has.
+    #[must_use]
+    pub fn head(&self, most: u32) -> Self {
+        Self { len: self.len.min(most), ..*self }
+    }
 }
 
 /// A name, by its number among all names seen.

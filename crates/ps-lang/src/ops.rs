@@ -385,8 +385,9 @@ impl Machine<'_> {
     }
 
     /// How many items there are above the last mark.
-    pub(crate) fn above_mark(&self) -> Result<usize, Error> {
+    pub(crate) fn above_mark(&mut self) -> Result<usize, Error> {
         let place = self.operands.all().iter().rev().position(|o| *o == Object::Mark);
+        self.owe(place.unwrap_or(self.operands.len()));
         place.ok_or(Error::UnmatchedMark)
     }
 }

@@ -112,7 +112,7 @@ pub(super) fn metrics(
     let stated = match m.memory.get(id, key) {
         Some(Object::Array { part, .. }) => {
             let numbers: Option<Vec<f64>> =
-                m.memory.items(part).iter().take(5).map(|o| o.number().map(f64::from)).collect();
+                m.memory.items(part.head(5)).iter().map(|o| o.number().map(f64::from)).collect();
             match numbers.as_deref() {
                 Some([bearing, along]) => {
                     Some((Some(Point::new(*bearing, 0.0)), Point::new(*along, 0.0)))
@@ -152,12 +152,22 @@ fn of_type1(
         Some(Object::Array { part, .. }) => Some(part),
         _ => None,
     };
-    let skip = match of_private(m, "lenIV")? {
-        Some(Object::Int(skip)) => usize::try_from(skip).ok(),
-        // As every font has it that says nothing (Adobe Type 1 Font Format, §5.6).
-        _ => Some(4),
-    };
+    let skip = skip(of_private(m, "lenIV")?)?;
     Ok(Built { memory: &m.memory, charstrings, subroutines, skip }.drawn(program, fuel)?)
+}
+
+/// How many bytes at the beginning of a charstring say nothing, by the font's `lenIV`; `None` if it is not encrypted.
+pub(super) fn skip(stated: Option<Object>) -> Result<Option<usize>, Error> {
+    /// No font says more than 4. What is skipped is decrypted all the same, and nobody would see it in what is left.
+    const MOST: usize = 16;
+    match stated {
+        Some(Object::Int(skip)) => {
+            let skip = usize::try_from(skip).ok();
+            if skip > Some(MOST) { Err(Error::InvalidFont) } else { Ok(skip) }
+        }
+        // As every font has it that says nothing (Adobe Type 1 Font Format, §5.6).
+        _ => Ok(Some(4)),
+    }
 }
 
 /// Glyph `glyph` of a Type 42 font.
@@ -188,13 +198,13 @@ fn sfnt(m: &mut Machine<'_>, font: DictId, number: u32) -> Result<Rc<Sfnt>, Halt
     m.charge(u64::from(part.len()).saturating_mul(8))?;
     let strings = m.memory.items(part).to_vec();
     // A string breaks between two numbers of two bytes: where its length is odd, the last byte says nothing (§5.8).
-    let bytes = |m: &Machine<'_>, string: &Object| {
+    let bytes = |string: &Object| {
         let Object::String { part, .. } = string else { return Err(Error::InvalidFont) };
-        Ok((*part, m.memory.bytes(*part).len() & !1))
+        Ok((*part, usize::try_from(part.len() & !1).unwrap_or(0)))
     };
     let mut length = 0usize;
     for string in &strings {
-        length = length.saturating_add(bytes(m, string)?.1);
+        length = length.saturating_add(bytes(string)?.1);
     }
     if length > MAX_FILES {
         return Err(Error::LimitCheck.into());
@@ -203,7 +213,7 @@ fn sfnt(m: &mut Machine<'_>, font: DictId, number: u32) -> Result<Rc<Sfnt>, Halt
     m.charge(u64::try_from(length / 8).unwrap_or(u64::MAX))?;
     let mut data = Vec::with_capacity(length);
     for string in &strings {
-        let (part, even) = bytes(m, string)?;
+        let (part, even) = bytes(string)?;
         data.extend_from_slice(m.memory.bytes(part).get(..even).unwrap_or_default());
     }
     let sfnt = truetype::Font::parse_header(data).map_err(|_e| Error::InvalidFont)?;

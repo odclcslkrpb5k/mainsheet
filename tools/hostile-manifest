@@ -16,6 +16,12 @@ src=.cache/hostile-src
 sources=(
   "qpdf|qpdf/qpdf|004d625cca66c7686d732b153e8f116c84753b02|fuzz/qpdf_extra/*|crash-repro|OSS-Fuzz inputs that crashed or hung qpdf, kept as its regression tests (Apache-2.0)"
   "pdf101|RUB-NDS/PDF101|e0b17870bc2f3cff542b9d7a9ed30d7713c12a49|*.pdf|research|Black Hat USA 2020 'Portable Document Flaws 101': DoS, disclosure, manipulation, per-viewer exploits"
+  "metasploit|rapid7/metasploit-framework|d527337f5b756f2d3409e6cdc2c4ce63db264f06|data/exploits/CVE-2017-8291/* data/exploits/CVE-2024-29510/* data/exploits/ghostscript/* data/exploits/imagemagick/*|ps-exploit|Ghostscript exploits that run a command (BSD-3-Clause)"
+  "vulhub|vulhub/vulhub|654512ffbc5d1ada93edcde45a3348986b98618f|ghostscript/* python/PIL-*|ps-exploit|Ghostscript exploits that run a command, under other endings (MIT)"
+  "cve-2023-36664|jakabakos/CVE-2023-36664-Ghostscript-command-injection|1358b92f822a9c239d4876f3a37a7894dd37a411|file.eps file.ps|ps-exploit|Ghostscript's pipes"
+  "pret|RUB-NDS/PRET|a04bd04b5490ea6a88d11951a55997113f526b77|overlays/* testpages/*|ps-research|what the Printer Exploitation Toolkit draws over other people's pages (GPL-2.0)"
+  "payloads|swisskyrepo/PayloadsAllTheThings|22a2a5f0a3016efd5ecf83d77512d5db2d01ce0a|Upload?Insecure?Files/*|ps-exploit|Ghostscript exploits that pass for pictures (MIT)"
+  "ghostinthepdf|neex/ghostinthepdf|e7ff1963b86f262a12f411c79dfdd7f32132021f|*.ps|ps-exploit|CVE-2017-8291"
 )
 
 {
@@ -27,17 +33,20 @@ sources=(
 for entry in "${sources[@]}"; do
   IFS='|' read -r name repo commit patterns class note <<<"$entry"
   dir=$src/$name
+  IFS=' ' read -ra paths <<<"$patterns"
   if [[ ! -d "$dir/.git" ]]; then
     git init -q "$dir"
     git -C "$dir" remote add origin "https://github.com/$repo.git"
   fi
   git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$commit"
-  git -C "$dir" -c core.sparseCheckout=true sparse-checkout set --no-cone "$patterns" >/dev/null
+  git -C "$dir" -c core.sparseCheckout=true sparse-checkout set --no-cone "${paths[@]}" >/dev/null
   git -C "$dir" checkout -q --detach "$commit"
   printf '# %s: %s @ %s: %s\n' "$name" "$repo" "$commit" "$note" >>"$out.new"
   git -C "$dir" ls-files -z | while IFS= read -r -d '' path; do
     file=$dir/$path
     [[ -f "$file" ]] || continue
+    # Of the sources of PostScript only what is PostScript, whatever it is called.
+    [[ "$class" != ps-* || $(head -c 2 "$file" | tr -d '\0') == '%!' ]] || continue
     sum=$(sha256sum <"$file" | cut -c1-64)
     size=$(stat -c %s "$file")
     # The class is the source's, refined by PDF101's top-level folders.

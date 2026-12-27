@@ -473,6 +473,10 @@ impl Predictor {
         })
     }
 
+    pub(crate) fn row_bytes(&self) -> usize {
+        self.row_bytes
+    }
+
     /// Takes `plain` as it was decoded, and adds each row to `out` once it is whole, or `last`.
     fn feed(&mut self, plain: &[u8], out: &mut Vec<u8>, last: bool) {
         let whole = self.row_bytes.saturating_add(usize::from(!self.tiff));

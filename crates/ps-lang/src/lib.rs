@@ -19,6 +19,7 @@ mod faces;
 mod files;
 mod fonts;
 mod graphics;
+mod held;
 pub mod lexer;
 mod machine;
 pub mod memory;

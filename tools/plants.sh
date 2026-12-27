@@ -847,7 +847,7 @@ plant_wrapping_judged_differently() {
 }
 plant_ps_failed_glyph_not_given_up() {
   # What a font's procedure drew before it failed goes on being recorded as a glyph.
-  sed -i 's/^            if matches!(frame, Frame::Built) {$/            if matches!(frame, Frame::Built) \&\& self.frames.is_empty() {/' crates/ps-lang/src/machine.rs
+  sed -i 's/^            if matches!(frame, Frame::Built { \.\. }) {$/            if matches!(frame, Frame::Built { .. }) \&\& self.frames.is_empty() {/' crates/ps-lang/src/machine.rs
 }
 plant_ps_letters_of_one_size() {
   # A kept glyph goes on the page at the size it was drawn at, and not at the text's.
@@ -899,7 +899,7 @@ plant_ps_maps_without_end() {
 }
 plant_ps_odd_byte_kept() {
   # The byte that fills a string up is taken for a part of the TrueType file.
-  sed -i 's/m\.memory\.bytes(\*part)\.len() & !1/m.memory.bytes(*part).len()/' crates/ps-lang/src/ops/glyph.rs
+  sed -i 's/usize::try_from(part\.len() & !1)/usize::try_from(part.len())/' crates/ps-lang/src/ops/glyph.rs
 }
 plant_ps_metrics_added() {
   # The advance that a font's Metrics states is added to the glyph's own.
@@ -928,4 +928,34 @@ plant_ps_masks_without_end() {
 plant_ps_widths_of_the_shapes() {
   # A standard font's glyphs are as wide as the shapes that stand in for Adobe's, and not as Adobe's.
   sed -i 's/Some(width) if own > 0\.0 \&\& /Some(width) if own < 0.0 \&\& /' crates/ps-lang/src/standard.rs
+}
+plant_ps_reads_uncounted() {
+  # Whoever reads a string or an array of the program's has to think of charging for it himself.
+  sed -i 's/self\.read\.set(self\.read\.get()\.saturating_add(u64::from(units)));/self.read.set(self.read.get().saturating_add(u64::from(units) \/ 4096));/' crates/ps-lang/src/memory.rs
+}
+plant_ps_frames_hold_without_end() {
+  # The texts that are being shown, one within the other, are copies that nobody counts.
+  sed -i 's/if grows && self\.shelf\.0\.get() > MOST {/if grows \&\& self.shelf.0.get() > MOST << 20 {/' crates/ps-lang/src/held.rs
+}
+plant_glyphs_of_millions_of_moves() {
+  # A byte or two of a glyph's program make an operation of 56, as often as the fuel allows.
+  sed -i 's/^pub(crate) const MAX_OPS: usize = 1 << 18;$/pub(crate) const MAX_OPS: usize = 1 << 30;/' crates/font/src/lib.rs
+}
+plant_cff_lists_multiply() {
+  # Every font DICT of a small file may name a long list of subroutines, and each is held.
+  sed -i 's/^const MAX_SUBRS: usize = 1 << 18;$/const MAX_SUBRS: usize = 1 << 40;/' crates/font/src/cff.rs
+}
+plant_ps_restore_under_a_glyph() {
+  # A glyph's own procedure goes back to before the text that shows it, and the font it is of is gone.
+  sed -i 's/|saves| Some(saves) > before/|n| n > 999 \&\& Some(n) > before/' crates/ps-lang/src/ops/data.rs
+}
+plant_ps_mask_outlives_its_page() {
+  sed -i '/^        self\.stencil = None;$/d' crates/ps-page/src/lib.rs
+}
+plant_ps_no_room_no_word() {
+  # What has no room is left out, and the page counts as whole.
+  sed -i 's/^        self\.is_full |= needed > self\.paper\.room();$/        self.is_full |= needed > self.paper.room().saturating_mul(1 << 20);/' crates/ps-page/src/lib.rs
+}
+plant_ps_pattern_takes_anothers_drawing() {
+  sed -i 's/= self\.patterns\.get_mut(number)\.and_then(Rc::get_mut) {/= self.patterns.last_mut().and_then(Rc::get_mut) {/' crates/ps-lang/src/graphics.rs
 }

@@ -7,6 +7,7 @@
 //! back otherwise: real files use a few megabytes (docs/plan-postscript.md §13).
 #![expect(clippy::wildcard_enum_match_arm, reason = "a key is of any kind but two")]
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use crate::error::Error;
@@ -104,8 +105,9 @@ pub struct Memory {
     last_save: u32,
     /// While the first dictionaries are made, global memory may refer to local.
     is_founding: bool,
-    /// Work done since it was last asked: probes, cells and bytes.
-    pub(crate) work: u64,
+    /// Work done since it was last asked: probes, cells and bytes; and those that were only read.
+    work: u64,
+    read: Cell<u64>,
 }
 
 fn at(v: u32) -> usize {
@@ -211,6 +213,7 @@ impl Memory {
             last_save: 0,
             is_founding: false,
             work: 0,
+            read: Cell::new(0),
         })
     }
 
@@ -311,14 +314,26 @@ impl Memory {
         Ok(part)
     }
 
+    /// Units of work since this was last asked.
+    pub(crate) fn take_work(&mut self) -> u64 {
+        std::mem::take(&mut self.work).saturating_add(self.read.take())
+    }
+
+    fn count_read(&self, units: u32) {
+        self.read.set(self.read.get().saturating_add(u64::from(units)));
+    }
+
+    /// What the string says. All of it counts as read, for whoever has it goes through it: who wants less asks for a part.
     #[must_use]
     pub fn bytes(&self, part: Part) -> &[u8] {
+        self.count_read(part.len / 4);
         let end = part.start.saturating_add(part.len);
         self.block(part.global).bytes.get(at(part.start)..at(end)).unwrap_or_default()
     }
 
     /// The same, to be written. (What a string says is not undone by `restore`, unless the string goes.)
     pub fn bytes_mut(&mut self, part: Part) -> &mut [u8] {
+        self.count_read(part.len / 4);
         let end = part.start.saturating_add(part.len);
         self.block_mut(part.global).bytes.get_mut(at(part.start)..at(end)).unwrap_or_default()
     }
@@ -355,8 +370,10 @@ impl Memory {
         Ok(part)
     }
 
+    /// The items of the array; they count as [`Memory::bytes`] do.
     #[must_use]
     pub fn items(&self, part: Part) -> &[Object] {
+        self.count_read(part.len.saturating_mul(2));
         let end = part.start.saturating_add(part.len);
         self.block(part.global).cells.get(at(part.start)..at(end)).unwrap_or_default()
     }

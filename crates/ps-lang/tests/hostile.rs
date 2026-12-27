@@ -66,6 +66,11 @@ fn what_never_ends_is_ended() {
     }
 }
 
+/// Runs `program`, which the error `limit` ends.
+fn meets(program: &str, limit: &str) {
+    assert_eq!(caught(program), limit, "{program}");
+}
+
 #[test]
 fn what_grows_for_ever_meets_a_limit() {
     for (program, limit) in [
@@ -161,7 +166,60 @@ fn what_grows_for_ever_meets_a_limit() {
         ("/s 10000000 string def {s 0 () /SubFileDecode filter pop} loop", "/VMerror"),
         ("{(a) cvx {} pop exec} pop {/x {x} cvx def} pop mark {mark} loop", "/stackoverflow"),
     ] {
-        assert_eq!(caught(program), limit, "{program}");
+        meets(program, limit);
+    }
+}
+
+#[test]
+fn what_is_held_beside_the_memory_meets_a_limit() {
+    for (program, limit) in [
+        // What lies beside the program's memory: fonts and maps that are never given back; texts, samples and procedures
+        // that wait for others within them; a shading of one large string many times over.
+        ("/F /Courier findfont dup length dict copy def {/X F definefont pop} loop", "/limitcheck"),
+        (
+            "/CIDInit /ProcSet findresource begin 9 dict begin begincmap 256 begincodespacerange 256 {<00> <ff>} repeat \
+             endcodespacerange endcmap /B currentdict end /CMap defineresource pop \
+             {9 dict begin begincmap /B usecmap endcmap end} loop",
+            "/limitcheck",
+        ),
+        (
+            "/Courier 10 selectfont /s 16000000 string def /p {clear {p} s cshow} def p",
+            "/limitcheck",
+        ),
+        (
+            "/a 1000000 array def 0 1 999999 {a exch 0 put} for /s 1000000 string def /T 8 dict dup begin /FontType 3 def \
+             /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def /BuildChar {pop pop 1 0 setcharwidth p} def end \
+             definefont setfont /p {0 0 moveto s a xshow} def p",
+            "/limitcheck",
+        ),
+        (
+            "/f {/n 0 def {/n n 1 add def n 1 eq {({ )} {n 100 lt {ones} {f} ifelse} ifelse} 0 () /SubFileDecode filter \
+             cvx exec} def /ones 16000 string def 0 2 15998 {ones exch 49 put} for f",
+            "/limitcheck",
+        ),
+        (
+            "/s 16000000 string def /f << /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8 \
+             /DataSource s >> def << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function [32 {f} repeat] >> \
+             shfill",
+            "/limitcheck",
+        ),
+        // Charstrings that are nearly all skipped, and that would be decrypted all the same.
+        (
+            "/f 8 dict dup begin /FontType 1 def /FontMatrix [1 0 0 1 0 0] def /Encoding StandardEncoding def \
+             /Private 2 dict dup /lenIV 1000000 put def /CharStrings 2 dict dup /.notdef 1000000 string put def end \
+             definefont setfont 0 0 moveto (a) show",
+            "/invalidfont",
+        ),
+        // An outline of millions of moves.
+        (
+            "/c 2000000 string def 0 2 1999998 {dup c exch 139 put 1 add c exch 22 put} for \
+             /f 8 dict dup begin /FontType 1 def /FontMatrix [1 0 0 1 0 0] def /Encoding StandardEncoding def \
+             /Private 2 dict dup /lenIV -1 put def /CharStrings 2 dict dup /.notdef c put def end \
+             definefont setfont 0 0 moveto (a) show",
+            "/invalidfont",
+        ),
+    ] {
+        meets(program, limit);
     }
 }
 

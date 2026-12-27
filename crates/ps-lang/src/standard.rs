@@ -91,9 +91,12 @@ const FAMILIES: [(&[&str], usize); 8] = [
 const PLAIN: [&str; 9] =
     ["helv", "arial", "sans", "gothic", "avant", "univers", "futura", "cmss", "swiss"];
 
+/// How much of a name counts: longer ones than this no font has.
+pub(crate) const LONGEST: usize = 128;
+
 /// The standard font for the one called `name`: that font, or the one most like it by what names say.
 pub(crate) fn stand_in(name: &[u8]) -> usize {
-    let name = name.to_ascii_lowercase();
+    let name = name.get(..LONGEST).unwrap_or(name).to_ascii_lowercase();
     let says =
         |words: &[&str]| words.iter().any(|w| name.windows(w.len()).any(|n| n == w.as_bytes()));
     let known = FAMILIES.iter().find(|(words, _)| says(words)).map(|(_, family)| *family);

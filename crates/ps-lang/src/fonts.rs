@@ -19,6 +19,9 @@ pub(crate) const EM: f64 = 1000.0;
 /// What all glyphs that are kept may cost together, in segments of 56 bytes: 28 MB.
 const MAX_KEPT: usize = 1 << 19;
 
+/// Fonts that a document can define: what is kept of each, 48 bytes, is never given back.
+const MAX_FONTS: usize = 1 << 18;
+
 /// What a glyph costs besides its drawing, in segments: its place in the maps.
 const GLYPH: usize = 4;
 
@@ -63,6 +66,9 @@ pub(crate) const FACE_KEY: &str = "%face";
 impl Fonts {
     /// The number of one more font, which was defined with `matrix`.
     pub(crate) fn define(&mut self, matrix: Transform) -> Result<u32, Error> {
+        if self.roots.len() >= MAX_FONTS {
+            return Err(Error::LimitCheck);
+        }
         let number = u32::try_from(self.roots.len()).map_err(|_e| Error::LimitCheck)?;
         self.roots.push(matrix);
         Ok(number)

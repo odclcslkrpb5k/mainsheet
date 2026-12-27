@@ -196,6 +196,8 @@
 # another (both whole characters), a count of the places in a slice, and dropping maps and shared values. No input chooses one.
 #
 # Reviewed 2026-12-27, the standard PostScript fonts: maps filled from our own bundled files, and shared values dropped.
+#
+# Reviewed 2026-12-27, after the review of the PostScript runner: std again, maps and shared values, and our own bundled files.
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-cmap: <mainsheet_cmap::map::CMap as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
@@ -422,6 +424,10 @@ mainsheet-pdf-interp: <core::iter::adapters::filter_map::FilterMap<alloc::collec
 mainsheet-pdf-interp: <core::iter::adapters::map::Map<alloc::collections::btree::map::Iter<alloc::vec::Vec<u8>, u16>, <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::names::{closure#0}> as core::iter::traits::iterator::Iterator>::advance_by -> core::option::unwrap_failed
 mainsheet-pdf-interp: <core::iter::adapters::map::Map<alloc::collections::btree::map::Iter<alloc::vec::Vec<u8>, u16>, <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::names::{closure#0}> as core::iter::traits::iterator::Iterator>::next -> core::option::unwrap_failed
 mainsheet-pdf-interp: <core::iter::adapters::map::Map<alloc::collections::btree::map::Iter<alloc::vec::Vec<u8>, u16>, <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::names::{closure#0}> as core::iter::traits::iterator::Iterator>::nth -> core::option::unwrap_failed
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::glyph_names -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::glyph_names -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::glyph_names -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::glyph_names -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
@@ -429,6 +435,10 @@ mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicki
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<&[u8]>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::glyph_names -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::glyph_names -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::glyph_names -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::glyph_names -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::option::unwrap_failed (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_font::cff::Font<alloc::vec::Vec<u8>>>::parse -> core::panicking::panic (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
@@ -850,7 +860,14 @@ mainsheet-ps-lang: <[mainsheet_ps_lang::object::Object]>::rotate_right -> core::
 mainsheet-ps-lang: <[mainsheet_raster::path::Segment]>::split_at -> core::panicking::panic_fmt
 mainsheet-ps-lang: <alloc::raw_vec::RawVec<mainsheet_ps_lang::memory::Change>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-ps-lang: <alloc::raw_vec::RawVec<mainsheet_ps_lang::memory::Header>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::footprint -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::fold)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::glyph_names -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> alloc::alloc::handle_alloc_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -864,7 +881,6 @@ mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse 
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> core::panicking::panic_fmt (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::parse::{closure#9} -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: <mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>::read_encoding -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
 mainsheet-ps-lang: <mainsheet_font::truetype::Font<&[u8]>>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -912,11 +928,11 @@ mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::characters -> core::option
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::characters -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::characters -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::far -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
-mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::named -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::named -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
-mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::named -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::named -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::named -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::keep_predefined -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::keep_predefined -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::keep_predefined -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::keep_predefined -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-ps-lang: <mainsheet_ps_lang::faces::Faces>::keep_predefined -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Files<mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>>::keep -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Files<mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>>::keep -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
 mainsheet-ps-lang: <mainsheet_ps_lang::faces::Files<mainsheet_font::cff::Font<alloc::borrow::Cow<[u8]>>>>::keep -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
@@ -964,9 +980,10 @@ mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::save -> alloc::raw_v
 mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::save_clip -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::set_colour -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
 mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Look as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-ps-lang: <mainsheet_ps_lang::held::Shelf as core::default::Default>::default -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Frame>::holds -> alloc::raw_vec::handle_error
-mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::build -> alloc::alloc::handle_alloc_error (through <core::option::Option>::get_or_insert_default)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::build -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::build::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::execute_value -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::give -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::key -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
@@ -1025,6 +1042,7 @@ mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> alloc::raw_v
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::panicking::panic
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::panicking::panic (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_ps_lang::standard::Standard>::read -> core::panicking::panic_fmt (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
@@ -1053,6 +1071,7 @@ mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_p
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::finish -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::finish -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::finish -> core::panicking::panic_const::panic_const_add_overflow (through <[&[u8]]>::concat)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::have_glyph -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::mask -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::number -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -1065,7 +1084,6 @@ mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_p
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::settle -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::shade -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::shade -> alloc::raw_vec::handle_error (through alloc::fmt::format)
-mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::show::{closure#0} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::stream -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::stream -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::write_stencil -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
@@ -1162,6 +1180,7 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::dictionary -> alloc::raw_vec
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::dictionary -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::next)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::drawn -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::face -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::face -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::following -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::font_set -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::fontset::font_set -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -1187,7 +1206,7 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::image::start -> alloc::raw_vec::handl
 mainsheet-ps-lang: mainsheet_ps_lang::ops::image::step -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::image::step -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::image::table_first -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
-mainsheet-ps-lang: mainsheet_ps_lang::ops::image::take -> alloc::raw_vec::handle_error
+mainsheet-ps-lang: mainsheet_ps_lang::ops::image::take -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::named -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::flatten::FlatMap as core::iter::traits::iterator::Iterator>::position)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::paint::rectangles -> alloc::raw_vec::handle_error (through <[f64]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::path::OPERATORS::{closure#18} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
@@ -1209,12 +1228,10 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::calculator -> alloc::raw_vec
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::calculator -> alloc::raw_vec::handle_error (through <i32 as alloc::string::ToString>::to_string)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::colour_space -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::colour_space -> alloc::raw_vec::handle_error (through <[f64]>::repeat)
-mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::colour_space -> alloc::raw_vec::handle_error (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::colour_space -> core::option::expect_failed (through <[f64]>::repeat)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::colour_space::{closure#0} -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::data -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::function -> alloc::raw_vec::handle_error (through alloc::fmt::format)
-mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::functions -> alloc::raw_vec::handle_error (through <core::iter::adapters::copied::Copied as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::mesh -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::packed -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shading::packed -> alloc::raw_vec::handle_error (through <[f64]>::repeat)

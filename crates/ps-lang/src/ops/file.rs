@@ -148,6 +148,7 @@ pub(super) const OPERATORS: super::Group = &[
 
 /// The file that the program is read from; without one, a file that is at its end (§8.2).
 pub(super) fn current(m: &mut Machine<'_>) -> Result<FileId, Error> {
+    m.owe(m.frames.len());
     let id = m.frames.iter().rev().find_map(|frame| match frame {
         Frame::File { id, .. } => Some(*id),
         _ => None,
@@ -411,6 +412,8 @@ fn encode(m: &mut Machine<'_>, name: &[u8]) -> Done {
 }
 
 fn sub_file(m: &mut Machine<'_>) -> Done {
+    /// The longest mark: a table goes with it that is eight times as long.
+    const LONGEST: usize = 1 << 16;
     let (mark, count) = match m.pop()? {
         Object::Dict { id, .. } => {
             let count = number(m, Some(id), "EODCount", 0)?;
@@ -426,6 +429,9 @@ fn sub_file(m: &mut Machine<'_>) -> Done {
     };
     if matches!(m.operands.peek(0)?, Object::Dict { .. }) {
         m.pop()?;
+    }
+    if mark.len() > LONGEST {
+        return Err(Error::LimitCheck.into());
     }
     m.charge(u64::try_from(mark.len()).unwrap_or(u64::MAX))?;
     let source = source(m)?;
@@ -472,5 +478,7 @@ fn predicted(
     let bits = number(m, parameters, "BitsPerComponent", 8)?;
     let columns = number(m, parameters, "Columns", 1)?;
     let rows = Predictor::new(kind, colours, bits, columns).ok_or(Error::RangeCheck)?;
+    // Two rows are set aside, whether any comes or not.
+    m.owe(rows.row_bytes() / 8);
     Ok(Decoder::Predicted(Box::new(decoder), Box::new(rows)))
 }

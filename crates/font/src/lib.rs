@@ -95,6 +95,10 @@ impl From<mainsheet_bytes::Error> for Error {
     }
 }
 
+/// Operations of one outline. The most detailed glyphs have some ten thousand; and what an operation is held in, 56 bytes,
+/// is far more than the byte or two that can ask for it.
+pub(crate) const MAX_OPS: usize = 1 << 18;
+
 /// Work a font may still do, in units of about one point or operator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fuel {

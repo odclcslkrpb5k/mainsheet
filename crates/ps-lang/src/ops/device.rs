@@ -189,7 +189,7 @@ fn page_size(m: &Machine<'_>, size: Option<Object>) -> Result<(f64, f64), Error>
     /// The longest side of a page in points: 200 inches, as PDF has it (ISO 32000-2, Annex C).
     const LONGEST: f64 = 14_400.0;
     let Some(Object::Array { part, .. }) = size else { return Err(Error::TypeCheck) };
-    let &[width, height] = m.memory.items(part) else { return Err(Error::RangeCheck) };
+    let &[width, height] = m.memory.items(part.head(3)) else { return Err(Error::RangeCheck) };
     let length = |o: Object| o.number().map(f64::from).ok_or(Error::TypeCheck);
     let (width, height) = (length(width)?, length(height)?);
     let fits = |v: f64| (1.0..=LONGEST).contains(&v);

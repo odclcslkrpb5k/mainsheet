@@ -48,6 +48,8 @@ impl<T> Files<T> {
     }
 
     pub(crate) fn keep(&mut self, number: u32, bytes: usize, file: T) -> Rc<T> {
+        // What is there of every one, however small: its tables, and its places in the maps here.
+        let bytes = bytes.saturating_add(4096);
         if self.bytes.saturating_add(bytes) > MAX_FILES {
             self.all.clear();
             self.bytes = 0;
@@ -123,7 +125,10 @@ impl Faces {
     }
 
     fn add(&mut self, map: CMap) -> Result<u32, Error> {
-        self.ranges = self.ranges.saturating_add(map.ranges.len()).saturating_add(8);
+        // A space of codes is a little more than a range, and what is there of every map is some more.
+        let spaces = map.spaces.len().saturating_mul(2);
+        self.ranges =
+            self.ranges.saturating_add(map.ranges.len()).saturating_add(spaces).saturating_add(8);
         if self.ranges > MAX_RANGES {
             return Err(Error::LimitCheck);
         }
@@ -138,20 +143,20 @@ impl Faces {
         let Some(draft) = self.draft.take() else { return Ok(None) };
         let built = CMap::build(draft.base.as_deref(), &draft.spaces, &draft.ranges, vertical);
         let Some(map) = built else { return Ok(None) };
-        let ranges = map.ranges.len();
+        let ranges = map.ranges.len().saturating_add(map.spaces.len());
         Ok(Some((self.add(map)?, ranges)))
     }
 
-    /// The number of the predefined map called `name`, and how many ranges had to be unpacked for it.
-    pub(crate) fn named(&mut self, name: &[u8]) -> Result<Option<(u32, usize)>, Error> {
-        if let Some(number) = self.predefined.get(name) {
-            return Ok(Some((*number, 0)));
-        }
-        let Some(map) = CMap::named(as_known(name)) else { return Ok(None) };
-        let ranges = map.ranges.len();
+    /// The number of the predefined map called `name`, if there is one and it was unpacked.
+    pub(crate) fn unpacked(&self, name: &[u8]) -> Option<u32> {
+        self.predefined.get(name).copied()
+    }
+
+    /// Notes `map` as the predefined one called `name`: its number.
+    pub(crate) fn keep_predefined(&mut self, name: &[u8], map: CMap) -> Result<u32, Error> {
         let number = self.add(map)?;
         self.predefined.insert(name.to_vec(), number);
-        Ok(Some((number, ranges)))
+        Ok(number)
     }
 
     /// What the glyphs of Adobe's collection `ordering` say, and how many ranges that took.
@@ -171,7 +176,7 @@ impl Faces {
 
 /// The first Japanese printers' map in Shift-JIS has the name that says no more than that; among those of PDF is its
 /// successor, which selects the same glyphs but for a few that Microsoft added.
-fn as_known(name: &[u8]) -> &[u8] {
+pub(crate) fn as_known(name: &[u8]) -> &[u8] {
     match name {
         b"RKSJ-H" => b"90ms-RKSJ-H",
         b"RKSJ-V" => b"90ms-RKSJ-V",
