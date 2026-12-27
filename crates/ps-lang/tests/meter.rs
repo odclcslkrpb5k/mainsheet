@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use mainsheet_ps_lang::{DOCUMENT_WORK, End, Machine, Progress};
+use mainsheet_ps_lang::{DOCUMENT_WORK, Machine, Progress};
 
 /// The time this thread has run, in nanoseconds, whatever else the machine is doing.
 #[expect(
@@ -17,7 +17,7 @@ fn thread_time() -> u64 {
 }
 
 /// Programs that each do one thing over and over.
-const CLASSES: [(&str, &str); 20] = [
+const CLASSES: [(&str, &str); 37] = [
     ("nothing", "{} loop"),
     ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
     ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
@@ -39,6 +39,32 @@ const CLASSES: [(&str, &str); 20] = [
     ("saves", "100000 array pop {save restore} loop"),
     ("binding", "/p {1 {2 {3 add} add} add pop pop pop pop} def {/p load bind pop} loop"),
     ("errors", "{{1 0 div} stopped pop pop pop} loop"),
+    ("matrices", "{matrix currentmatrix 2 3 4 5 6 7 6 array astore matrix concatmatrix pop} loop"),
+    ("lines", "{0 0 moveto 100 {3 4 rlineto} repeat newpath} loop"),
+    ("arcs", "{0 0 9 0 360 arc newpath} loop"),
+    ("fills", "{0 0 moveto 9 0 lineto 9 9 lineto fill} loop"),
+    ("long fills", "{0 0 moveto 10000 {1.234 0.777 1 2 3.33 4 rcurveto} repeat fill} loop"),
+    ("strokes", "[3 1] 0 setdash {0 0 moveto 9 0 lineto 9 9 lineto stroke} loop"),
+    ("slanted strokes", "[1 0 7 3 0 0] concat {0 0 moveto 9 0 lineto 9 9 lineto stroke} loop"),
+    ("states", "{gsave grestore} loop"),
+    ("shared paths", "0 0 moveto 10000 {1 1 rlineto} repeat {gsave 1 1 rlineto grestore} loop"),
+    ("clips", "{gsave 0 0 9 9 rectclip 0 0 5 5 rectfill grestore} loop"),
+    (
+        "clips on clips",
+        "{gsave 1 1 90 {0 exch 0 exch 90 0 360 arc closepath clip newpath} for clippath grestore} loop",
+    ),
+    ("flattening", "{0 0 moveto 0 700 700 700 700 0 curveto flattenpath newpath} loop"),
+    (
+        "outlines",
+        "[3 5] 0 setdash {0 0 moveto 0 700 700 700 700 0 curveto strokepath newpath} loop",
+    ),
+    (
+        "walking a path",
+        "0 0 moveto 1000 {1 1 rlineto} repeat {{pop pop} {pop pop} {} {} pathforall} loop",
+    ),
+    ("user paths", "{{0 0 9 9 setbbox 0 0 moveto 9 0 lineto 9 9 lineto closepath} ufill} loop"),
+    ("pages copied", "{copypage} loop"),
+    ("pages set up", "{<< /PageSize [100 100] >> setpagedevice} loop"),
     (
         "hexadecimal",
         "/s 200000 string def 0 1 199999 {s exch 65 put} for {save s /ASCIIHexDecode filter flushfile restore} loop",
@@ -48,6 +74,10 @@ const CLASSES: [(&str, &str); 20] = [
         "{save <789cedcfd3da10060000d06cdb36ff6c1b6bd9b66ddb3656adb66c63cbb66ddb762fd155df396f70020200000000000000000000000000000000000000000000000000000000007e8d408183040d163c44c850a1c3840d173e42c44891a3448d163d46cc58b1e3c48d173f41c2448993244d963c45ca54a9d3a44d973e43c6804c99b364cd963d47ce5cb9f3e4cd97bf40c142858b142d56bc44c952a5cb94fda3dc9fe52b54ac54b94ad56ad56bd4ac55bb4edd7af51b346cd4b849d366cd5bb46cd5ba4ddb76ed3b74ecd4b94bd76edd7bf4ecd5bb4fdf7efd070c1c3478c8d061c3478c1c357accd871e3274c9c3479cad469d367cc9cf5d7ec3973ff9e37ff9f7f172c5cb478c9d265cb57ac5cb57acdda75eb376cdcb479cbd6fffedfb67dc7ce5dbbf7ecddb7ffc0c143878f1c3d76fcc4c953a7cf9c3d77fec2c54b97af5cbd76fdc6cd5bb7efdcbd77ffc1c3478f9f3c7df6fcc5cb57afdfbc7df7fec3c74f9fbf7cfdf6fd87bfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfffeffcff09a3baf0d2> /FlateDecode filter flushfile restore} loop",
     ),
 ];
+
+/// Nanoseconds after which a class is not run any further: it takes some 0.02 seconds, so one that comes to this is far
+/// too dear already, and the test says which, and is not killed first.
+const ENOUGH: u64 = 1_000_000_000;
 
 /// How many times the middle one the dearest may cost, as in `crates/pdf-interp/tests/scaling.rs`.
 const MOST: f64 = 6.0;
@@ -61,10 +91,14 @@ fn a_unit_of_work_costs_about_the_same() {
         for _ in 0..2 {
             let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
             let start = thread_time();
-            for _ in 0..4 {
-                let progress = machine.run(1 << 21);
-                assert!(progress == Progress::NotYet, "{name} came to its end: {progress:?}");
-                assert_ne!(progress, Progress::End(End::Finished));
+            // In slices short enough to stop between them.
+            while machine.work() < 1 << 23 {
+                let progress = machine.run(1 << 14);
+                let goes_on = matches!(progress, Progress::NotYet | Progress::Page(_));
+                assert!(goes_on, "{name} came to its end: {progress:?}");
+                if thread_time() - start > ENOUGH {
+                    break;
+                }
             }
             let time = f64::from(u32::try_from(thread_time() - start).unwrap());
             best = best.min(time / f64::from(u32::try_from(machine.work()).unwrap()));

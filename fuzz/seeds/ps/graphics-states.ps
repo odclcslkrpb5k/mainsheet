@@ -1,0 +1,30 @@
+{gsave 5 setlinewidth grestore currentlinewidth} stopped clear
+{5 setlinewidth save 7 setlinewidth gsave 9 setlinewidth restore currentlinewidth} stopped clear
+{save 3 setlinewidth grestore grestore currentlinewidth exch pop} stopped clear
+{3 setlinewidth gsave gsave 4 setlinewidth grestoreall currentlinewidth} stopped clear
+{5 setlinewidth gstate 7 setlinewidth setgstate currentlinewidth} stopped clear
+{gstate type gstate dup 4 setlinewidth currentgstate eq} stopped clear
+{save gstate exch restore} stopped clear
+{/s 1 array def save s 0 gstate put restore s 0 get} stopped clear
+{2 setlinecap 1 setlinejoin 4 setmiterlimit currentlinecap currentlinejoin currentmiterlimit} stopped clear
+{3 setlinecap} stopped clear
+{0.5 setmiterlimit} stopped clear
+{[3 5] 6 setdash currentdash} stopped clear
+{[0 0] 0 setdash} stopped clear
+{[1 -1] 0 setdash} stopped clear
+{9 setlinewidth 5 5 moveto initgraphics currentlinewidth {currentpoint} stopped} stopped clear
+{0.25 setgray currentgray currentrgbcolor} stopped clear
+{1 0 0 setrgbcolor currentrgbcolor currentcmykcolor} stopped clear
+{0 0 1 setrgbcolor currentgray} stopped clear
+{0.5 0 0 0.25 setcmykcolor currentrgbcolor} stopped clear
+{2 -1 0.5 setrgbcolor currentrgbcolor} stopped clear
+{0 1 1 sethsbcolor currentrgbcolor} stopped clear
+{0.5 1 1 sethsbcolor currentrgbcolor} stopped clear
+{0.25 0.5 1 sethsbcolor currentrgbcolor} stopped clear
+{0 1 0 setrgbcolor currenthsbcolor 3 1 roll pop pop} stopped clear
+{0.5 0.25 0.75 setrgbcolor currenthsbcolor 3 { 1000 mul round cvi 3 1 roll } repeat} stopped clear
+{(a) setgray} stopped clear
+{50 setflat currentflat} stopped clear
+{true setoverprint currentoverprint} stopped clear
+{100 45 {pop} setscreen currentscreen} stopped clear
+{currentscreen type 3 1 roll pop pop currenthalftone type} stopped clear

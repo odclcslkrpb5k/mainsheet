@@ -1,0 +1,21 @@
+{matrix} stopped clear
+{matrix currentmatrix matrix defaultmatrix eq pop matrix defaultmatrix 0 get 0 gt} stopped clear
+{6 array identmatrix} stopped clear
+{5 array identmatrix} stopped clear
+{[1 2 3 4 5 (a)] setmatrix} stopped clear
+{10 20 matrix translate} stopped clear
+{2 3 matrix scale} stopped clear
+{90 matrix rotate} stopped clear
+{-450 matrix rotate} stopped clear
+{[2 0 0 3 0 0] [1 0 0 1 5 7] matrix concatmatrix} stopped clear
+{[1 0 0 1 5 7] [2 0 0 3 0 0] matrix concatmatrix} stopped clear
+{[2 0 0 4 6 8] matrix invertmatrix} stopped clear
+{[1 2 2 4 0 0] matrix invertmatrix} stopped clear
+{3 4 [2 0 0 3 10 20] transform} stopped clear
+{3 4 [2 0 0 3 10 20] dtransform} stopped clear
+{16 32 [2 0 0 3 10 20] itransform} stopped clear
+{6 12 [2 0 0 3 10 20] idtransform} stopped clear
+{matrix setmatrix 2 2 scale 3 4 translate 90 rotate 1 0 transform} stopped clear
+{matrix setmatrix [2 0 0 2 1 1] concat 1 1 transform initmatrix} stopped clear
+{0 0 scale 1 1 itransform} stopped clear
+{(a) translate} stopped clear

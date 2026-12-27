@@ -787,7 +787,7 @@ plant_ps_restore_forgets_a_change() {
   sed -i 's/^        self\.logged\.resize(words, 0);$/        self.logged.resize(words, u64::MAX);/' crates/ps-lang/src/memory.rs
 }
 plant_ps_files_never_given_back() {
-  sed -i 's/^            self\.free\.push(id\.at);$/            self.free.truncate(id.at.min(1).try_into().unwrap_or(0));/' crates/ps-lang/src/files.rs
+  sed -i 's/^            self\.free\.push(id\.at);$/            self.free.push(id.at);\n            self.free.clear();/' crates/ps-lang/src/files.rs
 }
 plant_ps_array_copies_free() {
   sed -i 's/^const ITEM: u64 = 4;$/const ITEM: u64 = 4 \/ 8;/' crates/ps-lang/src/ops/stack.rs
@@ -805,6 +805,23 @@ plant_ps_page_keeps_a_stale_state() {
   sed -i 's/^            self\.written = Written::default();$/            self.written.clip = Clip::default();/' crates/ps-page/src/lib.rs
 }
 plant_ps_page_full_and_goes_on() {
-  # A small thing still goes on the paper after a large one had no room.
-  sed -i 's/^        if !self\.is_full && self\.paper\.put(bytes) {$/        if self.paper.put(bytes) {/' crates/ps-page/src/lib.rs
+  # A small part still goes on the paper after a large one had no room.
+  sed -i 's/^        if self\.is_full || needed > self\.paper\.room() {$/        if needed > self.paper.room() {/' crates/ps-page/src/lib.rs
+}
+plant_raster_outlines_without_end() {
+  sed -i 's/^    if length < MOST_POINTS { Ok(()) } else { Err(Exhausted) }$/    if length < usize::MAX \&\& length <= MOST_POINTS.max(length) { Ok(()) } else { Err(Exhausted) }/' crates/raster/src/outline.rs
+}
+plant_ps_paths_not_counted() {
+  sed -i 's/^        if used > self\.ledger\.most && self\.segments > before {/        if used > self.ledger.most.max(used) \&\& self.segments > before {/' crates/ps-page/src/counted.rs
+}
+plant_ps_page_copies_free() {
+  # Every copy of a page lists all the parts of the drawing once more.
+  sed -i 's/^    const LINE: u64 = 256;$/    const LINE: u64 = 0;/' crates/ps-lang/src/ops/device.rs
+}
+plant_ps_restore_keeps_the_drawing_state() {
+  sed -i 's/^    m\.graphics\.restore_to(save);$/    m.graphics.restore_to(save.reverse_bits());/' crates/ps-lang/src/ops/data.rs
+}
+plant_ps_begin_page_makes_a_page() {
+  # What `BeginPage` paints counts as drawn: every program ends with one page too many.
+  sed -i '/pub fn forget_marks/,/^    }$/s/self\.has_marks = false;/self.has_marks \&= true;/' crates/ps-page/src/lib.rs
 }

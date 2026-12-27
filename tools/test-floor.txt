@@ -55,7 +55,9 @@ mainsheet-ps-lang::decode 6
 mainsheet-ps-lang::hostile 10
 mainsheet-ps-lang::meter 1
 mainsheet-ps-lang::operators 2
-mainsheet-ps-page::page 8
+mainsheet-ps-lang::pages 5
+mainsheet-ps-page::page 10
+mainsheet-raster::outline 5
 mainsheet-raster::raster 55
 mainsheet-red-helper::supervision 16
 mainsheet-sandbox 17

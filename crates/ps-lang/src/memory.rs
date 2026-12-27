@@ -130,7 +130,8 @@ fn hash(key: Object) -> u32 {
         Object::Save(v) => (8, v),
         Object::Font(v) => (9, v),
         Object::String { part, .. } => (10, part.start),
-        Object::Null | Object::Mark => (11, 0),
+        Object::State(v) => (11, v),
+        Object::Null | Object::Mark => (12, 0),
     };
     let mixed = value.wrapping_mul(SPREAD) ^ u32::wrapping_mul(kind, SPREAD).rotate_left(16);
     mixed ^ (mixed >> 15)
@@ -660,6 +661,8 @@ impl Memory {
             | Object::Name { .. }
             | Object::Operator(_)
             | Object::File { .. }
+            // The graphics know which of these are newer.
+            | Object::State(_)
             | Object::Font(_) => false,
         }
     }

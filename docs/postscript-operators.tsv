@@ -68,7 +68,7 @@ Device Setup and Output Operators	copypage	as specified		87
 Device Setup and Output Operators	currentpagedevice	as specified		37
 Device Setup and Output Operators	nulldevice	restricted	draws nowhere until restored	3
 Device Setup and Output Operators	pdfmark	no effect		
-Device Setup and Output Operators	setpagedevice	restricted	size and orientation	65
+Device Setup and Output Operators	setpagedevice	restricted	size, and the procedures for a page	65
 Device Setup and Output Operators	showpage	as specified		336
 Dictionary Operators	<<	as specified		92
 Dictionary Operators	>>	as specified		94

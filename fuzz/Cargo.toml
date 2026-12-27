@@ -18,6 +18,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 mainsheet-bytes = { path = "../crates/bytes" }
 mainsheet-filters = { path = "../crates/filters" }
+mainsheet-ps-page = { path = "../crates/ps-page" }
 mainsheet-ps-lang = { path = "../crates/ps-lang" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }

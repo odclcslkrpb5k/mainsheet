@@ -5,7 +5,9 @@ use std::rc::Rc;
 use mainsheet_color::cmyk_to_rgb;
 use mainsheet_pdf_interp::{Options, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
-use mainsheet_ps_page::{Clip, ClipStep, Colour, Full, Ink, Page, Paper, Pen, Sheet, Turn};
+use mainsheet_ps_page::{
+    Clip, ClipStep, Colour, Counted, Full, Ink, Ledger, Page, Paper, Pen, Sheet, Turn,
+};
 use mainsheet_raster::{
     Budget, Cap, Clip as Seen, Dash, FillRule, Ink as Mode, Join, Paint, Path, Pixmap, Point, Rgb,
     StrokeStyle, Transform,
@@ -24,8 +26,11 @@ impl Paper for Sheets {
         }
         fits
     }
-    fn clear(&mut self) {
-        self.0.clear();
+    fn room(&self) -> u64 {
+        u64::try_from(self.1 - self.0.len()).unwrap_or(0)
+    }
+    fn cut(&mut self, length: u64) {
+        self.0.truncate(usize::try_from(length).unwrap_or(0));
     }
 }
 
@@ -63,7 +68,9 @@ fn square(x: f64, y: f64, side: f64) -> Path {
     path
 }
 
+#[expect(clippy::unwrap_used, reason = "the ledger has room for all paths there are")]
 fn step(path: Path, even_odd: bool) -> Rc<ClipStep> {
+    let path = Rc::new(Counted::new(path, &Ledger::new(usize::MAX)).unwrap());
     Rc::new(ClipStep { path, even_odd })
 }
 
@@ -177,8 +184,9 @@ fn paint(pixmap: &mut Pixmap, op: &Op, clips: &[Clip]) {
     let mut seen = Seen::none();
     for step in clips.get(op.clip).unwrap().iter() {
         let rule = rule(step.even_odd);
-        seen =
-            seen.intersect_path(SIZE.0, SIZE.1, &step.path, &device(), rule, &mut budget).unwrap();
+        seen = seen
+            .intersect_path(SIZE.0, SIZE.1, step.path.path(), &device(), rule, &mut budget)
+            .unwrap();
     }
     let paint = Paint { colour: rgb(op.colour), ink: Mode::PLAIN, clip: &seen };
     let Some((pen, matrix)) = &op.pen else {
@@ -386,28 +394,74 @@ fn a_page_has_a_place_and_a_turn() {
     }
 }
 
-/// When the paper is full the page says so, whatever would still fit after it; and the next page begins empty.
+/// When there is no room the page says so, and is a page all the same, with what found room before; and the next one
+/// begins empty.
 #[test]
-fn a_full_page_says_so() {
+fn a_full_page_is_still_a_page() {
     let clip = Clip::default();
     let ink = Ink { colour: Colour::Gray(0.0), clip: &clip };
-    let mut whole = page();
-    whole.fill(&square(1.0, 1.0, 5.0), false, ink);
-    let length = usize::try_from(whole.finish(&SHEET).unwrap()).unwrap();
-    whole.begin();
-    let blank = usize::try_from(whole.finish(&SHEET).unwrap()).unwrap();
-    for room in 0..=length {
+    // Room for some of the parts of 256 KiB and what ends a page; and for less than that.
+    for room in [1_500, 300_000, 700_000, 1_000_000] {
         let mut page = Page::new(Sheets(Vec::new(), room));
-        page.fill(&square(1.0, 1.0, 5.0), false, ink);
-        let end = page.finish(&SHEET);
-        assert_eq!(end.is_ok(), room == length, "{room} of {length}");
-        assert_eq!(end.err(), (room < length).then_some(Full));
-        assert_eq!(page.is_full(), room < length);
+        page.fill(&square(0.0, 0.0, 1000.0), false, ink);
+        for n in 0..60_000 {
+            page.fill(&square(f64::from(n % 700), 50.0, 5.0), false, ink);
+            if page.is_full() {
+                break;
+            }
+        }
+        assert!(page.is_full(), "{room}");
+        // It would find room, but what should lie beneath it is missing.
+        page.fill(&square(1200.0, 1000.0, 200.0), false, ink);
+        let pixmap = drawn(&mut page, &SHEET);
+        let corner = pixmap.pixel(30, 30);
+        assert_eq!(corner == Some(Rgb::BLACK), room > 1_500, "{room}");
+        assert_eq!(pixmap.pixel(78, 14), Some(Rgb::WHITE), "{room}");
         page.begin();
-        assert!(!page.has_marks());
-        assert_eq!(page.is_full(), room < "%PDF-1.7\n".len());
-        assert_eq!(page.finish(&SHEET).is_ok(), room >= blank);
+        assert!(!page.is_full() && !page.has_marks());
     }
+    let mut none = Page::new(Sheets(Vec::new(), 200));
+    assert_eq!(none.finish(&SHEET), Err(Full));
+}
+
+/// A page can be finished, and its drawing go on on the next one.
+#[test]
+fn a_drawing_goes_on() {
+    let narrow: Clip = Rc::new(vec![step(square(0.0, 0.0, 500.0), false)]);
+    let ink = Ink { colour: Colour::Rgb([1.0, 0.0, 0.0]), clip: &narrow };
+    let mut page = page();
+    page.fill(&square(0.0, 0.0, 200.0), false, ink);
+    let first = drawn(&mut page, &SHEET);
+    page.go_on();
+    assert!(page.has_marks());
+    page.fill(&square(400.0, 400.0, 900.0), false, ink);
+    let second = drawn(&mut page, &SHEET);
+    // Twelve pixels to 200 dots; the page is 80 high.
+    let red = |p: &Pixmap, x, y| p.pixel(x, y) == Some(Rgb([255, 0, 0]));
+    assert!(red(&first, 5, 75) && !red(&first, 27, 53));
+    assert!(
+        red(&second, 5, 75) && red(&second, 27, 53) && !red(&second, 40, 40),
+        "clipped as before"
+    );
+}
+
+/// All paths count together, and one that is let go counts no more.
+#[test]
+fn paths_are_counted_while_they_are_held() {
+    // A rectangle has five segments.
+    let ledger = Ledger::new(12);
+    let mut one = Counted::new(square(0.0, 0.0, 1.0), &ledger).unwrap();
+    let two = Counted::new(square(0.0, 0.0, 1.0), &ledger).unwrap();
+    assert_eq!(ledger.used(), 10);
+    assert_eq!(Counted::new(square(0.0, 0.0, 1.0), &ledger).err(), Some(Full));
+    assert_eq!(ledger.used(), 10);
+    one.change(|p| p.line_to(Point::new(9.0, 9.0))).unwrap();
+    assert_eq!(ledger.used(), 12, "a line after a closed subpath begins another");
+    assert_eq!(one.change(|p| p.line_to(Point::new(9.0, 9.0))), Err(Full));
+    assert!(Counted::new(Path::new(), &ledger).is_ok(), "an empty one is no more");
+    drop(two);
+    assert_eq!(ledger.used(), 8);
+    assert_eq!(one.path().len(), 8);
 }
 
 /// A phase that lies where a dash ends begins no dash there, whatever the scale.

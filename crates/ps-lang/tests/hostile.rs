@@ -17,9 +17,13 @@ fn run(program: &str) -> (End, Vec<String>) {
 #[expect(clippy::panic, reason = "a test helper: a failure is a test failure")]
 fn finish(machine: &mut Machine<'_>, slice: u64) -> End {
     // The document's allowance in slices: no program gets more.
-    for _ in 0..=DOCUMENT_WORK / slice {
-        if let Progress::End(end) = machine.run(slice) {
-            return end;
+    let mut slices = 0;
+    while slices <= DOCUMENT_WORK / slice {
+        match machine.run(slice) {
+            Progress::End(end) => return end,
+            Progress::NotYet => slices += 1,
+            // A page ends a slice early.
+            Progress::Page(_) => {}
         }
     }
     panic!("it goes on past its allowance");
@@ -46,6 +50,13 @@ fn what_never_ends_is_ended() {
         "{{1 0 div} stopped pop clear} loop",
         "errordict /undefined {pop nosuch} put nosuch",
         "{save restore} loop",
+        "{0 0 9 9 rectfill} loop",
+        "{0 0 9 9 rectclip} loop",
+        "{showpage} loop",
+        "{copypage} loop",
+        "/n 0 def {/n n 7 add def n 99 mod n 89 mod moveto 99 {n 97 mod n 83 mod lineto /n n 1 add def} repeat clip clippath} loop",
+        "[0.001 0.001] 0 setdash 0.001 setlinewidth {0 0 moveto 99999 99999 lineto strokepath newpath} loop",
+        "1 setlinecap 1e9 setlinewidth {0 0 moveto 9 9 lineto strokepath newpath} loop",
         "{(1 2 add pop) cvx exec} loop",
         "currentfile 0 (x) /SubFileDecode filter pop {(abc) (b) search pop pop pop pop} loop",
     ] {
@@ -72,6 +83,23 @@ fn what_grows_for_ever_meets_a_limit() {
         ("/d 1 dict def 0 {d 1 index 0 put 1 add} loop", "/VMerror"),
         ("/n 0 def {/n n 1 add def n 9 string cvs cvn pop} loop", "/VMerror"),
         ("/f currentfile def {/f f 0 (x) /SubFileDecode filter def} loop", "/limitcheck"),
+        ("0 0 moveto {1 1 rlineto} loop", "/limitcheck"),
+        ("0 0 moveto {gsave 9000 {1 1 rlineto} repeat} loop", "/limitcheck"),
+        // The same path a hundred times over, each a line longer.
+        ("0 0 moveto 90000 {1 1 rlineto} repeat {gsave 1 1 rlineto} loop", "/limitcheck"),
+        ("0 0 moveto 999 {1 1 rlineto} repeat {strokepath} loop", "/limitcheck"),
+        ("0 0 moveto 99999 {9 99999 99 0 0 0 rcurveto} repeat flattenpath", "/limitcheck"),
+        ("[0.1] 0 setdash 0 setlinewidth 0 0 moveto 99999 99999 lineto strokepath", "/limitcheck"),
+        ("{gsave} loop", "/limitcheck"),
+        ("{clipsave} loop", "/limitcheck"),
+        ("<< /BeginPage {pop showpage} >> setpagedevice", "/execstackoverflow"),
+        ("<< /EndPage {pop pop showpage false} >> setpagedevice showpage", "/execstackoverflow"),
+        ("{gstate pop} loop", "/limitcheck"),
+        ("0 0 moveto 20 {1e38 1e38 scale} repeat 1 1 lineto", "/limitcheck"),
+        ("20 {1e38 1e38 scale} repeat 0 0 1 0 360 arc", "/limitcheck"),
+        ("0 0 1 0 1e38 arc 0 0 1 1e38 0 arcn 1 0 div", "/undefinedresult"),
+        ("[2000 {1} repeat] 0 setdash", "/limitcheck"),
+        ("/p {{} {} {} {p} pathforall} def 0 0 moveto closepath p", "/execstackoverflow"),
         ("{(a) /ASCIIHexDecode filter pop} loop", "/limitcheck"),
         // Each holds a table, or a copy of a large string: together they meet a limit of their own.
         ("{(a) /FlateDecode filter pop} loop", "/VMerror"),

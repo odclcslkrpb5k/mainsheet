@@ -6,8 +6,14 @@
     reason = "an operator takes one or two of the kinds of objects; every other is a typecheck"
 )]
 
+use std::rc::Rc;
+
+use mainsheet_ps_page::{Counted, Paper, Sheet, Turn};
+use mainsheet_raster::Transform;
+
 use crate::error::Error;
 use crate::files::{DOCUMENT, Files, More};
+use crate::graphics::{Finished, Graphics};
 use crate::lexer::{self, Ahead, Word};
 use crate::memory::Memory;
 use crate::number;
@@ -59,16 +65,48 @@ pub enum End {
     PageWork,
     Decoding,
     DocumentWork,
+    /// A page has become too large for the paper.
+    PageFull,
 }
 
 /// How a slice ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Progress {
     /// There is more to do.
     NotYet,
-    /// The program has said `showpage`.
-    Page,
+    /// A page is on the paper, until the program goes on.
+    Page(Finished),
     End(End),
+}
+
+/// What a page is before the program says anything.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Setup {
+    pub sheet: Sheet,
+    /// The size is the document's own, as an EPS file's, and not the program's to set.
+    pub is_fixed: bool,
+}
+
+impl Default for Setup {
+    /// US Letter.
+    fn default() -> Self {
+        let sheet = Sheet { area: [0.0, 0.0, 612.0, 792.0], turn: Turn::None };
+        Self { sheet, is_fixed: false }
+    }
+}
+
+/// Paper that takes everything and keeps nothing, for programs of which only the operands matter.
+#[derive(Debug)]
+struct Nowhere;
+
+impl Paper for Nowhere {
+    fn put(&mut self, _: &[u8]) -> bool {
+        true
+    }
+    fn room(&self) -> u64 {
+        u64::MAX
+    }
+    fn cut(&mut self, _: u64) {}
 }
 
 /// Something under way.
@@ -113,16 +151,30 @@ pub(crate) enum Frame {
         next: u32,
         body: Part,
     },
+    /// `pathforall`.
+    Walk(Box<Walk>),
     /// An operator to be called once more, with what it asked for.
     Again(OpId),
     /// The string on the stack is for this file.
     Give(FileId),
 }
 
+/// A path that `pathforall` goes through.
+#[derive(Debug)]
+pub(crate) struct Walk {
+    pub(crate) path: Rc<Counted>,
+    /// To user space, as it was when it began.
+    pub(crate) back: Transform,
+    pub(crate) next: usize,
+    /// For a move, a line, a curve and an end.
+    pub(crate) procedures: [Part; 4],
+}
+
 impl Frame {
-    /// The composite object that it goes through or runs.
-    pub(crate) fn holds(&self) -> Option<Object> {
-        match self {
+    /// The composite objects that it goes through or runs.
+    pub(crate) fn holds(&self) -> Vec<Object> {
+        let one = match self {
+            Self::Walk(walk) => return walk.procedures.map(Object::array).to_vec(),
             Self::Procedure { part, .. } => Some(Object::array(*part)),
             Self::Repeat { body, .. }
             | Self::Loop { body }
@@ -131,7 +183,8 @@ impl Frame {
             Self::Each { of, .. } => Some(*of),
             Self::One(object) => Some(*object),
             Self::File { .. } | Self::Stopped | Self::Again(_) | Self::Give(_) => None,
-        }
+        };
+        one.into_iter().collect()
     }
 
     pub(crate) fn file(&self) -> Option<FileId> {
@@ -143,6 +196,7 @@ impl Frame {
             | Self::CountInt { .. }
             | Self::CountReal { .. }
             | Self::Each { .. }
+            | Self::Walk(_)
             | Self::One(_)
             | Self::Stopped
             | Self::Again(_) => None,
@@ -223,6 +277,7 @@ pub struct Machine<'d> {
     pub(crate) dicts: Vec<DictId>,
     pub(crate) frames: Vec<Frame>,
     pub(crate) state: State,
+    pub(crate) graphics: Graphics<'d>,
     /// Units spent on this page, on decoding for it, and on everything before.
     page_work: u64,
     page_decoding: u64,
@@ -230,7 +285,10 @@ pub struct Machine<'d> {
     allowance: u64,
     /// The last error that was reported to the program.
     last_error: Option<Error>,
-    page_is_ready: bool,
+    /// A page to be told of after this step.
+    finished: Option<Finished>,
+    /// The program has come to its end; only its last page was still to be told of.
+    ended: Option<End>,
 }
 
 impl<'d> Machine<'d> {
@@ -239,21 +297,47 @@ impl<'d> Machine<'d> {
     /// # Errors
     /// [`Error::Memory`] if there is too little.
     pub fn new(document: &'d [u8], allowance: u64) -> Result<Self, Error> {
-        Self::with_memory(document, allowance, 0)
+        Self::with_memory(document, allowance, 0, Setup::default(), Box::new(Nowhere))
+    }
+
+    /// The same, drawing on `paper`.
+    ///
+    /// # Errors
+    /// As [`Machine::new`].
+    pub fn on_paper(
+        document: &'d [u8],
+        allowance: u64,
+        setup: Setup,
+        paper: Box<dyn Paper + 'd>,
+    ) -> Result<Self, Error> {
+        Self::with_memory(document, allowance, 0, setup, paper)
     }
 
     /// The same with a 64th of the memory, for fuzzing, where one is made for every input.
     ///
     /// # Errors
     /// As [`Machine::new`].
-    pub fn small(document: &'d [u8], allowance: u64) -> Result<Self, Error> {
-        Self::with_memory(document, allowance, 6)
+    pub fn small(
+        document: &'d [u8],
+        allowance: u64,
+        paper: Box<dyn Paper + 'd>,
+    ) -> Result<Self, Error> {
+        Self::with_memory(document, allowance, 6, Setup::default(), paper)
     }
 
-    fn with_memory(document: &'d [u8], allowance: u64, less: u32) -> Result<Self, Error> {
+    fn with_memory(
+        document: &'d [u8],
+        allowance: u64,
+        less: u32,
+        setup: Setup,
+        paper: Box<dyn Paper + 'd>,
+    ) -> Result<Self, Error> {
         let files = Files::new(document);
         let mut memory = Memory::new(less)?;
         let (state, dicts) = State::new(&mut memory)?;
+        let [left, bottom, right, top] = setup.sheet.area;
+        let (device, kept) = ops::drawing(&mut memory, right - left, top - bottom)?;
+        let graphics = Graphics::new(paper, setup.sheet, setup.is_fixed, device, kept)?;
         Ok(Self {
             memory,
             files,
@@ -261,12 +345,14 @@ impl<'d> Machine<'d> {
             dicts,
             frames: vec![Frame::File { id: DOCUMENT, building: None }],
             state,
+            graphics,
             page_work: 0,
             page_decoding: 0,
             before: 0,
             allowance,
             last_error: None,
-            page_is_ready: false,
+            finished: None,
+            ended: None,
         })
     }
 
@@ -301,19 +387,23 @@ impl<'d> Machine<'d> {
 
     /// Runs until `slice` units are spent, or something is to be said.
     pub fn run(&mut self, slice: u64) -> Progress {
+        self.graphics.go_on();
+        if let Some(end) = self.ended {
+            return Progress::End(end);
+        }
         let end = self.work().saturating_add(slice);
         loop {
             if self.work() >= self.allowance {
-                return Progress::End(End::DocumentWork);
+                return self.end(End::DocumentWork);
             }
             if self.page_work >= PAGE_WORK {
-                return Progress::End(End::PageWork);
+                return self.end(End::PageWork);
             }
             if self.page_decoding >= PAGE_DECODING {
-                return Progress::End(End::Decoding);
+                return self.end(End::Decoding);
             }
             if self.frames.is_empty() {
-                return Progress::End(End::Finished);
+                return self.end(End::Finished);
             }
             if self.work() >= end {
                 return Progress::NotYet;
@@ -321,17 +411,39 @@ impl<'d> Machine<'d> {
             if let Err(why) = self.step()
                 && let Some(end) = self.halted(why)
             {
-                self.frames.clear();
-                return Progress::End(end);
+                return self.end(end);
             }
             self.settle_work();
-            if std::mem::take(&mut self.page_is_ready) {
+            if let Some(page) = self.finished.take() {
                 self.before = self.work();
                 self.page_work = 0;
                 self.page_decoding = 0;
-                return Progress::Page;
+                return Progress::Page(page);
             }
         }
+    }
+
+    /// The program is over: what was drawn since the last page is one more, for many files have no `showpage`.
+    fn end(&mut self, end: End) -> Progress {
+        self.frames.clear();
+        self.ended = Some(end);
+        if self.graphics.page.has_marks()
+            && let Ok(page) = self.graphics.finish(false)
+        {
+            return Progress::Page(page);
+        }
+        Progress::End(end)
+    }
+
+    /// Which allowance it is that is used up.
+    pub(crate) fn used_up(&self) -> End {
+        if self.work() >= self.allowance { End::DocumentWork } else { End::PageWork }
+    }
+
+    /// Units that may still be spent on this page.
+    pub(crate) fn work_left(&self) -> u64 {
+        let document = self.allowance.saturating_sub(self.work());
+        PAGE_WORK.saturating_sub(self.page_work).min(document)
     }
 
     fn settle_work(&mut self) {
@@ -345,13 +457,14 @@ impl<'d> Machine<'d> {
     /// Charges `units` before they are spent.
     pub(crate) fn charge(&mut self, units: u64) -> Done {
         self.page_work = self.page_work.saturating_add(units);
-        if self.page_work >= PAGE_WORK { Err(Halt::End(End::PageWork)) } else { Ok(()) }
+        if self.work_left() == 0 { Err(Halt::End(self.used_up())) } else { Ok(()) }
     }
 
-    /// Notes that a page is done: the run stops after this step.
-    #[expect(dead_code, reason = "`showpage` says so, with P2")]
-    pub(crate) fn page_ready(&mut self) {
-        self.page_is_ready = true;
+    /// Makes a page of what was drawn, which goes on on the next if it `stays`: the run stops after this step.
+    pub(crate) fn page_ready(&mut self, stays: bool) -> Done {
+        let page = self.graphics.finish(stays).map_err(|_full| Halt::End(End::PageFull))?;
+        self.finished = Some(page);
+        Ok(())
     }
 
     // --- one step ---
@@ -396,6 +509,7 @@ impl<'d> Machine<'d> {
             | Frame::Loop { .. }
             | Frame::CountInt { .. }
             | Frame::CountReal { .. }
+            | Frame::Walk(_)
             | Frame::Each { .. } => self.go_round(),
         }
     }
@@ -434,6 +548,16 @@ impl<'d> Machine<'d> {
                 (*body, Some(value))
             }
             Frame::Each { .. } => return self.next_each(),
+            Frame::Walk(walk) => {
+                let Some((points, body)) = ops::path::next_piece(walk) else {
+                    self.frames.pop();
+                    return Ok(());
+                };
+                for v in points {
+                    self.operands.push(v)?;
+                }
+                (body, None)
+            }
             _ => return Ok(()),
         };
         if let Some(first) = first {

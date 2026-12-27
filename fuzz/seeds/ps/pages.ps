@@ -1,0 +1,12 @@
+{showpage 1} stopped clear
+{5 5 moveto showpage {currentpoint} stopped} stopped clear
+{5 5 moveto copypage currentpoint} stopped clear
+{<< /PageSize [200 100] >> setpagedevice clippath pathbbox 4 {round cvi 4 1 roll} repeat} stopped clear
+{<< /PageSize [200 100] >> setpagedevice currentpagedevice /PageSize get} stopped clear
+{gsave << /PageSize [200 100] >> setpagedevice grestore clippath pathbbox pop round cvi 3 1 roll pop pop} stopped clear
+{<< /BeginPage {/b exch def} /EndPage {/r exch def /n exch def true} >> setpagedevice showpage showpage b n r} stopped clear
+{<< /Install {/i 7 def} >> setpagedevice i} stopped clear
+{<< /PageSize [0 5] >> setpagedevice} stopped clear
+{currentpagedevice /EndPage get type} stopped clear
+{nulldevice 0 0 9 9 rectfill showpage 5} stopped clear
+{[/Title (a) /DOCINFO pdfmark 1} stopped clear

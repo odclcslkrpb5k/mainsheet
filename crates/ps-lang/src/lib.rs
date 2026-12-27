@@ -16,6 +16,7 @@
 pub mod decode;
 pub mod error;
 mod files;
+mod graphics;
 pub mod lexer;
 mod machine;
 pub mod memory;
@@ -23,5 +24,6 @@ pub mod number;
 pub mod object;
 mod ops;
 
-pub use machine::{DOCUMENT_WORK, End, Machine, Progress};
+pub use graphics::Finished;
+pub use machine::{DOCUMENT_WORK, End, Machine, Progress, Setup};
 pub use ops::names;

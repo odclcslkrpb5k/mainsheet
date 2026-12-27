@@ -296,6 +296,10 @@ dependencies = [
 name = "mainsheet-ps-lang"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-pdf-interp",
+ "mainsheet-pdf-syntax",
+ "mainsheet-ps-page",
+ "mainsheet-raster",
  "miniz_oxide",
  "proptest",
 ]

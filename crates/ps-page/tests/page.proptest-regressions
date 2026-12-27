@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2a782811d157b32fea4656e5172a50bd65723e656986fd7275e22518da56d48d # shrinks to ops = [Op { path: Path { segments: [MoveTo(Point { x: 1.0, y: 1.0 }), LineTo(Point { x: 1.0, y: 1.0 })], current: Some(Point { x: 1.0, y: 1.0 }), start: Some(Point { x: 1.0, y: 1.0 }), finite: true }, clip: 3, colour: Gray(0.25), even_odd: false, pen: None }, Op { path: Path { segments: [MoveTo(Point { x: 1.0, y: 375.0 }), CurveTo(Point { x: 1.0, y: 375.0 }, Point { x: 1.0, y: 1.0 }, Point { x: 941.0, y: 1.0 })], current: Some(Point { x: 941.0, y: 1.0 }), start: Some(Point { x: 1.0, y: 375.0 }), finite: true }, clip: 0, colour: Gray(0.25), even_odd: false, pen: None }], (a, b, c) = (Path { segments: [MoveTo(Point { x: 1.0, y: 1.0 }), LineTo(Point { x: 1.0, y: 1.0 })], current: Some(Point { x: 1.0, y: 1.0 }), start: Some(Point { x: 1.0, y: 1.0 }), finite: true }, Path { segments: [MoveTo(Point { x: 1.0, y: 1.0 }), LineTo(Point { x: 1.0, y: 1.0 })], current: Some(Point { x: 1.0, y: 1.0 }), start: Some(Point { x: 1.0, y: 1.0 }), finite: true }, Path { segments: [MoveTo(Point { x: 1.0, y: 1.0 }), LineTo(Point { x: 1.0, y: 1.0 })], current: Some(Point { x: 1.0, y: 1.0 }), start: Some(Point { x: 1.0, y: 1.0 }), finite: true })

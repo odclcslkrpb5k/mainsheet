@@ -47,12 +47,14 @@ pub(crate) struct Space {
     /// The visible box in device pixels, grown by a margin.
     pub(crate) visible: PixelBox,
     pub(crate) margin: f64,
+    /// The most points that are kept of a path, for where its length is the document's to choose and its memory is not.
+    pub(crate) most_points: usize,
 }
 
 impl Space {
     /// The points `segment` ends in, one after another, each with whether it lies inside a curve; `last` is where
     /// the subpath is so far, without which a curve is nothing.
-    fn points(
+    pub(crate) fn points(
         &self,
         segment: &Segment,
         last: Option<Point>,
@@ -82,6 +84,7 @@ pub(crate) fn polylines(
         return Ok(out);
     }
     let mut current = Polyline::default();
+    let mut left = space.most_points;
     for segment in path.segments() {
         budget.spend(1)?;
         if matches!(segment, Segment::MoveTo(_)) && !current.points.is_empty() {
@@ -89,6 +92,7 @@ pub(crate) fn polylines(
         }
         let last = current.points.last().copied();
         space.points(segment, last, budget, &mut |p, inner, _| {
+            left = left.checked_sub(1).ok_or(Exhausted)?;
             current.push(p, inner);
             Ok(())
         })?;
@@ -159,6 +163,7 @@ pub(crate) fn fill_edges(
         tolerance: TOLERANCE,
         visible: raster.visible(),
         margin: 1.0,
+        most_points: usize::MAX,
     };
     if !path.is_finite() {
         return Ok(());

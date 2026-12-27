@@ -235,8 +235,13 @@ pub(super) const OPERATORS: super::Group = &[
     ("bind", bind),
     ("null", |m| m.push(Object::Null)),
     ("save", |m| {
+        // Before the memory is saved, or half of it would have happened.
+        m.graphics.has_room()?;
         let save = m.memory.save()?;
-        m.state.saves.push((save, m.files.mark(), m.state.global));
+        let states = m.graphics.states.len();
+        m.graphics.save(Some(save))?;
+        let files = m.files.mark();
+        m.state.saves.push(super::Saved { save, files, states, global: m.state.global });
         m.push(Object::Save(save))
     }),
     ("restore", restore),
@@ -344,7 +349,7 @@ fn put_interval(m: &mut Machine<'_>) -> Done {
         }
         (Object::String { part: into, .. }, Object::String { part: from, .. }) => {
             let part = into.part(at, from.len()).ok_or(Error::RangeCheck)?;
-            m.charge(u64::from(from.len()) / 8)?;
+            m.charge(u64::from(from.len()) / 4)?;
             let bytes = m.memory.bytes(from).to_vec();
             for (to, from) in m.memory.bytes_mut(part).iter_mut().zip(bytes) {
                 *to = from;
@@ -465,21 +470,26 @@ fn restore(m: &mut Machine<'_>) -> Done {
         return Err(Error::InvalidRestore.into());
     }
     m.charge(u64::try_from(m.operands.len()).unwrap_or(u64::MAX))?;
-    let is_newer = |o: &Object| m.memory.is_newer(*o, save);
+    let found = m.state.saves.iter().find(|s| s.save == save).copied();
+    let states = found.map_or(0, |s| s.states);
+    let is_newer = |o: &Object| match o {
+        Object::State(number) => usize::try_from(*number).is_ok_and(|n| n >= states),
+        _ => m.memory.is_newer(*o, save),
+    };
     let open = m.dicts.iter().map(|d| Object::dict(*d)).any(|o| is_newer(&o));
-    let running = m.frames.iter().filter_map(Frame::holds).any(|o| is_newer(&o));
+    let running = m.frames.iter().flat_map(Frame::holds).any(|o| is_newer(&o));
     if open || running || m.operands.all().iter().any(is_newer) {
         return Err(Error::InvalidRestore.into());
     }
     m.memory.restore(save)?;
-    if let Some(place) = m.state.saves.iter().position(|(number, ..)| *number == save) {
-        if let Some((_, files, global)) = m.state.saves.get(place).copied() {
-            m.files.cut(files);
-            m.state.global = global;
-            // A file that was opened since is at its end, wherever it is still under way.
-            m.frames.retain(|frame| frame.file().is_none_or(|id| m.files.is_open(id)));
-        }
-        m.state.saves.truncate(place);
+    m.graphics.restore_to(save);
+    if let Some(found) = found {
+        m.files.cut(found.files);
+        m.state.global = found.global;
+        m.graphics.states.truncate(states);
+        // A file that was opened since is at its end, wherever it is still under way.
+        m.frames.retain(|frame| frame.file().is_none_or(|id| m.files.is_open(id)));
+        m.state.saves.retain(|s| s.save < save);
     }
     Ok(())
 }

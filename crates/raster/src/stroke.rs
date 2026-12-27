@@ -4,7 +4,7 @@
 //! The non-zero rule then paints their union, so no outline ever has to be untangled, and a
 //! non-uniform transform turns the round pen into an ellipse as it should.
 
-use crate::coverage::Rasterizer;
+use crate::coverage::{PixelBox, Rasterizer};
 use crate::flatten::{Polyline, Space, TOLERANCE, polylines};
 use crate::geom::{Point, Transform};
 use crate::path::Path;
@@ -70,8 +70,19 @@ const DASH_COST: u64 = 16;
 /// Most points on one round cap or join.
 const MAX_ROUND_POINTS: u32 = 1 << 9;
 
-struct Pen<'r> {
-    raster: &'r mut Rasterizer,
+/// Where the pieces of a stroke go: closed polygons that wind this way or that, and together are its inside.
+pub(crate) trait Pieces {
+    fn piece(&mut self, points: &[Point], budget: &mut Budget) -> Result<(), Exhausted>;
+}
+
+impl Pieces for Rasterizer {
+    fn piece(&mut self, points: &[Point], budget: &mut Budget) -> Result<(), Exhausted> {
+        self.polygon(points, budget)
+    }
+}
+
+struct Pen<'r, P> {
+    pieces: &'r mut P,
     ctm: Transform,
     half: f64,
     /// Points on a full circle of the pen, as unit vectors.
@@ -79,10 +90,10 @@ struct Pen<'r> {
     miter_limit: f64,
 }
 
-impl Pen<'_> {
+impl<P: Pieces> Pen<'_, P> {
     fn polygon(&mut self, points: &[Point], budget: &mut Budget) -> Result<(), Exhausted> {
         let device: Vec<Point> = points.iter().map(|p| self.ctm.apply(*p)).collect();
-        self.raster.polygon(&device, budget)
+        self.pieces.piece(&device, budget)
     }
 
     fn disc(&mut self, c: Point, budget: &mut Budget) -> Result<(), Exhausted> {
@@ -188,12 +199,14 @@ pub(crate) fn margin(style: &StrokeStyle, ctm: &Transform) -> f64 {
     Size::of(style, ctm).map_or(0.0, |size| size.margin())
 }
 
-/// The outline pieces of `path` stroked with `style`, into `raster`.
-pub(crate) fn stroke_edges(
+/// The outline pieces of `path` stroked with `style`, into `pieces`; of curves, only what reaches into the visible
+/// box, and of points no more than so many.
+pub(crate) fn stroke_edges<P: Pieces>(
     path: &Path,
     ctm: &Transform,
     style: &StrokeStyle,
-    raster: &mut Rasterizer,
+    (visible, most_points): (PixelBox, usize),
+    pieces: &mut P,
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
     let Some(size) = Size::of(style, ctm) else { return Ok(()) };
@@ -204,21 +217,24 @@ pub(crate) fn stroke_edges(
         to_out: Transform::IDENTITY,
         out_to_device: *ctm,
         tolerance: TOLERANCE / stretch,
-        visible: raster.visible(),
+        visible,
         margin,
+        most_points,
     };
-    let mut lines = polylines(path, &space, budget)?;
+    let lines = polylines(path, &space, budget)?;
     // A pattern repeating in less than a tenth of a pixel cannot be seen: it is drawn solid
     // rather than cut into dashes nobody could tell apart.
-    if let Some(dash) = style.dash.as_ref().and_then(Pattern::new)
-        && dash.period * stretch >= 0.1
-    {
-        lines = dashed(&lines, &dash, budget)?;
-    }
+    let dash = style.dash.as_ref().and_then(Pattern::new).filter(|d| d.period * stretch >= 0.1);
     let mut pen =
-        Pen { raster, ctm: *ctm, half, circle: circle(device_radius, budget)?, miter_limit };
+        Pen { pieces, ctm: *ctm, half, circle: circle(device_radius, budget)?, miter_limit };
     for line in &lines {
-        stroke_line(&mut pen, line, style, budget)?;
+        match &dash {
+            // Each is drawn as it is cut: there can be millions, and nobody needs them all at once.
+            Some(dash) => dash_line(line, dash, budget, &mut |piece, budget| {
+                stroke_line(&mut pen, piece, style, budget)
+            })?,
+            None => stroke_line(&mut pen, line, style, budget)?,
+        }
     }
     Ok(())
 }
@@ -245,8 +261,8 @@ fn circle(radius: f64, budget: &mut Budget) -> Result<Vec<Point>, Exhausted> {
         .collect())
 }
 
-fn stroke_line(
-    pen: &mut Pen<'_>,
+fn stroke_line<P: Pieces>(
+    pen: &mut Pen<'_, P>,
     line: &Polyline,
     style: &StrokeStyle,
     budget: &mut Budget,
@@ -349,25 +365,13 @@ impl Pattern {
     }
 }
 
-/// The dashes of every subpath, each as an open polyline (§8.4.3.6: the pattern restarts at
-/// each subpath).
-fn dashed(
-    lines: &[Polyline],
-    pattern: &Pattern,
-    budget: &mut Budget,
-) -> Result<Vec<Polyline>, Exhausted> {
-    let mut out = Vec::new();
-    for line in lines {
-        dash_line(line, pattern, &mut out, budget)?;
-    }
-    Ok(out)
-}
-
+/// Cuts a subpath into its dashes, each an open polyline, for `draw` (§8.4.3.6: the pattern restarts at each
+/// subpath).
 fn dash_line(
     line: &Polyline,
     pattern: &Pattern,
-    out: &mut Vec<Polyline>,
     budget: &mut Budget,
+    draw: &mut impl FnMut(&Polyline, &mut Budget) -> Result<(), Exhausted>,
 ) -> Result<(), Exhausted> {
     let entries = pattern.lengths.len();
     // Where the phase puts the start: which entry, and how much of it is left.
@@ -421,7 +425,7 @@ fn dash_line(
                 budget.spend(DASH_COST)?;
                 piece.push(p, false);
                 piece.direction = Some(seg);
-                out.push(std::mem::take(&mut piece));
+                draw(&std::mem::take(&mut piece), budget)?;
             } else {
                 piece.push(p, false);
             }
@@ -433,7 +437,7 @@ fn dash_line(
     let ends = points.last().map(|p| p.0);
     let moved = points.iter().any(|p| Some(p.0) != ends);
     if on(index) && piece.points.iter().any(|p| !moved || Some(*p) != ends) {
-        out.push(piece);
+        draw(&piece, budget)?;
     }
     Ok(())
 }

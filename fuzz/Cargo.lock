@@ -113,6 +113,7 @@ dependencies = [
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
  "mainsheet-ps-lang",
+ "mainsheet-ps-page",
 ]
 
 [[package]]
@@ -162,6 +163,17 @@ dependencies = [
 [[package]]
 name = "mainsheet-ps-lang"
 version = "0.1.0"
+dependencies = [
+ "mainsheet-ps-page",
+ "mainsheet-raster",
+]
+
+[[package]]
+name = "mainsheet-ps-page"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-raster",
+]
 
 [[package]]
 name = "mainsheet-raster"

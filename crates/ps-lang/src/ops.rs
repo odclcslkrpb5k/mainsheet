@@ -11,10 +11,16 @@ mod compare;
 mod control;
 mod convert;
 mod data;
+mod device;
 mod file;
+mod gstate;
+mod matrix;
+mod paint;
 mod parameters;
+pub(crate) mod path;
 mod resource;
 mod stack;
+mod userpath;
 
 use crate::error::Error;
 use crate::machine::{Done, Halt, Machine};
@@ -27,7 +33,7 @@ pub(crate) type Act = for<'m, 'd> fn(&'m mut Machine<'d>) -> Done;
 /// A group of operators.
 type Group = &'static [(&'static str, Act)];
 
-const GROUPS: [Group; 9] = [
+const GROUPS: [Group; 15] = [
     stack::OPERATORS,
     arithmetic::OPERATORS,
     compare::OPERATORS,
@@ -37,6 +43,12 @@ const GROUPS: [Group; 9] = [
     file::OPERATORS,
     parameters::OPERATORS,
     resource::OPERATORS,
+    matrix::OPERATORS,
+    gstate::OPERATORS,
+    path::OPERATORS,
+    paint::OPERATORS,
+    userpath::OPERATORS,
+    device::OPERATORS,
 ];
 
 /// The names of all operators. Those that begin with `%` are for the machine's own use, and in no dictionary.
@@ -86,8 +98,26 @@ pub(crate) struct State {
     /// Resources by category: a dictionary of dictionaries, one that `restore` undoes and a global one.
     pub(crate) resources: DictId,
     pub(crate) global_resources: DictId,
-    /// For each `save`: how many files there were, and whether memory was global.
-    pub(crate) saves: Vec<(u32, u32, bool)>,
+    /// For each `save`: how many files and graphics states there were, and whether memory was global.
+    pub(crate) saves: Vec<Saved>,
+}
+
+/// What a `save` finds, besides what lies in the memory.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Saved {
+    pub(crate) save: u32,
+    pub(crate) files: u32,
+    pub(crate) states: usize,
+    pub(crate) global: bool,
+}
+
+/// What the graphics state holds of the program's memory from the beginning.
+pub(crate) fn drawing(
+    memory: &mut Memory,
+    width: f64,
+    height: f64,
+) -> Result<(DictId, std::rc::Rc<[Object; crate::graphics::KEPT_OBJECTS]>), Error> {
+    Ok((device::initial(memory, width, height)?, std::rc::Rc::new(gstate::initial(memory)?)))
 }
 
 /// Dictionaries that are always open: `systemdict`, `globaldict` and `userdict` (§3.7.4).
@@ -341,6 +371,7 @@ pub(crate) fn shown(m: &Machine<'_>, object: Object, depth: u32) -> String {
         Object::File { .. } => "file".to_owned(),
         Object::Save(_) => "save".to_owned(),
         Object::Font(_) => "font".to_owned(),
+        Object::State(_) => "gstate".to_owned(),
         Object::Bool(_) | Object::Int(_) | Object::Real(_) => {
             String::from_utf8_lossy(&convert::spelt(m, object)).into_owned()
         }

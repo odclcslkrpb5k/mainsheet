@@ -8,7 +8,7 @@ fn result(program: &str) -> String {
     let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
     let end = loop {
         match machine.run(1 << 24) {
-            Progress::NotYet | Progress::Page => {}
+            Progress::NotYet | Progress::Page(_) => {}
             Progress::End(end) => break end,
         }
     };
@@ -16,7 +16,9 @@ fn result(program: &str) -> String {
     match end {
         End::Finished => {}
         End::Error(error) => words.push(format!("!{error}")),
-        End::PageWork | End::Decoding | End::DocumentWork => words.push(format!("!{end:?}")),
+        End::PageWork | End::Decoding | End::DocumentWork | End::PageFull => {
+            words.push(format!("!{end:?}"));
+        }
     }
     words.join(" ")
 }
@@ -63,27 +65,12 @@ fn each_program_leaves_what_the_reference_says() {
 
 /// Operators that come with a later milestone; the list gets shorter with each.
 const NOT_YET: &str = "\
-    concat concatmatrix currentmatrix defaultmatrix dtransform identmatrix idtransform initmatrix \
-    invertmatrix itransform matrix rotate scale setmatrix transform translate \
-    copypage currentpagedevice nulldevice pdfmark setpagedevice showpage execform makepattern \
-    setpattern ashow awidthshow composefont cshow currentfont definefont findencoding \
+    makepattern setpattern execform ashow awidthshow composefont cshow currentfont definefont findencoding \
     findfont FontDirectory GlobalFontDirectory glyphshow internaldict ISOLatin1Encoding kshow makefont \
     rootfont scalefont selectfont setcachedevice setcachedevice2 setcharwidth setfont SharedFontDirectory \
-    show StandardEncoding stringwidth undefinefont widthshow xshow xyshow yshow \
-    currentblackgeneration currentcmykcolor currentcolor currentcolorrendering currentcolorscreen currentcolorspace currentcolortransfer currentdash \
-    currentflat currentgray currenthalftone currenthsbcolor currentoverprint currentrgbcolor currentscreen currentsmoothness \
-    currentstrokeadjust currenttransfer currentundercolorremoval setblackgeneration setcmykcolor setcolor setcolorrendering setcolorscreen \
-    setcolorspace setcolortransfer setdash setflat setgray sethalftone sethsbcolor setoverprint \
-    setrgbcolor setscreen setsmoothness settransfer setundercolorremoval ineofill infill instroke \
-    inueofill inufill inustroke cliprestore clipsave currentgstate currentlinecap currentlinejoin \
-    currentlinewidth currentmiterlimit grestore grestoreall gsave gstate initgraphics setgstate \
-    setlinecap setlinejoin setlinewidth setmiterlimit setstrokeadjust eofill erasepage fill \
-    rectfill rectstroke shfill stroke ueofill ufill ustroke arc \
-    arcn arct arcto charpath clip clippath closepath currentpoint \
-    curveto eoclip flattenpath initclip lineto moveto newpath pathbbox \
-    pathforall rcurveto rectclip reversepath rlineto rmoveto setbbox strokepath \
-    uappend ucache upath ustrokepath colorimage image imagemask findcolorrendering \
-    UserObjects";
+    show StandardEncoding stringwidth undefinefont widthshow xshow xyshow yshow currentcolor \
+    currentcolorspace currentcolortransfer currenttransfer setcolor setcolorspace setcolortransfer \
+    settransfer shfill charpath colorimage image imagemask findcolorrendering UserObjects";
 
 #[test]
 fn the_table_of_operators_is_the_list() {

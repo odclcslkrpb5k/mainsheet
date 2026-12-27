@@ -149,8 +149,8 @@ where that is shorter. There is no garbage collector: the
 hungriest of 391 real files used 9.5 MB without one (§13).
 
 **Limits** that the program meets as ordinary PostScript errors: operands 100,000; execution depth 10,000; open
-dictionaries 1,000; `save` 256; `gsave` 256; nested braces 1,000; filters on filters 32; a string or array 16 MiB; a
-path one million segments.
+dictionaries 1,000; `save` 256; `gsave` 256; nested braces 1,000; filters on filters 32; a string or array 16 MiB; all
+paths that are held at a time, in saved states and clips too, one million segments.
 
 **Work** is counted in units of about a nanosecond, and charged *before* it is done, by what an operator will touch:
 bytes, entries, points, curve steps. An operator that could be worse than linear is written so that it is not

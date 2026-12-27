@@ -76,7 +76,7 @@ fn copy(m: &mut Machine<'_>) -> Done {
             }
             let from = m.pop_string(Access::ReadOnly)?;
             let part = to.part(0, from.len()).ok_or(Error::RangeCheck)?;
-            m.charge(u64::from(from.len()) / 8)?;
+            m.charge(u64::from(from.len()) / 4)?;
             let bytes = m.memory.bytes(from).to_vec();
             for (to, from) in m.memory.bytes_mut(part).iter_mut().zip(bytes) {
                 *to = from;

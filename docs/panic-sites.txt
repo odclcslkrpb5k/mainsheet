@@ -19,7 +19,10 @@
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
 # limits far below the runner's own memory. The page writer: handle_error too, for a drawing that goes to the paper in
-# parts of 256 KiB, and for a dash pattern. rotate_right in `roll`: by the remainder of the length. The additions in
+# parts of 256 KiB, and for a dash pattern. The graphics state: paths, which are counted together, one million segments of
+# 56 bytes; and what geometry hands back, which has a most of its own (half a million points). Outlines
+# made from paths: std's sorts, by total_cmp, which is a total order (panic_on_ord_violation), its BTreeMap, and its
+# chunk_by, whose split lies within the slice. rotate_right in `roll`: by the remainder of the length. The additions in
 # iterators and `join`, `from_digit` with a base of 2 to 36, and std's BTreeMap and BTreeSet as before.
 #
 # Reviewed 2026-12-26, layers that are switched: all inside std's BTreeMap and BTreeSet (inserting, cloning, dropping)
@@ -811,6 +814,7 @@ mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_v
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-syntax: mainsheet_pdf_syntax::xref::stream_entries -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-ps-lang: <[mainsheet_ps_lang::object::Object]>::rotate_right -> core::panicking::panic
+mainsheet-ps-lang: <[mainsheet_raster::path::Segment]>::split_at -> core::panicking::panic_fmt
 mainsheet-ps-lang: <alloc::raw_vec::RawVec<mainsheet_ps_lang::memory::Change>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-ps-lang: <alloc::raw_vec::RawVec<mainsheet_ps_lang::memory::Header>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-ps-lang: <mainsheet_ps_lang::decode::Base85>::finish -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
@@ -846,6 +850,18 @@ mainsheet-ps-lang: <mainsheet_ps_lang::files::Files>::give -> alloc::raw_vec::ha
 mainsheet-ps-lang: <mainsheet_ps_lang::files::Files>::new -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-ps-lang: <mainsheet_ps_lang::files::Files>::open -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_ps_lang::files::Files>::step -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::clip_to -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::clip_to -> alloc::raw_vec::handle_error (through <[alloc::rc::Rc]>::to_vec)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::clip_to -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::counted -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::new -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::new -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::note -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::reset -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::save -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Graphics>::save_clip -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_lang::graphics::Look as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
+mainsheet-ps-lang: <mainsheet_ps_lang::machine::Frame>::holds -> alloc::raw_vec::handle_error
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::build -> alloc::alloc::handle_alloc_error (through <core::option::Option>::get_or_insert_default)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::build -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-lang: <mainsheet_ps_lang::machine::Machine>::execute_value -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
@@ -872,6 +888,20 @@ mainsheet-ps-lang: <mainsheet_ps_lang::object::Object as <[_]>::to_vec_in::Conve
 mainsheet-ps-lang: <mainsheet_ps_lang::object::Object as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-ps-lang: <mainsheet_ps_lang::ops::State>::new -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-ps-lang: <mainsheet_ps_lang::ops::State>::new -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::next)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::begin -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::draw -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::finish -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::finish -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::object -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::path -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::pen -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::pen -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::settle -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::append)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::settle -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::settle -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: <mainsheet_ps_page::Page<alloc::boxed::Box<dyn mainsheet_ps_page::Paper>>>::settle -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-ps-lang: <mainsheet_ps_page::Written as core::default::Default>::default -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-lang: <mainsheet_raster::path::Segment as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-ps-lang: mainsheet_ps_lang::decode::flate::dynamic -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-ps-lang: mainsheet_ps_lang::decode::flate::dynamic -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
 mainsheet-ps-lang: mainsheet_ps_lang::lexer::escape -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -901,6 +931,8 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::data::find -> alloc::raw_vec::handle_
 mainsheet-ps-lang: mainsheet_ps_lang::ops::data::put_interval -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::data::put_interval -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::zip::Zip as core::iter::traits::iterator::Iterator>::next)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::data::token -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::drawing -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::drawing -> core::panicking::panic_const::panic_const_add_overflow
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::OPERATORS::{closure#15} -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::OPERATORS::{closure#24} -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::filter -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box as core::default::Default>::default)
@@ -910,6 +942,21 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::file::read_hexadecimal -> alloc::raw_
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::read_line -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::source -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::file::sub_file -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::gstate::OPERATORS::{closure#15} -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::gstate::keep -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::make_mut)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::gstate::set_dash -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::gstate::set_dash -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::named -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::flatten::FlatMap as core::iter::traits::iterator::Iterator>::position)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::paint::rectangles -> alloc::raw_vec::handle_error (through <[f64]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::OPERATORS::{closure#18} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::OPERATORS::{closure#21} -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::clip -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::next_piece -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::next_piece -> alloc::raw_vec::handle_error (through <core::iter::adapters::flatten::FlatMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::reversed -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::stroke_outline -> alloc::raw_vec::handle_error (through <[f64]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::visible::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::path::visible::{closure#0} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::resource::built_in -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::resource::character_maps -> core::panicking::panic_bounds_check (through <str>::trim_start_matches)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::resource::character_maps -> core::str::slice_error_fail (through <str>::trim_start_matches)
@@ -924,7 +971,17 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::shown -> core::option::expect_failed 
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shown -> core::panicking::panic_fmt (through <[alloc::string::String]>::join)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shown::{closure#0} -> core::result::unwrap_failed (through <core::slice::ascii::EscapeAscii as alloc::string::ToString>::to_string)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::stack::copy -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::append -> alloc::raw_vec::handle_error
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::append -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::append -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::decoded -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::numbers -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::upath -> alloc::alloc::handle_alloc_error
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::upath -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::upath -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
+mainsheet-ps-lang: mainsheet_ps_lang::ops::userpath::upath -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-page: <mainsheet_ps_page::Pen as core::default::Default>::default -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-page: <mainsheet_ps_page::counted::Ledger>::new -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
 mainsheet-ps-page: mainsheet_ps_page::number::put::<10> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-page: mainsheet_ps_page::number::put::<2> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-page: mainsheet_ps_page::number::put::<4> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -932,7 +989,23 @@ mainsheet-ps-page: mainsheet_ps_page::number::put::<6> -> alloc::raw_vec::handle
 mainsheet-ps-page: mainsheet_ps_page::number::put_digits -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
 mainsheet-ps-page: mainsheet_ps_page::number::put_int -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-ps-page: mainsheet_ps_page::scaled_dash -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-raster: <[mainsheet_raster::outline::Edge] as core::ops::index::IndexMut<core::ops::range::RangeFrom<usize>>>::index_mut -> core::slice::index::slice_index_fail (through <core::ops::range::RangeFrom as core::slice::index::SliceIndex>::index_mut)
+mainsheet-raster: <[mainsheet_raster::outline::Edge]>::split_at_mut -> core::panicking::panic_fmt
 mainsheet-raster: <mainsheet_raster::coverage::Cell as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_raster::coverage::Cell]>::sort_unstable_by_key<i64, <mainsheet_raster::coverage::Rasterizer>::sweep::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-raster: <mainsheet_raster::outline::Edge as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<<[mainsheet_raster::outline::Edge]>::sort_by<mainsheet_raster::outline::intersection::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general_with_scratch)
+mainsheet-raster: <mainsheet_raster::outline::Outlines as mainsheet_raster::stroke::Pieces>::piece -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::for_each)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::finish -> core::option::unwrap_failed (through <alloc::collections::btree::map::Iter as core::iter::traits::iterator::Iterator>::next)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::panicking::panic_fmt (through <[(f64, usize)]>::sort_by)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::slice::index::slice_index_fail (through <[(f64, usize)]>::sort_by)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-raster: <mainsheet_raster::outline::Sweep>::slab -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(f64, usize)]>::sort_by)
+mainsheet-raster: mainsheet_raster::outline::intersection -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-raster: mainsheet_raster::outline::intersection -> core::panicking::panic_fmt (through <[f64]>::sort_by)
+mainsheet-raster: mainsheet_raster::outline::intersection -> core::slice::index::slice_index_fail (through <[f64]>::sort_by)
+mainsheet-raster: mainsheet_raster::outline::intersection -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[f64]>::sort_by)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through alloc::fmt::format)

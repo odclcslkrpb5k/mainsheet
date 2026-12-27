@@ -50,6 +50,7 @@ mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "crates/pdf-interp" }
+mainsheet-ps-page = { path = "crates/ps-page" }
 mainsheet-raster = { path = "crates/raster" }
 mainsheet-ipc = { path = "crates/ipc" }
 mainsheet-jbig2 = { path = "crates/jbig2" }

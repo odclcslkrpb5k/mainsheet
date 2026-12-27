@@ -100,6 +100,8 @@ pub enum Object {
     Save(u32),
     /// The mark a font gets when it is defined.
     Font(u32),
+    /// A graphics state that `gstate` made, by its number.
+    State(u32),
 }
 
 // The memory limits count on it (`memory.rs`).
@@ -165,6 +167,7 @@ impl Object {
             | Self::Int(_)
             | Self::Real(_)
             | Self::Save(_)
+            | Self::State(_)
             | Self::Font(_) => false,
         }
     }
@@ -187,6 +190,7 @@ impl Object {
             | Self::Real(_)
             | Self::Operator(_)
             | Self::Save(_)
+            | Self::State(_)
             | Self::Font(_) => self,
         }
     }
@@ -197,7 +201,7 @@ impl Object {
         match self {
             Self::String { part, .. } | Self::Array { part, .. } => !part.global && part.len > 0,
             Self::Dict { id, .. } => !id.global,
-            Self::File { .. } | Self::Save(_) => true,
+            Self::File { .. } | Self::Save(_) | Self::State(_) => true,
             Self::Null
             | Self::Mark
             | Self::Bool(_)
@@ -227,6 +231,7 @@ impl Object {
             Self::File { .. } => b"filetype",
             Self::Save(_) => b"savetype",
             Self::Font(_) => b"fonttype",
+            Self::State(_) => b"gstatetype",
         }
     }
 }

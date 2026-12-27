@@ -1,0 +1,216 @@
+//! What comes out as pages: how many, how large, and what is on them, as our own renderer draws them.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use mainsheet_pdf_interp::{Options, render_page};
+use mainsheet_pdf_syntax::{Document, Limits};
+use mainsheet_ps_lang::{DOCUMENT_WORK, End, Machine, Progress, Setup};
+use mainsheet_ps_page::{Paper, Sheet, Turn};
+use mainsheet_raster::{Pixmap, Rgb};
+
+/// Paper that can be looked at while the machine has it.
+#[derive(Debug, Clone)]
+struct Shared(Rc<RefCell<Vec<u8>>>, usize);
+
+impl Paper for Shared {
+    fn put(&mut self, bytes: &[u8]) -> bool {
+        let fits = self.0.borrow().len() + bytes.len() <= self.1;
+        if fits {
+            self.0.borrow_mut().extend_from_slice(bytes);
+        }
+        fits
+    }
+    fn room(&self) -> u64 {
+        u64::try_from(self.1 - self.0.borrow().len()).unwrap_or(0)
+    }
+    fn cut(&mut self, length: u64) {
+        self.0.borrow_mut().truncate(usize::try_from(length).unwrap_or(0));
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "a page that cannot be read fails the test")]
+fn draw(bytes: &[u8]) -> Pixmap {
+    let doc = Document::open(bytes, Limits::default()).unwrap();
+    let pages = doc.pages().unwrap();
+    let options = Options { dpi: 72.0, ..Options::default() };
+    let rendered = render_page(&doc, pages.first().unwrap(), &options).unwrap();
+    assert!(rendered.features.is_empty(), "{:?}", rendered.features);
+    rendered.pixmap
+}
+
+/// A page of 100 by 100 points: that many pixels.
+fn small() -> Setup {
+    Setup { sheet: Sheet { area: [0.0, 0.0, 100.0, 100.0], turn: Turn::None }, is_fixed: false }
+}
+
+/// The pages of `program`, and how it ended.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn pages_of(program: &str, setup: Setup, room: usize) -> (Vec<Pixmap>, End) {
+    let paper = Shared(Rc::default(), room);
+    let seen = paper.clone();
+    let mut machine =
+        Machine::on_paper(program.as_bytes(), DOCUMENT_WORK, setup, Box::new(paper)).unwrap();
+    let mut pages = Vec::new();
+    loop {
+        // Small slices: a page may come at the end of any.
+        match machine.run(1 << 12) {
+            Progress::NotYet => {}
+            Progress::Page(page) => {
+                let bytes = seen.0.borrow();
+                assert_eq!(u64::try_from(bytes.len()).unwrap(), page.length);
+                let pixmap = draw(&bytes);
+                let [left, bottom, right, top] = page.sheet.area;
+                assert_eq!(f64::from(pixmap.width()), right - left);
+                assert_eq!(f64::from(pixmap.height()), top - bottom);
+                pages.push(pixmap);
+            }
+            Progress::End(end) => return (pages, end),
+        }
+    }
+}
+
+/// Room for far more than any page here takes.
+const PLENTY: usize = 64 << 20;
+
+/// Which of the squares of 20 points are black, by column and row from the lower left.
+fn dark(page: &Pixmap) -> Vec<(u32, u32)> {
+    let mut all = Vec::new();
+    for x in 0..page.width() / 20 {
+        for y in 0..page.height() / 20 {
+            if page.pixel(x * 20 + 10, page.height() - 1 - (y * 20 + 10)) == Some(Rgb::BLACK) {
+                all.push((x, y));
+            }
+        }
+    }
+    all
+}
+
+/// `X Y s` paints a square of [`dark`].
+const SQUARE: &str = "/s {20 mul exch 20 mul exch 20 20 rectfill} def ";
+
+fn squares(program: &str) -> Vec<Vec<(u32, u32)>> {
+    let (pages, end) = pages_of(&format!("{SQUARE}{program}"), small(), PLENTY);
+    assert_eq!(end, End::Finished, "{program}");
+    pages.iter().map(dark).collect()
+}
+
+#[test]
+fn pages_are_made_where_the_program_says() {
+    let none: Vec<(u32, u32)> = Vec::new();
+    for (program, pages) in [
+        ("", vec![]),
+        ("showpage", vec![none.clone()]),
+        ("0 0 s showpage 1 1 s showpage", vec![vec![(0, 0)], vec![(1, 1)]]),
+        // Many EPS files have no `showpage`.
+        ("0 0 s", vec![vec![(0, 0)]]),
+        ("0 0 s showpage 1 0 s", vec![vec![(0, 0)], vec![(1, 0)]]),
+        ("0 0 s showpage 1 0 s erasepage", vec![vec![(0, 0)]]),
+        (
+            "0 0 s copypage 1 0 s copypage 2 0 s showpage",
+            vec![vec![(0, 0)], vec![(0, 0), (1, 0)], vec![(0, 0), (1, 0), (2, 0)]],
+        ),
+        // A page takes nothing along from the one before.
+        ("0 0 20 20 rectclip 0 0 s showpage 3 3 s showpage", vec![vec![(0, 0)], vec![(3, 3)]]),
+        // Procedures at the beginning and end of each; what they paint makes no page by itself.
+        (
+            "<< /BeginPage {pop 4 4 s} >> setpagedevice 0 0 s showpage 1 0 s showpage",
+            vec![vec![(0, 0), (4, 4)], vec![(1, 0), (4, 4)]],
+        ),
+        ("<< /EndPage {pop pop 3 0 s true} >> setpagedevice showpage", vec![vec![(3, 0)]]),
+        (
+            "<< /EndPage {pop 1 eq} >> setpagedevice 0 0 s showpage 1 0 s showpage 2 0 s showpage",
+            vec![],
+        ),
+        ("nulldevice 0 0 s showpage", vec![]),
+        ("gsave nulldevice 0 0 s grestore 1 1 s showpage", vec![vec![(1, 1)]]),
+        ("0 0 s showpage quit 1 1 s showpage", vec![vec![(0, 0)]]),
+    ] {
+        assert_eq!(squares(program), pages, "{program}");
+    }
+}
+
+#[test]
+fn a_page_shows_what_was_painted() {
+    for (program, dark) in [
+        ("0 0 s 1 setgray 0 0 s 0 setgray 2 2 s", vec![(2, 2)]),
+        ("gsave 40 40 translate 0 0 s grestore 0 0 s", vec![(0, 0), (2, 2)]),
+        (
+            "gsave 20 20 60 60 rectclip 0 0 100 40 rectfill grestore 4 4 s",
+            vec![(1, 1), (2, 1), (3, 1), (4, 4)],
+        ),
+        // Back to a wider clip, and to one that was never there.
+        ("save 0 0 20 20 rectclip 1 1 s restore 1 1 s", vec![(1, 1)]),
+        ("0 0 20 20 rectclip gsave initclip 1 1 s grestore 2 2 s", vec![(1, 1)]),
+        (
+            "20 setlinewidth 0 50 moveto 100 50 lineto stroke",
+            vec![(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)],
+        ),
+        // The pen is as the matrix says when the line is drawn, and the line where it was put.
+        (
+            "5 50 moveto 95 50 lineto 1 20 scale 1 setlinewidth stroke",
+            vec![(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)],
+        ),
+        (
+            "20 setlinewidth 10 10 moveto 50 10 lineto strokepath clip newpath 0 0 100 100 rectfill",
+            vec![(0, 0), (1, 0)],
+        ),
+        ("0 0 40 40 rectclip 20 20 60 60 rectclip clippath fill", vec![(1, 1)]),
+        ("<< /Install {0.5 setgray} >> setpagedevice 0 0 s", vec![]),
+        (
+            "0 0 moveto 100 0 lineto 100 100 lineto 0 100 lineto closepath 20 20 moveto 80 20 lineto 80 80 lineto 20 80 \
+          lineto closepath 40 40 20 20 rectclip eofill 2 2 s",
+            vec![(2, 2)],
+        ),
+    ] {
+        assert_eq!(squares(program), [dark], "{program}");
+    }
+}
+
+/// A program sets the size of its pages, but not where the document has said it, as an EPS file does.
+#[test]
+fn the_size_is_the_programs_or_the_documents() {
+    let program = "<< /PageSize [60 40] >> setpagedevice 0 0 9 9 rectfill showpage \
+                   << /PageSize [40 60] >> setpagedevice showpage";
+    let size = |p: &Pixmap| (p.width(), p.height());
+    let (pages, _) = pages_of(program, small(), PLENTY);
+    assert_eq!(pages.iter().map(size).collect::<Vec<_>>(), [(60, 40), (40, 60)]);
+    let sheet = Sheet { area: [-20.0, 40.0, 80.0, 120.0], turn: Turn::None };
+    let (pages, _) = pages_of(program, Setup { sheet, is_fixed: true }, PLENTY);
+    assert_eq!(pages.iter().map(size).collect::<Vec<_>>(), [(100, 80), (100, 80)]);
+    // The box of an EPS file lies anywhere: what is drawn there is seen.
+    let (pages, _) = pages_of("-20 40 20 20 rectfill", Setup { sheet, is_fixed: true }, PLENTY);
+    assert_eq!(dark(&pages[0]), [(0, 0)]);
+}
+
+/// What a program had drawn when it was stopped is shown.
+#[test]
+fn a_program_that_is_stopped_leaves_its_page() {
+    let black = |p: &Pixmap| dark(p) == [(0, 0)];
+    for (rest, why) in [
+        ("1 0 div", End::Error(mainsheet_ps_lang::error::Error::UndefinedResult)),
+        ("{} loop", End::PageWork),
+        ("{99 99 1 1 rectfill} loop", End::PageFull),
+    ] {
+        let (pages, end) = pages_of(&format!("{SQUARE}0 0 s {rest}"), small(), 1 << 20);
+        assert_eq!(end, why, "{rest}");
+        assert!(pages.len() == 1 && black(&pages[0]), "{rest}");
+    }
+}
+
+/// Every copy of a page lists the parts of all before it once more, and that is paid for: else copying for ever would take
+/// minutes of an allowance of seconds.
+#[test]
+fn copies_cost_more_the_more_there_are() {
+    /// Bytes that are written to list one part: a line in the table of the file, and its name in the page.
+    const LISTED: u64 = 28;
+    let work = |copies: u64| {
+        let program = format!("{copies} {{copypage}} repeat");
+        let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
+        while !matches!(machine.run(1 << 24), Progress::End(_)) {}
+        machine.work()
+    };
+    let (some, more) = (work(1000), work(2000));
+    let listed = (1000..2000).sum::<u64>() * LISTED;
+    assert!(more - some > listed, "{} for {listed} bytes", more - some);
+}

@@ -32,6 +32,7 @@ mod geom;
 mod image;
 mod layer;
 mod num;
+mod outline;
 mod path;
 mod shade;
 mod stroke;
@@ -41,6 +42,7 @@ pub use canvas::{Clip, Group, Pixmap, Rgb};
 pub use geom::{Point, Transform};
 pub use image::{Image, PlacedImage, clip_to_image, draw_image, gridfit, visible_unit};
 pub use layer::{Area, clip_to_mask, paint_group, paint_layer, place_layer, visible_area};
+pub use outline::{contains, flattened, intersection, stroked};
 pub use path::{Path, Segment};
 pub use shade::{Inside, Mesh, Vertex, paint_shaded};
 pub use stroke::{Cap, Dash, Join, StrokeStyle};
@@ -156,7 +158,7 @@ pub fn stroke(
     budget: &mut Budget,
 ) -> Result<(), Exhausted> {
     let mut raster = pixmap.rasterizer(paint.clip);
-    stroke::stroke_edges(path, ctm, style, &mut raster, budget)?;
+    stroke::stroke_edges(path, ctm, style, (raster.visible(), usize::MAX), &mut raster, budget)?;
     // Stroke pieces overlap with the same orientation: their union is the non-zero inside.
     pixmap.paint(&raster.sweep(FillRule::NonZero, budget)?, paint, budget)
 }

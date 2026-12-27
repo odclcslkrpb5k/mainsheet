@@ -63,7 +63,14 @@ impl Inside<'_> {
                 raster.sweep(*rule, budget)
             }
             Self::Stroke { path, ctm, style } => {
-                stroke::stroke_edges(path, ctm, style, &mut raster, budget)?;
+                stroke::stroke_edges(
+                    path,
+                    ctm,
+                    style,
+                    (raster.visible(), usize::MAX),
+                    &mut raster,
+                    budget,
+                )?;
                 raster.sweep(FillRule::NonZero, budget)
             }
         }

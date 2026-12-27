@@ -18,10 +18,12 @@
 //!
 //! Points are in device space: [`DOTS`] to the inch, the origin at the lower left.
 
+mod counted;
 mod number;
 
 use std::rc::Rc;
 
+pub use counted::{Counted, Ledger};
 use mainsheet_raster::{Path, Point, Segment, Transform};
 use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
 
@@ -41,8 +43,22 @@ const PART: usize = 256 << 10;
 pub trait Paper: std::fmt::Debug {
     /// Adds `bytes`, all or none of them; whether there was room.
     fn put(&mut self, bytes: &[u8]) -> bool;
-    /// Takes everything back, for the next page.
-    fn clear(&mut self);
+    /// How many more bytes there is room for.
+    fn room(&self) -> u64;
+    /// Takes back all but the first `length` bytes.
+    fn cut(&mut self, length: u64);
+}
+
+impl<P: Paper + ?Sized> Paper for Box<P> {
+    fn put(&mut self, bytes: &[u8]) -> bool {
+        (**self).put(bytes)
+    }
+    fn room(&self) -> u64 {
+        (**self).room()
+    }
+    fn cut(&mut self, length: u64) {
+        (**self).cut(length);
+    }
 }
 
 /// The page has become too large for its paper.
@@ -60,7 +76,7 @@ pub enum Colour {
 /// One narrowing of the clip: the inside of a path, by one rule or the other.
 #[derive(Debug)]
 pub struct ClipStep {
-    pub path: Path,
+    pub path: Rc<Counted>,
     pub even_odd: bool,
 }
 
@@ -129,6 +145,8 @@ pub struct Page<P> {
     /// Where on the paper each object begins, by its number less one.
     objects: Vec<u64>,
     at: u64,
+    /// Where the parts of the drawing end: what comes after them is only there to make it a PDF.
+    drawn: u64,
     is_full: bool,
     /// Drawing that is not on the paper yet, and the objects that hold what is.
     drawing: Vec<u8>,
@@ -152,6 +170,7 @@ impl<P: Paper> Page<P> {
             paper,
             objects: Vec::new(),
             at: 0,
+            drawn: 0,
             is_full: false,
             drawing: Vec::new(),
             parts: Vec::new(),
@@ -164,8 +183,9 @@ impl<P: Paper> Page<P> {
 
     /// Begins the next page, on the same paper.
     pub fn begin(&mut self) {
-        self.paper.clear();
+        self.paper.cut(0);
         self.at = 0;
+        self.drawn = 0;
         self.is_full = false;
         self.objects.clear();
         self.objects.resize(FIXED, 0);
@@ -188,6 +208,11 @@ impl<P: Paper> Page<P> {
         self.has_marks
     }
 
+    /// Takes what is painted so far for no mark: a program's frame around every page does not make one.
+    pub fn forget_marks(&mut self) {
+        self.has_marks = false;
+    }
+
     /// Whether there was no room for something: nothing after it is on the page.
     #[must_use]
     pub fn is_full(&self) -> bool {
@@ -200,7 +225,7 @@ impl<P: Paper> Page<P> {
         let kept = self.kept(clip).unwrap_or(0);
         clip.iter()
             .skip(kept)
-            .fold(0, |sum, step| sum.saturating_add(step.path.len()).saturating_add(1))
+            .fold(0, |sum, step| sum.saturating_add(step.path.path().len()).saturating_add(1))
     }
 
     // --- painting ---
@@ -263,13 +288,22 @@ impl<P: Paper> Page<P> {
         self.settle(PART);
     }
 
+    /// How many lines ending the page writes, one for each part of the drawing and a few: for charging it.
+    #[must_use]
+    pub fn end_cost(&self) -> usize {
+        self.objects.len().saturating_add(2)
+    }
+
     /// Ends the page: the PDF is whole then, and its length is returned.
     ///
+    /// A page that is full can be ended too, with what found room.
+    ///
     /// # Errors
-    /// [`Full`] if the paper has no room for what a PDF needs to be one.
+    /// [`Full`] if the paper has no room even for an empty page.
     pub fn finish(&mut self, sheet: &Sheet) -> Result<u64, Full> {
         self.draw(b"Q\n");
         self.settle(0);
+        self.drawn = self.at;
         let mut text = Vec::new();
         text.extend_from_slice(
             format!("<< /Type /Page /Parent {PAGES} 0 R /MediaBox [").as_bytes(),
@@ -303,18 +337,34 @@ impl<P: Paper> Page<P> {
         );
         text.extend_from_slice(trailer.as_bytes());
         self.put(&text);
-        if self.is_full { Err(Full) } else { Ok(self.at) }
+        // Written or not, all of it: `put` counts only what found room.
+        if self.at == table.saturating_add(count_of(&text)) { Ok(self.at) } else { Err(Full) }
+    }
+
+    /// After [`Page::finish`]: goes on drawing on what is there, for a page that shows more.
+    pub fn go_on(&mut self) {
+        self.paper.cut(self.drawn);
+        self.at = self.drawn;
+        // The state of the drawing was closed with it.
+        self.draw(b"q\n");
+        self.written = Written::default();
     }
 
     // --- objects ---
 
-    /// Once something had no room nothing is written any more, or a small thing after it would still fit.
     fn put(&mut self, bytes: &[u8]) {
-        if !self.is_full && self.paper.put(bytes) {
-            self.at = self.at.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        } else {
-            self.is_full = true;
+        if self.paper.put(bytes) {
+            self.at = self.at.saturating_add(count_of(bytes));
         }
+    }
+
+    /// Bytes that have to stay free for ending the page: a line in the table and one in the list of parts for every
+    /// object, 20 bytes and at most 15; and what is there once, some 400.
+    fn reserve(&self) -> u64 {
+        u64::try_from(self.objects.len())
+            .unwrap_or(u64::MAX)
+            .saturating_mul(40)
+            .saturating_add(1024)
     }
 
     fn object(&mut self, object: u32, body: &[u8]) {
@@ -331,6 +381,13 @@ impl<P: Paper> Page<P> {
     /// as one, so this can happen between any two words.
     fn settle(&mut self, least: usize) {
         if self.drawing.is_empty() || self.drawing.len() < least {
+            return;
+        }
+        // Once a part had no room no other is written, or a small one after it would still fit.
+        let needed = count_of(&self.drawing).saturating_add(self.reserve());
+        if self.is_full || needed > self.paper.room() {
+            self.is_full = true;
+            self.drawing.clear();
             return;
         }
         let mut drawing = std::mem::take(&mut self.drawing);
@@ -371,11 +428,11 @@ impl<P: Paper> Page<P> {
             0
         });
         for step in clip.iter().skip(kept) {
-            if step.path.is_empty() || !step.path.is_finite() {
+            if step.path.path().is_empty() || !step.path.path().is_finite() {
                 // Nothing is inside of nothing: a rectangle without a size says so to every reader.
                 self.draw(b"0 0 0 0 re ");
             } else {
-                self.path(&step.path, None);
+                self.path(step.path.path(), None);
             }
             self.draw(if step.even_odd { b"W* n\n" } else { b"W n\n" });
         }
@@ -486,4 +543,8 @@ fn scaled_dash(pen: &Pen, scale: f64) -> (Vec<f64>, f64) {
         phase += written;
     }
     (lengths, phase + on_grid(rest * scale))
+}
+
+fn count_of(bytes: &[u8]) -> u64 {
+    u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
