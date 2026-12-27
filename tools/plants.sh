@@ -847,7 +847,7 @@ plant_wrapping_judged_differently() {
 }
 plant_ps_failed_glyph_not_given_up() {
   # What a font's procedure drew before it failed goes on being recorded as a glyph.
-  sed -i 's/^                self\.graphics\.abandon();$/                self.graphics.building.clear();/' crates/ps-lang/src/machine.rs
+  sed -i 's/^            if matches!(frame, Frame::Built) {$/            if matches!(frame, Frame::Built) \&\& self.frames.is_empty() {/' crates/ps-lang/src/machine.rs
 }
 plant_ps_letters_of_one_size() {
   # A kept glyph goes on the page at the size it was drawn at, and not at the text's.
@@ -884,4 +884,8 @@ plant_ps_lines_as_wide_as_pixels() {
 }
 plant_ps_transfer_without_effect() {
   sed -i 's/^        self\.look\.curves\.as_ref()\.map_or(colour, |curves| curves\.colour(colour))$/        self.look.curves.as_ref().map_or(colour, |curves| curves.colour(colour))/; s/^        let colour = self\.look\.colour;$/        let colour = self.look.colour;\n        if self.look.curves.is_some() {\n            return colour;\n        }/' crates/ps-lang/src/graphics.rs
+}
+plant_ps_bound_again() {
+  # A procedure that was bound before is bound once more, where its names may mean something else.
+  sed -i 's/^                    let access = Access::ReadOnly;$/                    let access = Access::Unlimited;/' crates/ps-lang/src/ops/data.rs
 }

@@ -15,7 +15,8 @@ cat >"$work/bin/mainsheet-pdf" <<'VIEWER'
 printf 'args:%s\n' "$*"
 printf 'stdin:%s\n' "$(sha256sum | cut -d' ' -f1)"
 VIEWER
-chmod +x "$work/bin/mainsheet-pdf"
+sed 's/args:/ps-args:/' "$work/bin/mainsheet-pdf" >"$work/bin/mainsheet-ps"
+chmod +x "$work/bin/mainsheet-pdf" "$work/bin/mainsheet-ps"
 run() { "$work/bin/mainsheet" "$@" 2>&1; }
 # Whether the dispatcher handed FILE to the viewer. The output is captured whole before it is
 # matched: `grep -q` on a pipe would stop reading early and fail the run with SIGPIPE.
@@ -36,6 +37,41 @@ if accepted "$work/docs/too-late.pdf"; then fail "%PDF- past the first KiB was a
 # The magic's hex must match on byte boundaries: "x2 55 04 44 62 d" style straddles must not.
 printf '\x02\x55\x04\x44\x62\xd0' >"$work/docs/straddle"
 if accepted "$work/docs/straddle"; then fail "a straddling hex match was accepted"; fi
+
+# PostScript, by the grammar of docs/plan-postscript.md §6: the dispatcher, and the viewer by itself, have to judge each
+# of these files alike.
+ps_viewer=.cache/target/release/mainsheet-ps
+ps_helper=.cache/target/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
+[[ -x $ps_viewer && -x $ps_helper ]] || fail "build the release first (the gate's release build step)"
+job='\x1b%%-12345X'
+judged() { # expected (ps or no), what printf makes the file of
+  local out got=no viewer=no
+  # shellcheck disable=SC2059 # the format is the test's own
+  printf "$2" >"$work/docs/judged"
+  out=$(run "$work/docs/judged") || true
+  if grep -q '^ps-args:' <<<"$out"; then got='ps'; fi
+  [[ $got == "$1" ]] || fail "the dispatcher took this for $got, not $1: $2"
+  out=$("$ps_viewer" --helper "$ps_helper" --check "$work/docs/judged")
+  if [[ $out != *'not this format'* ]]; then viewer='ps'; fi
+  [[ $viewer == "$1" ]] || fail "the viewer took this for $viewer, not $1: $2: $out"
+}
+judged ps '%%!PS-Adobe-3.0\nshowpage\n'
+judged ps '%%!'
+judged ps '\x04%%!PS\nshowpage\n\x04'
+judged ps "$job%%!PS\nshowpage\n"
+judged ps "$job@PJL SET A=1\r\n@PJL ENTER LANGUAGE=POSTSCRIPT\r\n%%!PS\nshowpage\n$job"
+judged ps '\xc5\xd0\xd3\xc6\x1e\0\0\0\x05\0\0\0'
+judged no '%%'
+judged no ' %%!PS\n'
+judged no '\x04\x04%%!PS\n'
+judged no "$job@PJL no line ends"
+judged no "${job}x%%!PS\n"
+judged no 'text with %%! in it\n'
+judged no '\x52\x51 straddling\n'
+# What says it is a PDF is one, whatever stands before that.
+printf '%%!PS\n%%PDF-1.4\n' >"$work/docs/both"
+out=$(run "$work/docs/both") || true
+grep -q '^args:' <<<"$out" || fail "a file with both marks did not go to the PDF viewer"
 
 printf 'PK\x03\x04 not a pdf\n' >"$work/docs/zip.pdf"
 out=$(run "$work/docs/zip.pdf") && fail "a zip was accepted: $out"

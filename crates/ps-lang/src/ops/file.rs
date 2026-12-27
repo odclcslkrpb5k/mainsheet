@@ -133,6 +133,7 @@ pub(super) const OPERATORS: super::Group = &[
         m.pop_file().map(|_| ()).map_err(Into::into)
     }),
     ("filter", filter),
+    ("%reusable", gathered),
     ("eexec", |m| {
         let id = match m.pop()? {
             Object::File { id, .. } => id,
@@ -289,6 +290,9 @@ fn filter(m: &mut Machine<'_>) -> Done {
         }
         _ => None,
     };
+    if name == b"ReusableStreamDecode" {
+        return reusable(m, parameters);
+    }
     let source = source(m)?;
     let decoder = match name.as_slice() {
         b"ASCIIHexDecode" => Decoder::Hexadecimal(Hexadecimal::default()),
@@ -318,11 +322,55 @@ fn filter(m: &mut Machine<'_>) -> Done {
             let black_is_one = is(entry(m, parameters, "BlackIs1")?);
             Decoder::Fax(Box::new(Fax::new(kind, columns, rows, aligned, !black_is_one)))
         }
-        // All of it is there already, or comes as it is read: but it cannot be read twice.
-        b"ReusableStreamDecode" => Decoder::SubFile(SubFile::new(Vec::new(), 0)),
         _ => return Err(Error::Undefined.into()),
     };
     let id = m.files.filter(decoder, source)?;
+    m.push(Object::File { id, exec: false })
+}
+
+/// `ReusableStreamDecode` (§3.13.4): all of the source is read now, through the filters its dictionary names, for the
+/// program may go on reading the same file in the meantime; from then on it is a file of its own.
+fn reusable(m: &mut Machine<'_>, parameters: Option<DictId>) -> Done {
+    let listed = |object: Option<Object>, m: &Machine<'_>| match object {
+        Some(Object::Array { part, .. }) => m.memory.items(part).to_vec(),
+        Some(Object::Null) | None => Vec::new(),
+        Some(one) => vec![one],
+    };
+    let filters = entry(m, parameters, "Filter")?;
+    let filters = listed(filters, m);
+    if !filters.is_empty() {
+        let given = entry(m, parameters, "DecodeParms")?;
+        let given = listed(given, m);
+        for (at, filter_name) in filters.into_iter().enumerate() {
+            if let Some(dict @ Object::Dict { .. }) = given.get(at) {
+                m.push(*dict)?;
+            }
+            m.push(filter_name)?;
+            filter(m)?;
+        }
+        // Once more, with what they have made of the source: this may take several turns, and they are made only once.
+        let again = super::named("%reusable").map_or(Object::Null, Object::Operator);
+        return m.push_frame(crate::machine::Frame::One(again));
+    }
+    gathered(m)
+}
+
+/// Reads the file on top to its end, and leaves one of bytes in its place.
+fn gathered(m: &mut Machine<'_>) -> Done {
+    if !matches!(m.operands.peek(0)?, Object::File { .. }) {
+        // As a file first: a procedure is asked more than once, and always for the same one.
+        let id = source(m)?;
+        let again = super::named("%reusable").map_or(Object::Null, Object::Operator);
+        m.push_frame(crate::machine::Frame::One(again))?;
+        return m.push(Object::File { id, exec: false });
+    }
+    let id = m.pop_file()?;
+    ready(m, id, usize::MAX)?;
+    let bytes = m.files.window(id).to_vec();
+    m.charge(u64::try_from(bytes.len()).unwrap_or(u64::MAX))?;
+    m.files.consume(id, bytes.len());
+    m.files.settle(id)?;
+    let id = m.files.of_bytes(bytes)?;
     m.push(Object::File { id, exec: false })
 }
 

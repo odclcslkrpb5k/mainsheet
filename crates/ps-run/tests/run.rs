@@ -41,12 +41,9 @@ fn a_file_is_judged_alike_everywhere() {
     // The DOS header's numbers may lie, which only the runner finds out.
     let good = dos(30, 6, b"%!PS 1preview");
     assert_eq!(program(&good), Some(&b"%!PS 1"[..]));
-    for bad in [
-        dos(30, 60, b"%!PS 1"),
-        dos(u32::MAX, 6, b"%!PS 1"),
-        dos(31, 5, b"%!PS 1"),
-        dos(30, 1, b"%!PS"),
-    ] {
+    // One that promises more than there is does with that.
+    assert_eq!(program(&dos(30, 60, b"%!PS 1")), Some(&b"%!PS 1"[..]));
+    for bad in [dos(u32::MAX, 6, b"%!PS 1"), dos(31, 5, b"%!PS 1"), dos(30, 1, b"%!PS")] {
         assert_eq!(program(&bad), None);
         assert!(is_postscript(&bad));
     }

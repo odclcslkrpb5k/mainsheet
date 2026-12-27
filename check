@@ -168,8 +168,8 @@ if [[ -n "$tree" && "$(committable_tree || true)" == "$tree" ]]; then
   mkdir -p .cache/gate
   # The stamp holds the hashes of the programs this run built, so a release or install of this
   # tree ships exactly them (tools/release-files --gated).
-  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf mainsheet-ask
-    cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum mainsheet-pdf-render) \
+  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf mainsheet-ps mainsheet-ask
+    cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum mainsheet-pdf-render mainsheet-ps-run) \
     >".cache/gate/$tree"
   printf 'stamped tree %s\n' "$tree"
 fi

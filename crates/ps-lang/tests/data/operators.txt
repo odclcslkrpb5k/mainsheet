@@ -475,3 +475,12 @@ statusdict /processcolors get exec 1 gt ==> true
 currenttransfer {1 exch sub} settransfer currenttransfer 0.25 exch exec 0.25 setgray currentgray ==> {} 0.75 0.25
 {1 0 div} settransfer ==> 0.0 1 0 !undefinedresult
 {pop 1} {pop 0} {} {neg} setcolortransfer currentcolortransfer currenttransfer ==> {pop 1} {pop 0} {} {neg} {neg}
+--- streams
+/g {currentfile 0 (~) /SubFileDecode filter /ReusableStreamDecode filter} def g abc 1~ dup 3 string readstring 3 2 roll read ==> (abc) true 32 true
+/g {currentfile << /Filter /ASCIIHexDecode >> /ReusableStreamDecode filter} def g 616263> 5 string readstring ==> (abc) false
+/f (616263>) << /Filter [/ASCIIHexDecode] /DecodeParms [null] >> /ReusableStreamDecode filter def f 5 string readstring ==> (abc) false
+/n 0 def {/n n 1 add def n 3 lt {(ab)} {()} ifelse} /ReusableStreamDecode filter n exch 9 string readstring ==> 3 (abab) false
+--- binding
+/a {add} bind def /b {//a exec} bind def /add {sub} def 5 3 b ==> 8
+/a {{x} exec} bind def 5 dict begin /x /add load def /b {//a exec} bind pop end /x {sub} def 5 3 a ==> /b 2
+{{add}} bind 0 get wcheck {{add}} 0 get wcheck ==> false true

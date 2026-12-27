@@ -20,7 +20,9 @@ pub fn program(file: &[u8]) -> Option<&[u8]> {
         let (length, _) = rest.split_first_chunk::<4>()?;
         let start = usize::try_from(u32::from_le_bytes(*start)).ok()?;
         let length = usize::try_from(u32::from_le_bytes(*length)).ok()?;
-        let inner = file.get(start..start.checked_add(length)?)?;
+        // Some say more than there is, and what there is may do.
+        let end = start.checked_add(length)?.min(file.len());
+        let inner = file.get(start..end)?;
         return inner.starts_with(b"%!").then(|| ended(inner));
     }
     let mut rest = file.strip_prefix(&[CTRL_D]).unwrap_or(file);

@@ -437,7 +437,11 @@ fn token(m: &mut Machine<'_>) -> Done {
 /// themselves are met once: what has been bound holds no such name any more.
 fn bind(m: &mut Machine<'_>) -> Done {
     let top = m.operands.peek(0)?;
-    let Object::Array { part, .. } = top else { return Err(Error::TypeCheck.into()) };
+    let Object::Array { part, access, .. } = top else { return Err(Error::TypeCheck.into()) };
+    // One that cannot be written was bound before, where its names may have meant something else (§8.2).
+    if access < Access::Unlimited {
+        return Ok(());
+    }
     let mut left: Vec<Part> = vec![part];
     let mut seen = std::collections::BTreeSet::new();
     while let Some(part) = left.pop() {
@@ -452,10 +456,16 @@ fn bind(m: &mut Machine<'_>) -> Done {
                         m.memory.set_item(part, index, operator)?;
                     }
                 }
-                Some(Object::Array { part, exec: true, access, .. })
-                    if access > Access::ExecuteOnly =>
-                {
-                    left.push(part);
+                Some(Object::Array {
+                    part: inner,
+                    exec: true,
+                    access: Access::Unlimited,
+                    packed,
+                }) => {
+                    let access = Access::ReadOnly;
+                    let bound = Object::Array { part: inner, exec: true, access, packed };
+                    m.memory.set_item(part, index, bound)?;
+                    left.push(inner);
                 }
                 _ => {}
             }

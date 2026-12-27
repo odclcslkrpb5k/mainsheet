@@ -51,6 +51,18 @@ format=""
 # %PDF- (25 50 44 46 2d) anywhere in the first KiB, as Acrobat, PDFium and MuPDF accept.
 if [[ " $head " == *" 25 50 44 46 2d "* ]]; then
   format=pdf
+else
+  # PostScript (docs/plan-postscript.md §6): %! (25 21) at the very beginning, or behind one Ctrl-D (04), or behind the
+  # header of a printer job (ESC %-12345X, and lines that begin with @PJL); or the header DOS gave an EPS file.
+  rest=$head
+  [[ $rest != " 04"* ]] || rest=${rest:3}
+  while [[ $rest == " 1b 25 2d 31 32 33 34 35 58"* ]]; do
+    rest=${rest:27}
+    while [[ $rest == " 40 50 4a 4c"* ]]; do
+      if [[ $rest == *" 0a"* ]]; then rest=${rest#*" 0a"}; else rest=""; fi
+    done
+  done
+  if [[ $rest == " 25 21"* || $head == " c5 d0 d3 c6"* ]]; then format='ps'; fi
 fi
 [[ -n $format ]] || die "$(basename -- "$file") is not a document Mainsheet can show"
 

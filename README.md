@@ -3,7 +3,7 @@
 # Mainsheet
 
 A paranoid, fast, accurate document viewer for Linux (X11), written from scratch in Rust. It reads
-PDF first, with PostScript, XPS and EPUB to follow.
+PDF and PostScript (EPS too), with XPS and EPUB to follow.
 
 In priority order, it aims for:
 
@@ -20,6 +20,15 @@ In priority order, it aims for:
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
 JPEG 2000, fax and JBIG2 included, with transparency, and annotations. Encrypted files open, and one that needs a password asks for it.** A page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
 [docs/plan.md](docs/plan.md).
+
+PostScript and EPS (2026-12-27):
+- **A PostScript file is a program, so it is run**, by a second confined process that can do no more than the first: it
+  has no files, no clock and no way out, a fixed heap, and an allowance of work for each page and for the document. It
+  writes every page as a small PDF of one page, and the renderer that PDF has draws that.
+- **760 of some 820 pages from 391 real files agree with Ghostscript's**, 21 nearly, and 18 differ. The files are by dvips, Illustrator,
+  Acrobat, FrameMaker, gnuplot and others. The first page takes 38 ms in the middle, from the command to a finished image.
+- Not drawn yet: TrueType, CFF and composite fonts (such text is missing or stands in another font), images with masks
+  of their own, and colours by CIE's measures, which are taken for the screen's.
 
 Stand-in fonts (2026-12-24):
 - **A font a document names but does not embed is drawn as PDFium draws it, with PDFium's own
@@ -143,7 +152,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | begun: programs run, and drawings, text, images, patterns and shadings show; a release is next, and it is not in a release yet |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is in the releases; its TrueType, CFF and composite fonts come next |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

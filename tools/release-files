@@ -5,8 +5,8 @@
 #
 #   tools/release-files DIR
 #
-# The programs: the dispatcher (bin/mainsheet, with the version written in), the viewer and the
-# program that asks for a password as built by the gate (glibc), and the render helper as static musl (docs/plan.md §7: no dynamic loader,
+# The programs: the dispatcher (bin/mainsheet, with the version written in), the viewers and the
+# program that asks for a password as built by the gate (glibc), and the confined ones as static musl (docs/plan.md §7: no dynamic loader,
 # and 0.35 ms faster to ready). MAINSHEET_BUILT=<dir> takes the binaries from <dir> instead.
 #
 #   tools/release-files --gated DIR   (tools/publish, tools/install) and refuse unless the
@@ -27,10 +27,11 @@ dir=${1:?usage: tools/release-files [--gated] DIR}
 mkdir -p "$dir"
 target_dir=.cache/target
 version=${MAINSHEET_VERSION:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)}
-viewer=${MAINSHEET_BUILT:-$target_dir/release}/mainsheet-pdf
-asker=${MAINSHEET_BUILT:-$target_dir/release}/mainsheet-ask
-helper=${MAINSHEET_BUILT:-$target_dir/x86_64-unknown-linux-musl/release}/mainsheet-pdf-render
-for program in "$viewer" "$asker" "$helper"; do
+# The viewers and the program that asks; and the ones that are confined, which are static.
+trusted=(mainsheet-pdf mainsheet-ps mainsheet-ask) confined=(mainsheet-pdf-render mainsheet-ps-run)
+trusted_dir=${MAINSHEET_BUILT:-$target_dir/release}
+confined_dir=${MAINSHEET_BUILT:-$target_dir/x86_64-unknown-linux-musl/release}
+for program in "${trusted[@]/#/$trusted_dir/}" "${confined[@]/#/$confined_dir/}"; do
   [[ -x $program ]] || { printf 'release-files: no %s; run ./check first\n' "$program" >&2; exit 1; }
 done
 if ((gated)); then
@@ -42,14 +43,13 @@ if ((gated)); then
     stamp=.cache/gate/$tree
   fi
   [[ -s $stamp ]] || { printf 'release-files: no gate stamp with program hashes for this tree; run ./check\n' >&2; exit 1; }
-  built=$( (cd "$(dirname "$viewer")" && sha256sum mainsheet-pdf mainsheet-ask)
-    (cd "$(dirname "$helper")" && sha256sum mainsheet-pdf-render))
+  built=$( (cd "$trusted_dir" && sha256sum "${trusted[@]}") && (cd "$confined_dir" && sha256sum "${confined[@]}"))
   [[ "$built" == "$(cat "$stamp")" ]] ||
     { printf 'release-files: the programs are not the ones the gate built for this tree; run ./check\n' >&2; exit 1; }
 fi
 sed "s/@VERSION@/$version/" bin/mainsheet >"$dir/mainsheet"
 chmod 755 "$dir/mainsheet"
-cp "$viewer" "$asker" "$helper" "$dir/"
+cp "${trusted[@]/#/$trusted_dir/}" "${confined[@]/#/$confined_dir/}" "$dir/"
 cp data/mainsheet.thumbnailer.in "$dir/"
 cp data/mainsheet.desktop.in "$dir/"
 cp svg/mainsheet.svg LICENSE THIRD-PARTY-NOTICES.md "$dir/"
