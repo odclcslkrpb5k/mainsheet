@@ -4,8 +4,8 @@
 use std::rc::Rc;
 
 use mainsheet_ps_page::{
-    Clip, ClipStep, Colour, Counted, DOTS, Full, Ink, Ledger, Page, Paper, Pen, Picture, Sheet,
-    Turn,
+    Clip, ClipStep, Colour, Counted, DOTS, Described, Full, Ink, Ledger, Page, Paper, Pattern, Pen,
+    Picture, Sheet, Turn,
 };
 use mainsheet_raster::{Path, Point, Transform};
 
@@ -13,12 +13,16 @@ use crate::error::Error;
 use crate::fonts::{Key, Shape};
 use crate::object::{DictId, Object};
 use crate::ops::colour::Chosen;
+use crate::ops::transfer::Curves;
 
 /// The most graphics states saved by `gsave` and `save`, and clips by `clipsave` (docs/plan-postscript.md §5).
 const MAX_SAVED: usize = 256;
 
 /// Segments of all paths together, 56 bytes each: the current ones, those saved, and clips.
 const MAX_SEGMENTS: usize = 1 << 20;
+
+/// Bytes that the drawings of all patterns may take.
+const MAX_TILED: usize = 32 << 20;
 
 /// Objects that `gstate` made.
 const MAX_STATES: usize = 1_000;
@@ -41,7 +45,8 @@ pub(crate) enum Kept {
     BlackGeneration,
     UndercolorRemoval,
     ColorRendering,
-    /// What becomes of gray, or of each of four colours, before it is painted. (Its effect is still to come.)
+    /// What becomes of gray, or of each of four colours, before it is painted: the procedures, for the program that asks
+    /// (`Look::curves` is what they come to).
     Transfer,
     ColorTransfer,
 }
@@ -92,6 +97,8 @@ pub(crate) struct Look {
     /// What `clipsave` saved.
     pub(crate) clips: Vec<Clip>,
     pub(crate) colour: Colour,
+    /// What becomes of it before it is painted, if anything does.
+    pub(crate) curves: Option<Rc<Curves>>,
     /// The colour space it was chosen in.
     pub(crate) space: Rc<Chosen>,
     pub(crate) pen: Pen,
@@ -174,6 +181,11 @@ pub(crate) struct Graphics<'d> {
     pub(crate) aside: Option<(Rc<Counted>, Option<[f64; 4]>)>,
     /// Glyphs that procedures are drawing, one within the other; and the advance of the last one, in user space.
     pub(crate) building: Vec<Building>,
+    /// The procedure of a transfer function has been asked for a value.
+    pub(crate) curve_asked: bool,
+    /// Patterns that were made, and the bytes of their drawings.
+    pub(crate) patterns: Vec<Rc<Pattern>>,
+    tiled: usize,
     pub(crate) built: Point,
     then: Option<Then>,
 }
@@ -212,6 +224,7 @@ impl<'d> Graphics<'d> {
             clip: Clip::default(),
             clips: Vec::new(),
             colour: Colour::Gray(0.0),
+            curves: None,
             space: Rc::new(Chosen::of(Colour::Gray(0.0))),
             pen: Pen::default(),
             font: None,
@@ -232,6 +245,9 @@ impl<'d> Graphics<'d> {
             turn: sheet.turn,
             aside: None,
             building: Vec::new(),
+            curve_asked: false,
+            patterns: Vec::new(),
+            tiled: 0,
             built: Point::default(),
             then: None,
         })
@@ -381,16 +397,73 @@ impl<'d> Graphics<'d> {
 
     // --- painting ---
 
-    pub(crate) fn fill(&mut self, path: &Path, even_odd: bool) {
+    /// The colour as it is painted.
+    fn painted(&self) -> Colour {
+        let colour = self.look.colour;
+        self.look.curves.as_ref().map_or(colour, |curves| curves.colour(colour))
+    }
+
+    /// Has the pattern that is the colour, if it is one, on the page.
+    fn have_pattern(&mut self) {
+        if let Colour::Pattern { number, .. } = self.look.colour
+            && let Some(pattern) = usize::try_from(number).ok().and_then(|n| self.patterns.get(n))
+        {
+            self.page.pattern(number, pattern);
+        }
+    }
+
+    /// Begins the drawing of a cell, in units of its own.
+    pub(crate) fn begin_tile(&mut self, units: Transform, is_coloured: bool) -> Result<(), Error> {
+        if is_coloured {
+            self.page.begin_tile();
+        } else {
+            self.page.begin_glyph();
+        }
+        self.reset()?;
+        self.look.matrix = units;
+        self.look.nowhere = false;
+        Ok(())
+    }
+
+    /// Whether what a shading holds has room beside the other patterns.
+    pub(crate) fn has_room_for(&mut self, pattern: &Pattern) -> bool {
+        if let Pattern::Shading(shading, _) = pattern {
+            self.tiled = self.tiled.saturating_add(shading.cost());
+        }
+        self.tiled <= MAX_TILED
+    }
+
+    /// Notes the drawing of the pattern that was made last; whether there is room for it.
+    pub(crate) fn keep_tile(&mut self, drawing: Vec<u8>) -> bool {
+        self.tiled = self.tiled.saturating_add(drawing.len());
+        let is_open =
+            |p: &&mut Rc<Pattern>| matches!(p.as_ref(), Pattern::Tile(t) if t.drawing.is_empty());
+        let last = self.patterns.iter_mut().rev().find(is_open);
+        if let Some(Pattern::Tile(tile)) = last.and_then(Rc::get_mut) {
+            tile.drawing = drawing;
+        }
+        self.tiled <= MAX_TILED
+    }
+
+    pub(crate) fn fill_shading(&mut self, shading: &Described) {
         if !self.look.nowhere {
-            let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+            let ink = Ink { colour: self.painted(), clip: &self.look.clip };
+            self.page.shade(shading, &self.look.matrix, ink);
+        }
+    }
+
+    pub(crate) fn fill(&mut self, path: &Path, even_odd: bool) {
+        self.have_pattern();
+        if !self.look.nowhere {
+            let ink = Ink { colour: self.painted(), clip: &self.look.clip };
             self.page.fill(path, even_odd, ink);
         }
     }
 
     pub(crate) fn stroke(&mut self, path: &Path, matrix: &Transform) {
+        self.have_pattern();
         if !self.look.nowhere {
-            let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+            let ink = Ink { colour: self.painted(), clip: &self.look.clip };
             self.page.stroke(path, &self.look.pen, matrix, ink);
         }
     }
@@ -407,13 +480,15 @@ impl<'d> Graphics<'d> {
         if self.look.nowhere {
             return true;
         }
-        let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+        self.have_pattern();
+        let ink = Ink { colour: self.painted(), clip: &self.look.clip };
         self.page.begin_image(picture, matrix, ink)
     }
 
     pub(crate) fn show(&mut self, shape: &Shape, matrix: &Transform) {
+        self.have_pattern();
         if !self.look.nowhere {
-            let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+            let ink = Ink { colour: self.painted(), clip: &self.look.clip };
             self.page.show(shape.id, &shape.glyph, crate::fonts::EM, matrix, ink);
         }
     }

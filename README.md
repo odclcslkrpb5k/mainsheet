@@ -143,7 +143,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | begun: programs run, and drawings, text and plain images show; JPEG, patterns and shadings come next, and it is not in a release yet |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | begun: programs run, and drawings, text, images, patterns and shadings show; a release is next, and it is not in a release yet |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

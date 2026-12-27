@@ -172,6 +172,8 @@ pub(super) fn constants(memory: &mut Memory, system: DictId, status: DictId) -> 
         ("waittimeout", 0),
         ("papertray", 0),
         ("pagecount", 0),
+        // Inks of the device: by this Photoshop's files find out whether it has colours.
+        ("processcolors", 4),
         ("ramsize", 1 << 28),
     ] {
         put(memory, status, name, Object::Int(value))?;

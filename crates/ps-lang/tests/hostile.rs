@@ -105,6 +105,24 @@ fn what_grows_for_ever_meets_a_limit() {
         ("2000000000 1 8 [1 0 0 1 0 0] {()} image", "/limitcheck"),
         ("1 1 8 [1 0 0 1 0 0] {1 1 8 [1 0 0 1 0 0] {()} image (a)} image nosuch", "/undefined"),
         ("/p {1 1 8 [1 0 0 1 0 0] /p load image} def p", "/execstackoverflow"),
+        (
+            "{<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /PaintProc {pop} >> matrix makepattern pop} loop",
+            "/limitcheck",
+        ),
+        (
+            "/f << /FunctionType 3 /Domain [0 1] /Bounds [] /Encode [0 1] /Functions 1 array >> def f /Functions get 0 f put \
+          << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function f >> shfill",
+            "/limitcheck",
+        ),
+        (
+            "/p {{} pop} def /p load 0 /p load put << /ShadingType 2 /ColorSpace [/Separation /X /DeviceGray /p load] \
+          /Coords [0 0 1 0] >> shfill",
+            "/limitcheck",
+        ),
+        (
+            "<< /ShadingType 2 /ColorSpace [/DeviceN 99999 array /DeviceGray {}] /Coords [0 0 1 0] >> shfill",
+            "/limitcheck",
+        ),
         ("{gsave} loop", "/limitcheck"),
         ("{clipsave} loop", "/limitcheck"),
         ("<< /BeginPage {pop showpage} >> setpagedevice", "/execstackoverflow"),

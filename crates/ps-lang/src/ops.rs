@@ -22,8 +22,10 @@ mod paint;
 mod parameters;
 pub(crate) mod path;
 mod resource;
+mod shading;
 pub(crate) mod show;
 mod stack;
+pub(crate) mod transfer;
 mod userpath;
 
 use crate::error::Error;
@@ -37,7 +39,7 @@ pub(crate) type Act = for<'m, 'd> fn(&'m mut Machine<'d>) -> Done;
 /// A group of operators.
 type Group = &'static [(&'static str, Act)];
 
-const GROUPS: [Group; 19] = [
+const GROUPS: [Group; 21] = [
     stack::OPERATORS,
     arithmetic::OPERATORS,
     compare::OPERATORS,
@@ -57,6 +59,8 @@ const GROUPS: [Group; 19] = [
     show::OPERATORS,
     colour::OPERATORS,
     image::OPERATORS,
+    shading::OPERATORS,
+    transfer::OPERATORS,
 ];
 
 /// The names of all operators. Those that begin with `%` are for the machine's own use, and in no dictionary.

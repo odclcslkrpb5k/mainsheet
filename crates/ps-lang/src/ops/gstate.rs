@@ -105,6 +105,7 @@ pub(super) const OPERATORS: super::Group = &[
         let gray = match m.graphics.look.colour {
             Colour::Gray(v) => v,
             Colour::Rgb(rgb) => brightness(rgb),
+            Colour::Pattern { .. } => 0.0,
             Colour::Cmyk([c, y, n, k]) => 1.0 - (brightness([c, y, n]) + k).min(1.0),
         };
         m.push(Object::Real(gray))
@@ -123,6 +124,7 @@ pub(super) const OPERATORS: super::Group = &[
             // Without black generation, as the state says at the beginning.
             Colour::Rgb([r, g, b]) => [1.0 - r, 1.0 - g, 1.0 - b, 0.0],
             Colour::Cmyk(cmyk) => cmyk,
+            Colour::Pattern { .. } => [0.0, 0.0, 0.0, 1.0],
         };
         push_all(m, &cmyk)
     }),
@@ -144,9 +146,7 @@ pub(super) const OPERATORS: super::Group = &[
     ("currentblackgeneration", |m| kept(m, Kept::BlackGeneration)),
     ("setundercolorremoval", |m| keep(m, Kept::UndercolorRemoval, Is::Procedure)),
     ("currentundercolorremoval", |m| kept(m, Kept::UndercolorRemoval)),
-    ("settransfer", |m| keep(m, Kept::Transfer, Is::Procedure)),
     ("currenttransfer", |m| kept(m, Kept::Transfer)),
-    ("setcolortransfer", |m| keep(m, Kept::ColorTransfer, Is::Procedure)),
     ("currentcolortransfer", |m| kept(m, Kept::ColorTransfer)),
     ("setcolorrendering", |m| keep(m, Kept::ColorRendering, Is::Dict)),
     ("currentcolorrendering", |m| kept(m, Kept::ColorRendering)),
@@ -219,6 +219,7 @@ fn rgb(colour: Colour) -> [f32; 3] {
     match colour {
         Colour::Gray(v) => [v; 3],
         Colour::Rgb(rgb) => rgb,
+        Colour::Pattern { .. } => [0.0; 3],
         // §7.2.4
         Colour::Cmyk([c, m, y, k]) => [c, m, y].map(|v| 1.0 - (v + k).min(1.0)),
     }
@@ -285,6 +286,15 @@ fn keep(m: &mut Machine<'_>, what: Kept, is: Is) -> Done {
         }
     }
     Ok(())
+}
+
+/// Has the state keep `objects` for `what`.
+pub(super) fn note(m: &mut Machine<'_>, what: Kept, objects: &[Object]) {
+    let all = Rc::make_mut(&mut m.graphics.look.kept);
+    let places = all.get_mut(what.places()).unwrap_or_default();
+    for (slot, object) in places.iter_mut().zip(objects) {
+        *slot = *object;
+    }
 }
 
 fn kept(m: &mut Machine<'_>, what: Kept) -> Done {

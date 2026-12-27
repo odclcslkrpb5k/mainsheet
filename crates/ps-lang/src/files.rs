@@ -277,6 +277,15 @@ impl<'d> Files<'d> {
         }
     }
 
+    /// Has file `id` give the JPEG file it decodes as that is, if it does and nothing was read of it yet.
+    pub(crate) fn pass_on_jpeg(&mut self, id: FileId) -> bool {
+        let Some(stream) = self.get_mut(id).filter(|s| s.held.is_empty() && !s.ended) else {
+            return false;
+        };
+        let Kind::Filter { decoder, .. } = &mut stream.kind else { return false };
+        if let Decoder::Jpeg(jpeg) = decoder.as_mut() { jpeg.pass_on() } else { false }
+    }
+
     /// One step of the filter `id`, whose window is to have `wanted` bytes: what it needs first, if anything.
     /// (It goes down a chain of filters, [`MAX_DEPTH`] at most.)
     fn step(&mut self, id: FileId, wanted: usize) -> Result<Option<More>, Error> {
@@ -294,6 +303,11 @@ impl<'d> Files<'d> {
         // Bytes read ahead of the program cannot be given back unless the document holds them (`close`).
         let room =
             if is_eexec && !self.is_document(from) { before.saturating_add(1) } else { room };
+        if let Decoder::Fax(fax) = &mut decoder
+            && self.is_document(from)
+        {
+            fax.see_all();
+        }
         let step = decoder.step(self.window(from), &mut out, room);
         let made = out.len().saturating_sub(before);
         self.decoding = self.decoding.saturating_add(units(made)).saturating_add(units(step.used));
@@ -306,14 +320,13 @@ impl<'d> Files<'d> {
                 More::Some => {}
                 More::None => {
                     // Cut short: what was held back is all there will be.
-                    if let Decoder::SubFile(part) = &mut decoder {
-                        out.extend(part.rest());
-                    }
+                    decoder.finish(&mut out);
                     ended = true;
                 }
                 ask @ More::Ask(..) => asked = Some(ask),
             }
         }
+        self.decoding = self.decoding.saturating_add(decoder.take_work());
         if let Some(stream) = self.get_mut(id) {
             stream.held = out;
             stream.ended = ended;

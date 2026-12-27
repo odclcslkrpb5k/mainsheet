@@ -178,6 +178,46 @@ fn a_page_shows_what_was_painted() {
              definefont pop /f 20 selectfont 0 0 moveto {(a) show} stopped pop 2 2 s",
             vec![(2, 2)],
         ),
+        // A pattern of tiles, in colours of its own, and in the current one; it lies where it was made.
+        (
+            "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 40 40] /XStep 40 /YStep 40 \
+             /PaintProc {pop 0 0 20 20 rectfill 0.5 setgray 20 20 20 20 rectfill} >> matrix makepattern setpattern \
+             50 50 translate -50 -50 100 100 rectfill",
+            vec![(0, 0), (0, 2), (0, 4), (2, 0), (2, 2), (2, 4), (4, 0), (4, 2), (4, 4)],
+        ),
+        (
+            "/p << /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 1 1] /XStep 2 /YStep 2 /PaintProc \
+             {pop 0 0 1 1 rectfill} >> [20 0 0 20 20 0] makepattern def [/Pattern /DeviceGray] setcolorspace \
+             0.5 p setcolor 0 0 100 40 rectfill 0 p setcolor 0 40 100 60 rectfill",
+            vec![(1, 2), (1, 4), (3, 2), (3, 4)],
+        ),
+        // Everything the other way round: a colour, inks, and images of each kind.
+        (
+            "{1 exch sub} settransfer 1 setgray 0 0 s 0 setgray 1 0 s 0 0 0 0 setcmykcolor 2 0 s 1 1 1 setrgbcolor 3 0 s \
+          gsave {} settransfer 4 0 s 0 setgray 4 1 s grestore 0 setgray 4 2 s",
+            vec![(0, 0), (2, 0), (3, 0), (4, 1)],
+        ),
+        (
+            "{1 exch sub} settransfer gsave 100 20 scale 5 1 8 [5 0 0 1 0 0] <ff00ff0000> image grestore \
+          0 20 translate gsave 100 20 scale 5 1 1 [5 0 0 1 0 0] <a0> image grestore \
+          0 20 translate 100 20 scale 5 1 8 [5 0 0 1 0 0] <ffffff000000ffffff000000000000> false 3 colorimage",
+            vec![(0, 0), (0, 1), (0, 2), (2, 0), (2, 1), (2, 2)],
+        ),
+        // Letters as a clip.
+        ("/ZapfDingbats 150 selectfont -10 5 moveto (n) false charpath clip 2 2 s", vec![(2, 2)]),
+        (
+            "0 0 moveto 100 0 lineto 100 100 lineto 0 100 lineto closepath 20 20 moveto 80 20 lineto 80 80 lineto 20 80 \
+          lineto closepath 40 40 20 20 rectclip eofill 2 2 s",
+            vec![(2, 2)],
+        ),
+    ] {
+        assert_eq!(squares(program), [dark], "{program}");
+    }
+}
+
+#[test]
+fn a_page_shows_images() {
+    for (program, dark) in [
         // Images: the first row on top, a mask in the colour there is, whichever bits it paints.
         (
             "gsave 100 100 scale 5 5 8 [5 0 0 -5 0 5] {<00ffffffff ffffffffff ffff00ffff ffffffffff ffffffff00>} image grestore",
@@ -223,15 +263,106 @@ fn a_page_shows_what_was_painted() {
             "{100 100 scale 5 5 8 [5 0 0 -5 0 5] {nosuch} image} stopped pop 0.01 0.01 scale 1 1 s",
             vec![(1, 1)],
         ),
-        // Letters as a clip.
-        ("/ZapfDingbats 150 selectfont -10 5 moveto (n) false charpath clip 2 2 s", vec![(2, 2)]),
+    ] {
+        assert_eq!(squares(program), [dark], "{program}");
+    }
+}
+
+#[test]
+fn a_page_shows_coded_images() {
+    for (program, dark) in [
+        // A JPEG file, left half black: passed on as it came, or read as samples; and the program goes on behind it.
         (
-            "0 0 moveto 100 0 lineto 100 100 lineto 0 100 lineto closepath 20 20 moveto 80 20 lineto 80 80 lineto 20 80 \
-          lineto closepath 40 40 20 20 rectclip eofill 2 2 s",
-            vec![(2, 2)],
+            concat!(
+                "gsave 100 100 scale 16 16 8 [16 0 0 -16 0 16] currentfile /ASCIIHexDecode filter /DCTDecode filter image ",
+                "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9",
+                "> grestore 4 4 s"
+            ),
+            vec![
+                (0, 0),
+                (0, 1),
+                (0, 2),
+                (0, 3),
+                (0, 4),
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (1, 3),
+                (1, 4),
+                (4, 4),
+            ],
+        ),
+        (
+            concat!(
+                "/d currentfile /ASCIIHexDecode filter /DCTDecode filter def gsave 100 100 scale \
+             16 16 8 [16 0 0 -16 0 16] {d 100 string readstring pop} image ",
+                "ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9",
+                "> grestore 4 4 s"
+            ),
+            vec![
+                (0, 0),
+                (0, 1),
+                (0, 2),
+                (0, 3),
+                (0, 4),
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (1, 3),
+                (1, 4),
+                (4, 4),
+            ],
+        ),
+        // A fax of two rows, whose right half is black.
+        (
+            "gsave 100 100 scale 16 2 1 [16 0 0 -2 0 2] <3317001001> << /K -1 /Columns 16 >> /CCITTFaxDecode filter image grestore",
+            vec![
+                (2, 0),
+                (2, 1),
+                (2, 2),
+                (2, 3),
+                (2, 4),
+                (3, 0),
+                (3, 1),
+                (3, 2),
+                (3, 3),
+                (3, 4),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+                (4, 4),
+            ],
         ),
     ] {
         assert_eq!(squares(program), [dark], "{program}");
+    }
+}
+
+#[test]
+fn a_page_shows_shadings() {
+    // From black to white between the second and the fourth column of squares, and on beyond.
+    let axial = "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [30 0 70 0] /Extend [true true] /Function \
+                 << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >>";
+    let column = |x: u32| (0..5).map(move |y| (x, y));
+    let left: Vec<(u32, u32)> = column(0).chain(column(1)).collect();
+    for (program, dark) in [
+        (format!("{axial} shfill"), left.clone()),
+        // Under a clip and a matrix; and as a pattern, which stays where it was made.
+        (format!("0 0 20 100 rectclip {axial} shfill"), column(0).collect()),
+        (format!("<< /PatternType 2 /Shading {axial} >> matrix makepattern setpattern 0 40 100 60 rectfill"),
+         vec![(0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4)]),
+        // An ink whose procedure is arithmetic; samples; functions side by side; and a triangle as numbers.
+        ("<< /ShadingType 2 /ColorSpace [/Separation /X /DeviceGray {1 exch sub}] /Coords [30 0 70 0] /Extend [true true] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> >> shfill".to_owned(), left.clone()),
+        ("<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 100 0] /Function << /FunctionType 3 /Domain [0 1] \
+          /Bounds [0.4] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0] /N 1 >> \
+          << /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8 /DataSource <ffff> >>] >> >> shfill"
+            .to_owned(), left.clone()),
+        ("<< /ShadingType 4 /ColorSpace /DeviceGray /DataSource [0 0 0 0 0 200 0 0 0 0 200 0] >> 0.2 0.2 scale shfill"
+            .to_owned(), vec![(0, 0)]),
+    ] {
+        assert_eq!(squares(&program), [dark], "{program}");
     }
 }
 

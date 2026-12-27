@@ -61,6 +61,34 @@ pub(super) const OPERATORS: super::Group = &[
     ("inufill", |m| hits(m, userpath::pop, Inside::Fill(FillRule::NonZero))),
     ("inueofill", |m| hits(m, userpath::pop, Inside::Fill(FillRule::EvenOdd))),
     ("inustroke", |m| hits(m, userpath::pop, Inside::Stroke)),
+    ("execform", |m| {
+        let form = m.pop_dict(crate::object::Access::ReadOnly)?;
+        let part = |m: &mut Machine<'_>, name: &str| {
+            Ok::<Object, Halt>(super::font::entry(m, form, name)?.ok_or(Error::Undefined)?)
+        };
+        let (matrix, bounds) = (part(m, "Matrix")?, part(m, "BBox")?);
+        let Object::Array { part: body, .. } = part(m, "PaintProc")? else {
+            return Err(Error::TypeCheck.into());
+        };
+        let [left, bottom, right, top] = userpath::numbers(m, bounds)?[..] else {
+            return Err(Error::RangeCheck.into());
+        };
+        m.graphics.save(None)?;
+        let back = super::named("grestore").map_or(Object::Null, Object::Operator);
+        m.push_frame(crate::machine::Frame::One(back))?;
+        m.push(matrix)?;
+        let matrix = m.pop_matrix()?;
+        m.graphics.look.matrix = matrix.then(&m.graphics.look.matrix);
+        for v in [left, bottom, right - left, top - bottom] {
+            m.push_real(v)?;
+        }
+        rectangles(m)?;
+        m.graphics.look.path = path_of(m)?;
+        clip(m, false)?;
+        m.graphics.new_path()?;
+        m.push(Object::dict(form))?;
+        m.enter(body)
+    }),
     ("erasepage", |m| {
         if !m.graphics.look.nowhere {
             m.graphics.page.begin();

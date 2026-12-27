@@ -32,6 +32,8 @@ pub struct Picture {
     pub decode: Vec<f64>,
     /// Whether it may be drawn smoothly.
     pub smooth: bool,
+    /// What comes is a JPEG file, and not samples: how long that is nobody knows before it is there.
+    pub is_jpeg: bool,
 }
 
 impl Picture {
@@ -116,6 +118,9 @@ impl Picture {
                 put_number(&mut out, *value);
             }
             out.extend_from_slice(b"] ");
+        }
+        if self.is_jpeg {
+            out.extend_from_slice(b"/Filter /DCTDecode ");
         }
         if self.smooth {
             out.extend_from_slice(format!("/{smooth} true ").as_bytes());

@@ -168,6 +168,8 @@ dependencies = [
  "mainsheet-font",
  "mainsheet-ps-page",
  "mainsheet-raster",
+ "paranoid-ccitt",
+ "paranoid-jpeg",
 ]
 
 [[package]]

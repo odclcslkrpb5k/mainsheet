@@ -64,9 +64,7 @@ fn each_program_leaves_what_the_reference_says() {
 }
 
 /// Operators that come with a later milestone; the list gets shorter with each.
-const NOT_YET: &str = "\
-    makepattern setpattern execform currentcolortransfer currenttransfer setcolortransfer settransfer shfill \
-    findcolorrendering UserObjects";
+const NOT_YET: &str = "findcolorrendering UserObjects";
 
 #[test]
 fn the_table_of_operators_is_the_list() {

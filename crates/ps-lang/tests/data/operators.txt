@@ -439,6 +439,10 @@ StandardEncoding 39 get ISOLatin1Encoding 39 get ISOLatin1Encoding 233 get Stand
 /ISOLatin1Encoding findencoding 65 get ==> /A
 1183615869 internaldict type 5 internaldict ==> dicttype 5 !invalidaccess
 --- images
+/d <ffd8ffe000104a46494600010100000100010000ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffc0000b080010001001011100ffc4001500010100000000000000000000000000000807ffc40014100100000000000000000000000000000000ffda0008010100003f009813a3113affd9> /DCTDecode filter def d 2 string readstring d read pop exch pop exch 0 get 64 lt exch 64 lt ==> true true
+<3317001001> << /K -1 /Columns 16 >> /CCITTFaxDecode filter 9 string readstring ==> (\xff\x00\xff\x00) false
+<3317001001> << /K -1 /Columns 16 /BlackIs1 true >> /CCITTFaxDecode filter 4 string readstring ==> (\x00\xff\x00\xff) true
+(no picture) /DCTDecode filter 4 string readstring ==> () false
 8 8 true [8 0 0 -8 0 8] {<ff00>} imagemask 5 ==> 5
 /s <0f0f0f0f> def 2 4 4 [2 0 0 -4 0 4] s image 5 ==> 5
 2 2 8 [2 0 0 -2 0 2] currentfile /ASCIIHexDecode filter image 00ff00ff> 5 ==> 5
@@ -456,3 +460,18 @@ currentcolorspace /DeviceCMYK setcolorspace currentcolorspace currentcolor ==> [
 [/Indexed /DeviceRGB 1 <000000ff8000>] setcolorspace 1 setcolor currentrgbcolor currentcolor ==> 1.0 0.501961 0.0 1.0
 [/Indexed /DeviceRGB 5 <00>] setcolorspace ==> [/Indexed /DeviceRGB 5 (\x00)] !rangecheck
 /DeviceRGB setcolorspace 0.25 0.5 1 setcolor currentrgbcolor currentcolor ==> 0.25 0.5 1.0 0.25 0.5 1.0
+--- inks
+[/Separation /Gold /DeviceRGB {dup 0.5 mul 0}] setcolorspace currentrgbcolor currentcolor ==> 1.0 0.5 0.0 1.0
+[/Separation /Gold /DeviceRGB {dup 0.5 mul 0}] setcolorspace 0.5 setcolor currentrgbcolor currentcolor ==> 0.5 0.25 0.0 0.5
+[/DeviceN [/A /B] /DeviceCMYK {0 0}] setcolorspace 0.25 0.75 setcolor currentcmykcolor currentcolor ==> 0.25 0.75 0.0 0.0 0.25 0.75
+[/Separation /Gold /DeviceGray {pop}] {setcolorspace} stopped ==> true
+/n 0 def [/Separation /Gold /DeviceGray {/n n 1 add def}] setcolorspace << /ImageType 1 /Width 2 /Height 1 /BitsPerComponent 2 /ImageMatrix [2 0 0 1 0 0] /DataSource <40> >> image n ==> 5
+/f << /FormType 1 /BBox [0 0 9 9] /Matrix [2 0 0 2 0 0] /PaintProc {pop clippath pathbbox 5 setlinewidth} >> def f execform currentlinewidth ==> 0.0 0.0 9.0 9.0 1.0
+<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] >> shfill ==> dict:3 !undefined
+<< /ShadingType 9 /ColorSpace /DeviceGray >> shfill ==> dict:2 !rangecheck
+<< /ShadingType 2 /ColorSpace [/Separation /X /DeviceGray {showpage}] /Coords [0 0 1 0] >> shfill ==> dict:3 !rangecheck
+<< /ShadingType 4 /ColorSpace /DeviceGray /DataSource [0 1 2] >> shfill ==> dict:3 !rangecheck
+statusdict /processcolors get exec 1 gt ==> true
+currenttransfer {1 exch sub} settransfer currenttransfer 0.25 exch exec 0.25 setgray currentgray ==> {} 0.75 0.25
+{1 0 div} settransfer ==> 0.0 1 0 !undefinedresult
+{pop 1} {pop 0} {} {neg} setcolortransfer currentcolortransfer currenttransfer ==> {pop 1} {pop 0} {} {neg} {neg}

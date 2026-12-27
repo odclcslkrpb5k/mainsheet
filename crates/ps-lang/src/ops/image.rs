@@ -1,10 +1,14 @@
 //! Images (§4.10, §8.1). Their samples come from files, strings or procedures, in as many turns as it takes, and go on to
 //! the page a piece at a time: nothing holds a whole image.
 
-use mainsheet_ps_page::{Picture, Samples};
+use std::rc::Rc;
+
+use mainsheet_ps_page::{Colour, Picture, Samples};
 use mainsheet_raster::Transform;
 
+use super::colour::Space;
 use super::font::entry;
+use super::transfer::Curves;
 use crate::error::Error;
 use crate::files::More;
 use crate::machine::{Done, End, Frame, Halt, Machine};
@@ -16,6 +20,9 @@ pub(super) const OPERATORS: super::Group = &[
         if let Object::Dict { .. } = m.operands.peek(0)? {
             let dict = m.pop_dict(Access::ReadOnly)?;
             let space = m.graphics.look.space.space.clone();
+            if let Space::Tint { inks: 1, other, procedure } = space {
+                return table_first(m, dict, *other, procedure);
+            }
             return of_dictionary(m, dict, &space.samples(), space.components());
         }
         let source = m.pop()?;
@@ -40,6 +47,7 @@ pub(super) const OPERATORS: super::Group = &[
             samples: Samples::Mask { painted },
             decode: Vec::new(),
             smooth: false,
+            is_jpeg: false,
         };
         start(m, &picture, &matrix, &[source], 1)
     }),
@@ -66,8 +74,75 @@ fn begin(m: &mut Machine<'_>, sources: &[Object], samples: Samples, components: 
     let bits = m.pop_count()?;
     let (height, width) = (m.pop_count()?, m.pop_count()?);
     let bits = u8::try_from(bits).map_err(|_e| Error::RangeCheck)?;
-    let picture = Picture { width, height, bits, samples, decode: Vec::new(), smooth: false };
+    let picture =
+        Picture { width, height, bits, samples, decode: Vec::new(), smooth: false, is_jpeg: false };
     start(m, &picture, &matrix, sources, components)
+}
+
+/// An image in one ink: its colours are worked out by the ink's procedure, once for each value a sample can have.
+#[derive(Debug)]
+pub(crate) struct Inking {
+    dict: DictId,
+    other: Space,
+    procedure: Part,
+    /// How many values there are, those that were asked for, and the bytes of their colours.
+    count: u32,
+    next: u32,
+    table: Vec<u8>,
+}
+
+impl Inking {
+    pub(crate) fn holds(&self) -> Vec<Object> {
+        vec![Object::dict(self.dict), Object::array(self.procedure)]
+    }
+}
+
+fn table_first(m: &mut Machine<'_>, dict: DictId, other: Space, procedure: Part) -> Done {
+    let bits = match entry(m, dict, "BitsPerComponent")? {
+        Some(Object::Int(bits @ 1..=8)) => u32::try_from(bits).unwrap_or(8),
+        _ => return Err(Error::RangeCheck.into()),
+    };
+    let count = 1u32.wrapping_shl(bits);
+    let inking = Inking { dict, other, procedure, count, next: 0, table: Vec::new() };
+    m.push_frame(Frame::Ink(Box::new(inking)))
+}
+
+/// One value further with the table of an ink; and with the last the image begins.
+pub(crate) fn ink(m: &mut Machine<'_>, mut inking: Box<Inking>) -> Done {
+    let components = inking.other.components();
+    if inking.next > 0 {
+        let mut values = vec![0.0; components];
+        for slot in values.iter_mut().rev() {
+            *slot = m.pop_number()?;
+        }
+        let byte = super::transfer::byte;
+        match inking.other.colour(&values) {
+            Colour::Gray(v) => inking.table.push(byte(v)),
+            Colour::Rgb(v) => inking.table.extend(v.map(byte)),
+            Colour::Cmyk(v) => inking.table.extend(v.map(byte)),
+            Colour::Pattern { .. } => inking.table.push(0),
+        }
+    }
+    if inking.next >= inking.count {
+        let each =
+            inking.table.len().checked_div(usize::try_from(inking.count).unwrap_or(1)).unwrap_or(1);
+        let components = u8::try_from(each).unwrap_or(1);
+        let samples = Samples::Indexed { components, table: inking.table };
+        return of_dictionary(m, inking.dict, &samples, 1);
+    }
+    let last = inking.count.saturating_sub(1).max(1);
+    let value = f64::from(inking.next) / f64::from(last);
+    // A sample stands for as much ink as `Decode` says.
+    let decode = numbers_of(m, inking.dict, "Decode")?;
+    let value = match *decode.as_slice() {
+        [from, to] => from + (to - from) * value,
+        _ => value,
+    };
+    let procedure = inking.procedure;
+    inking.next = inking.next.saturating_add(1);
+    m.push_frame(Frame::Ink(inking))?;
+    m.push_real(value)?;
+    m.enter(procedure)
 }
 
 fn of_dictionary(m: &mut Machine<'_>, dict: DictId, samples: &Samples, components: usize) -> Done {
@@ -94,6 +169,10 @@ fn of_dictionary(m: &mut Machine<'_>, dict: DictId, samples: &Samples, component
     if !decode.is_empty() && decode.len() != components.saturating_mul(2) {
         return Err(Error::RangeCheck.into());
     }
+    // A table of inks has it in it already.
+    if m.graphics.look.space.space.is_ink() {
+        decode.clear();
+    }
     let usual = if matches!(samples, Samples::Indexed { .. }) {
         f64::from(1u32.wrapping_shl(bits.into()).wrapping_sub(1))
     } else {
@@ -104,7 +183,8 @@ fn of_dictionary(m: &mut Machine<'_>, dict: DictId, samples: &Samples, component
         decode.clear();
     }
     let smooth = matches!(entry(m, dict, "Interpolate")?, Some(Object::Bool(true)));
-    let picture = Picture { width, height, bits, samples: samples.clone(), decode, smooth };
+    let picture =
+        Picture { width, height, bits, samples: samples.clone(), decode, smooth, is_jpeg: false };
     start(m, &picture, &matrix, &sources, components)
 }
 
@@ -135,11 +215,20 @@ pub(crate) struct Imaging {
     /// Bits of a sample as they come.
     bits: u8,
     width: u32,
+    /// What becomes of the samples, how many a colour has, and which of them the next is.
+    curves: Option<(Rc<Curves>, usize, usize)>,
     /// The source whose procedure is running.
     asked: Option<usize>,
 }
 
 impl Imaging {
+    /// Has the transfer functions change `samples`.
+    fn bend(&mut self, samples: &mut [u8]) {
+        if let Some((curves, components, at)) = &mut self.curves {
+            *at = curves.bytes(*components, *at, samples);
+        }
+    }
+
     /// The procedures it still has to run.
     pub(crate) fn holds(&self) -> Vec<Object> {
         let body = |source: &Source| match source {
@@ -186,8 +275,33 @@ fn start(
         return Err(Error::LimitCheck.into());
     }
     // PDF has no samples of twelve bits: they are written with sixteen.
-    let written =
-        Picture { bits: if picture.bits == 12 { 16 } else { picture.bits }, ..picture.clone() };
+    // A JPEG file goes on as it is, but into a glyph.
+    let mut is_jpeg = false;
+    if let [Source::File(id)] = *all.as_slice()
+        && !m.graphics.page.is_in_glyph()
+        && m.graphics.look.curves.is_none()
+    {
+        is_jpeg = m.files.pass_on_jpeg(id);
+    }
+    let bits = if picture.bits == 12 { 16 } else { picture.bits };
+    let mut written = Picture { bits, is_jpeg, ..picture.clone() };
+    let mut curves = None;
+    if let Some(all) = &m.graphics.look.curves {
+        match (&mut written.samples, bits) {
+            (Samples::Indexed { components, table }, _) => {
+                all.bytes(usize::from(*components), 0, table);
+            }
+            (samples @ Samples::Gray, 1..=8) => {
+                *samples = all.table(bits, &picture.decode);
+                written.decode.clear();
+            }
+            // A mask has the colour's curve. Colours that say something else than usual, or have other than eight bits, are seldom: they stay.
+            (Samples::Rgb | Samples::Cmyk, 8) if picture.decode.is_empty() => {
+                curves = Some((Rc::clone(all), components, 0));
+            }
+            _ => {}
+        }
+    }
     // The first row lies at the top of the unit square that PDF puts an image in.
     let unit = Transform::new(
         picture.width.into(),
@@ -206,9 +320,10 @@ fn start(
         sources: all,
         row: usize::try_from(row).unwrap_or(0),
         rows: if row == 0 { 0 } else { picture.height },
-        left: row.saturating_mul(picture.height.into()),
+        left: if is_jpeg { u64::MAX } else { row.saturating_mul(picture.height.into()) },
         bits: picture.bits,
         width: picture.width,
+        curves,
         asked: None,
     };
     m.push_frame(Frame::Image(Box::new(imaging)))
@@ -261,15 +376,17 @@ pub(crate) fn step(m: &mut Machine<'_>, mut imaging: Box<Imaging>) -> Done {
         return Ok(());
     }
     if is_plain {
-        let samples = parts.first().map_or(&[][..], Vec::as_slice);
+        let mut samples = parts.into_iter().next().unwrap_or_default();
+        imaging.bend(&mut samples);
         imaging.left =
             imaging.left.saturating_sub(u64::try_from(samples.len()).unwrap_or(u64::MAX));
         m.charge(u64::try_from(samples.len()).unwrap_or(u64::MAX) / 2)?;
-        m.graphics.page.samples(samples);
+        m.graphics.page.samples(&samples);
     } else {
         let bytes = parts.len().saturating_mul(row);
         m.charge(u64::try_from(bytes).unwrap_or(u64::MAX).saturating_mul(16))?;
-        let samples = woven(&parts, imaging.bits, imaging.width, row);
+        let mut samples = woven(&parts, imaging.bits, imaging.width, row);
+        imaging.bend(&mut samples);
         m.graphics.page.samples(&samples);
         imaging.rows = imaging.rows.saturating_sub(1);
     }

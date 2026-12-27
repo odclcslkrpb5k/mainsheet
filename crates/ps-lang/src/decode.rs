@@ -4,10 +4,12 @@
 
 mod flate;
 mod lzw;
+mod pictures;
 
 use crate::lexer::{is_space, pair};
 pub(crate) use flate::Flate;
 pub(crate) use lzw::Lzw;
+pub(crate) use pictures::{Fax, Jpeg};
 
 /// How a step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub(crate) enum Decoder {
     Eexec(Eexec),
     Lzw(Box<Lzw>),
     Flate(Box<Flate>),
+    Jpeg(Box<Jpeg>),
+    Fax(Box<Fax>),
     /// Any of them with rows predicted from the one before.
     Predicted(Box<Self>, Box<Predictor>),
 }
@@ -57,9 +61,45 @@ impl Decoder {
             }
             Self::Lzw(_) => LZW,
             Self::Flate(_) => FLATE,
+            Self::Jpeg(d) => d.size(),
+            Self::Fax(d) => d.size(),
             Self::Predicted(inner, rows) => {
                 inner.size().saturating_add(rows.row_bytes.saturating_mul(3))
             }
+        }
+    }
+
+    /// The source has come to its end: gives what is still held back.
+    pub(crate) fn finish(&mut self, out: &mut Vec<u8>) {
+        match self {
+            Self::SubFile(part) => out.extend(part.rest()),
+            Self::Jpeg(d) => {
+                d.finish(out);
+            }
+            Self::Fax(d) => d.finish(out),
+            Self::Hexadecimal(_)
+            | Self::Base85(_)
+            | Self::RunLength(_)
+            | Self::Eexec(_)
+            | Self::Lzw(_)
+            | Self::Flate(_)
+            | Self::Predicted(..) => {}
+        }
+    }
+
+    /// Work done since this was asked last that does not go with the bytes taken and given.
+    pub(crate) fn take_work(&mut self) -> u64 {
+        match self {
+            Self::Jpeg(d) => std::mem::take(&mut d.work),
+            Self::Fax(d) => std::mem::take(&mut d.work),
+            Self::Predicted(inner, _) => inner.take_work(),
+            Self::Hexadecimal(_)
+            | Self::Base85(_)
+            | Self::RunLength(_)
+            | Self::SubFile(_)
+            | Self::Eexec(_)
+            | Self::Lzw(_)
+            | Self::Flate(_) => 0,
         }
     }
 
@@ -73,6 +113,8 @@ impl Decoder {
             Self::Eexec(d) => d.step(input, out, room),
             Self::Lzw(d) => d.step(input, out, room),
             Self::Flate(d) => d.step(input, out, room),
+            Self::Jpeg(d) => d.step(input, out, room),
+            Self::Fax(d) => d.step(input, out),
             Self::Predicted(inner, rows) => {
                 let mut plain = Vec::new();
                 let step = inner.step(input, &mut plain, room.saturating_sub(out.len()).max(1));

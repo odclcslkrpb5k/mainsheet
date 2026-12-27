@@ -22,6 +22,7 @@ mod counted;
 mod glyphs;
 mod images;
 mod number;
+mod patterns;
 
 use std::rc::Rc;
 
@@ -31,6 +32,7 @@ use glyphs::{Fonts, Line};
 pub use images::{Picture, Samples};
 use mainsheet_raster::{Path, Point, Segment, Transform};
 use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
+pub use patterns::{Described, Pattern, Piece, Tile};
 
 /// Dots per inch of the device that programs draw on: fine enough that a program which rounds to whole dots moves
 /// nothing that can be seen (docs/plan-postscript.md §5).
@@ -76,6 +78,20 @@ pub struct Full;
 /// A colour of the device, each component from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Colour {
+    Gray(f32),
+    Rgb([f32; 3]),
+    Cmyk([f32; 4]),
+    /// A pattern, by the number [`Page::pattern`] was told of it.
+    Pattern {
+        number: u32,
+        under: Under,
+    },
+}
+
+/// The colour that a pattern without colours of its own is painted in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Under {
+    None,
     Gray(f32),
     Rgb([f32; 3]),
     Cmyk([f32; 4]),
@@ -161,6 +177,18 @@ struct Written {
     line: Option<Line>,
 }
 
+/// An image whose data is coming.
+#[derive(Debug, Clone, Copy)]
+enum Coming {
+    /// So many bytes of samples, and what stands for those that never do.
+    Samples { left: u64, blank: u8 },
+    /// The one sample of a mask of one by one, painted if its bit is as this says: a rectangle. (Old programs draw their
+    /// lines so, and as images they would be as wide as the pixels they touch.)
+    Dot { square: Transform, painted: bool },
+    /// A JPEG file: so many bytes have come, and the object with that number is to say how many there are.
+    Jpeg { length: u64, object: u32 },
+}
+
 /// A page being written.
 #[derive(Debug)]
 pub struct Page<P> {
@@ -183,10 +211,15 @@ pub struct Page<P> {
     runs: [u32; 4],
     /// The images of the page, by the objects that hold them.
     images: Vec<u32>,
+    /// Its patterns: the caller's numbers, and the objects.
+    patterns: Vec<(u32, u32)>,
+    shadings: Vec<u32>,
     /// The one whose samples are coming: how many bytes are still to come, and what stands for those that never do.
-    image: Option<(u64, u8)>,
-    /// While a glyph is being drawn: what the page had before.
+    image: Option<Coming>,
+    /// While a glyph is being drawn, or the cell of a pattern: what the page had before.
     outside: Option<Box<(Vec<u8>, Written, bool)>>,
+    /// It is a cell that has colours of its own.
+    is_coloured: bool,
 }
 
 /// Objects whose numbers are used before they are written: the catalog, the list of pages, the page.
@@ -214,8 +247,11 @@ impl<P: Paper> Page<P> {
             has_marks: false,
             runs: [0; 4],
             images: Vec::new(),
+            patterns: Vec::new(),
+            shadings: Vec::new(),
             image: None,
             outside: None,
+            is_coloured: false,
         };
         page.begin();
         page
@@ -236,6 +272,8 @@ impl<P: Paper> Page<P> {
         self.fonts = Fonts::default();
         self.runs = [0; 4];
         self.images.clear();
+        self.patterns.clear();
+        self.shadings.clear();
         self.image = None;
         self.outside = None;
         self.put(b"%PDF-1.7\n");
@@ -311,7 +349,7 @@ impl<P: Paper> Page<P> {
         let Some(inverse) = space.invert() else { return };
         self.clip(ink.clip);
         self.end_line();
-        if self.written.stroke != Some(ink.colour) && self.outside.is_none() {
+        if self.written.stroke != Some(ink.colour) && (self.outside.is_none() || self.is_coloured) {
             self.colour(ink.colour, [b"G\n", b"RG\n", b"K\n"]);
             self.written.stroke = Some(ink.colour);
         }
@@ -332,6 +370,96 @@ impl<P: Paper> Page<P> {
         self.settle(PART);
     }
 
+    // --- patterns ---
+
+    /// Has `tile` on the page, under `number`, before anything is painted with it.
+    pub fn pattern(&mut self, number: u32, pattern: &Pattern) {
+        if self.outside.is_some() || self.image.is_some() || self.has_pattern(number) {
+            return;
+        }
+        let tile = match pattern {
+            Pattern::Tile(tile) => tile,
+            Pattern::Shading(shading, matrix) => {
+                let shading = self.describe(shading);
+                let mut text =
+                    format!("<< /Type /Pattern /PatternType 2 /Shading {shading} 0 R /Matrix [")
+                        .into_bytes();
+                for value in [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] {
+                    put_ratio(&mut text, value * 72.0 / DOTS);
+                }
+                text.extend_from_slice(b"] >>");
+                let object = self.number();
+                self.object(object, &text);
+                self.patterns.push((number, object));
+                return;
+            }
+        };
+        {
+            let object = self.number();
+            self.begin_object(object);
+            self.put(b"<< ");
+            self.put(&tile.dictionary());
+            self.put(format!("/Length {} >>\nstream\n", tile.drawing.len()).as_bytes());
+            self.put(&tile.drawing);
+            self.put(b"\nendstream\nendobj\n");
+            self.patterns.push((number, object));
+        }
+    }
+
+    /// Writes `object`, and the ones in it before: its number.
+    fn describe(&mut self, object: &Described) -> u32 {
+        let mut text = b"<< ".to_vec();
+        for piece in &object.pieces {
+            match piece {
+                Piece::Text(part) => text.extend_from_slice(part),
+                Piece::Object(inner) => {
+                    let number = self.describe(inner);
+                    text.extend_from_slice(format!("{number} 0 R ").as_bytes());
+                }
+            }
+        }
+        if let Some(data) = &object.data {
+            text.extend_from_slice(format!("/Length {} >>\nstream\n", data.len()).as_bytes());
+            text.extend_from_slice(data);
+            text.extend_from_slice(b"\nendstream");
+        } else {
+            text.extend_from_slice(b">>");
+        }
+        let number = self.number();
+        self.object(number, &text);
+        number
+    }
+
+    /// Paints `shading` over all that the clip lets through; `matrix` turns its space into dots.
+    pub fn shade(&mut self, shading: &Described, matrix: &Transform, ink: Ink<'_>) {
+        self.has_marks = true;
+        let needed = count_of(&self.drawing).saturating_add(self.reserve());
+        let size = u64::try_from(shading.cost()).unwrap_or(u64::MAX);
+        if self.outside.is_some() || self.image.is_some() || !matrix.is_finite() {
+            return;
+        }
+        if self.is_full || needed.saturating_add(size) > self.paper.room() {
+            self.is_full = true;
+            return;
+        }
+        let object = self.describe(shading);
+        self.clip(ink.clip);
+        self.end_line();
+        self.draw(b"q ");
+        for value in [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] {
+            put_number(&mut self.drawing, value);
+        }
+        self.draw(format!("cm /S{} sh Q\n", self.shadings.len()).as_bytes());
+        self.shadings.push(object);
+        self.settle(PART);
+    }
+
+    /// Whether the pattern is on the page.
+    #[must_use]
+    pub fn has_pattern(&self, number: u32) -> bool {
+        self.patterns.iter().any(|(known, _)| *known == number)
+    }
+
     // --- images ---
 
     /// Begins an image, whose unit square `matrix` puts on the page, its first row at the top of that; its samples come
@@ -339,13 +467,19 @@ impl<P: Paper> Page<P> {
     pub fn begin_image(&mut self, picture: &Picture, matrix: &Transform, ink: Ink<'_>) -> bool {
         self.end_image();
         self.has_marks = true;
-        let length = picture.length();
+        // Of a JPEG file there is room for what comes of it.
+        let length = if picture.is_jpeg { 1 } else { picture.length() };
         if length == 0 || !matrix.is_finite() {
             return true;
         }
         self.clip(ink.clip);
         self.end_line();
         self.fill_colour(ink.colour);
+        if let (Samples::Mask { painted }, 1, 1) = (&picture.samples, picture.width, picture.height)
+        {
+            self.image = Some(Coming::Dot { square: *matrix, painted: *painted });
+            return true;
+        }
         self.draw(b"q ");
         for value in [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] {
             put_number(&mut self.drawing, value);
@@ -353,7 +487,7 @@ impl<P: Paper> Page<P> {
         self.draw(b"cm\n");
         let dictionary = picture.dictionary(self.outside.is_some());
         if self.outside.is_some() {
-            if length > u64::try_from(MAX_GLYPH).unwrap_or(0) {
+            if picture.is_jpeg || length > u64::try_from(MAX_GLYPH).unwrap_or(0) {
                 self.is_full = true;
                 self.draw(b"Q\n");
                 return false;
@@ -375,30 +509,73 @@ impl<P: Paper> Page<P> {
             self.begin_object(object);
             self.put(b"<< /Type /XObject /Subtype /Image ");
             self.put(&dictionary);
-            self.put(format!("/Length {length} >>\nstream\n").as_bytes());
+            if picture.is_jpeg {
+                let count = self.number();
+                self.put(format!("/Length {count} 0 R >>\nstream\n").as_bytes());
+                self.image = Some(Coming::Jpeg { length: 0, object: count });
+            } else {
+                self.put(format!("/Length {length} >>\nstream\n").as_bytes());
+            }
             self.draw(format!("/I{} Do Q\n", self.images.len()).as_bytes());
             self.images.push(object);
         }
-        self.image = Some((length, picture.blank()));
+        if !picture.is_jpeg {
+            self.image = Some(Coming::Samples { left: length, blank: picture.blank() });
+        }
         true
     }
 
     /// Bytes of samples that are still to come.
     #[must_use]
     pub fn image_left(&self) -> u64 {
-        self.image.map_or(0, |(left, _)| left)
+        match self.image {
+            Some(Coming::Samples { left, .. }) => left,
+            Some(Coming::Dot { .. }) => 1,
+            Some(Coming::Jpeg { .. }) => u64::MAX,
+            None => 0,
+        }
     }
 
-    /// The next samples; more than the image has are passed over.
+    /// The next samples, or the next part of the file; more than the image has are passed over.
     pub fn samples(&mut self, bytes: &[u8]) {
-        let Some((left, _)) = &mut self.image else { return };
-        let most = usize::try_from(*left).unwrap_or(usize::MAX);
-        let bytes = bytes.get(..most).unwrap_or(bytes);
-        *left = left.saturating_sub(count_of(bytes));
-        if self.outside.is_some() {
-            self.draw(bytes);
-        } else {
-            self.put(bytes);
+        match &mut self.image {
+            None => {}
+            Some(Coming::Dot { square, painted }) => {
+                let (square, painted) = (*square, *painted);
+                let Some(byte) = bytes.first() else { return };
+                self.image = None;
+                if (byte & 0x80 != 0) == painted {
+                    let mut path = Path::new();
+                    path.rect(0.0, 0.0, 1.0, 1.0);
+                    self.path(&path, Some(&square));
+                    self.draw(b"f\n");
+                }
+            }
+            Some(Coming::Samples { left, .. }) => {
+                let most = usize::try_from(*left).unwrap_or(usize::MAX);
+                let bytes = bytes.get(..most).unwrap_or(bytes);
+                *left = left.saturating_sub(count_of(bytes));
+                if self.outside.is_some() {
+                    self.draw(bytes);
+                } else {
+                    self.put(bytes);
+                }
+            }
+            Some(Coming::Jpeg { length, .. }) => {
+                let after = length.saturating_add(count_of(bytes));
+                *length = after;
+                let needed = count_of(bytes)
+                    .saturating_add(count_of(&self.drawing))
+                    .saturating_add(self.reserve());
+                if self.is_full || needed > self.paper.room() {
+                    self.is_full = true;
+                    if let Some(Coming::Jpeg { length, .. }) = &mut self.image {
+                        *length = length.saturating_sub(count_of(bytes));
+                    }
+                } else {
+                    self.put(bytes);
+                }
+            }
         }
     }
 
@@ -406,19 +583,30 @@ impl<P: Paper> Page<P> {
     pub fn end_image(&mut self) {
         /// Bytes that are written at a time for that.
         const PIECE: usize = 4096;
-        let Some((mut left, blank)) = self.image else { return };
-        let piece = [blank; PIECE];
-        while left > 0 {
-            self.samples(&piece);
-            left = left.saturating_sub(count_of(&piece));
+        match self.image {
+            None => return,
+            // It never came.
+            Some(Coming::Dot { .. }) => self.image = None,
+            Some(Coming::Samples { mut left, blank }) => {
+                let piece = [blank; PIECE];
+                while left > 0 {
+                    self.samples(&piece);
+                    left = left.saturating_sub(count_of(&piece));
+                }
+                self.image = None;
+                if self.outside.is_some() {
+                    self.draw(b"\nEI Q\n");
+                    return;
+                }
+                self.put(b"\nendstream\nendobj\n");
+            }
+            Some(Coming::Jpeg { length, object }) => {
+                self.image = None;
+                self.put(b"\nendstream\nendobj\n");
+                self.object(object, length.to_string().as_bytes());
+            }
         }
-        self.image = None;
-        if self.outside.is_some() {
-            self.draw(b"\nEI Q\n");
-        } else {
-            self.put(b"\nendstream\nendobj\n");
-            self.settle(PART);
-        }
+        self.settle(PART);
     }
 
     // --- text ---
@@ -440,6 +628,7 @@ impl<P: Paper> Page<P> {
         }
         self.clip(ink.clip);
         if self.outside.is_some() {
+            self.fill_colour(ink.colour);
             // A glyph within a glyph is part of its drawing, which has no fonts of its own.
             self.draw_in_place(glyph, matrix);
             return;
@@ -501,12 +690,19 @@ impl<P: Paper> Page<P> {
     /// From here on what is painted belongs to a glyph, in units of its font, until [`Page::end_glyph`]: it has no colour
     /// of its own, and the clip is none at first. Within a glyph there is no other.
     pub fn begin_glyph(&mut self) {
+        self.is_coloured = false;
         if self.outside.is_none() {
             let drawing = std::mem::replace(&mut self.drawing, b"q\n".to_vec());
             let written = std::mem::take(&mut self.written);
             self.outside = Some(Box::new((drawing, written, self.has_marks)));
             self.has_marks = false;
         }
+    }
+
+    /// The same for the cell of a pattern that has colours of its own.
+    pub fn begin_tile(&mut self) {
+        self.begin_glyph();
+        self.is_coloured = true;
     }
 
     /// What was painted since, as operators: none if that is nothing.
@@ -568,7 +764,15 @@ impl<P: Paper> Page<P> {
         for (number, object) in self.images.iter().enumerate() {
             text.extend_from_slice(format!("/I{number} {object} 0 R ").as_bytes());
         }
-        text.extend_from_slice(b">> >> /Contents [");
+        text.extend_from_slice(b">> /Pattern << ");
+        for (number, object) in &self.patterns {
+            text.extend_from_slice(format!("/P{number} {object} 0 R ").as_bytes());
+        }
+        text.extend_from_slice(b">> /Shading << ");
+        for (number, object) in self.shadings.iter().enumerate() {
+            text.extend_from_slice(format!("/S{number} {object} 0 R ").as_bytes());
+        }
+        text.extend_from_slice(b">> /ColorSpace << /UG [/Pattern /DeviceGray] /UR [/Pattern /DeviceRGB] /UC [/Pattern /DeviceCMYK] >> >> /Contents [");
         for part in &self.parts {
             text.extend_from_slice(format!("{part} 0 R ").as_bytes());
         }
@@ -729,7 +933,7 @@ impl<P: Paper> Page<P> {
 
     /// Has fills and text be of `colour`; within a glyph they are of the text's.
     fn fill_colour(&mut self, colour: Colour) {
-        if self.written.fill != Some(colour) && self.outside.is_none() {
+        if self.written.fill != Some(colour) && (self.outside.is_none() || self.is_coloured) {
             self.end_line();
             self.colour(colour, [b"g\n", b"rg\n", b"k\n"]);
             self.written.fill = Some(colour);
@@ -738,7 +942,25 @@ impl<P: Paper> Page<P> {
 
     fn colour(&mut self, colour: Colour, operators: [&[u8]; 3]) {
         let [gray, rgb, cmyk] = operators;
+        if let Colour::Pattern { number, under } = colour {
+            // Strokes have the names of the same operators in capitals.
+            let (space, choose) =
+                if gray.starts_with(b"G") { (" CS ", "SCN\n") } else { (" cs ", "scn\n") };
+            let (name, values): (_, &[f32]) = match &under {
+                Under::None => ("/Pattern", &[]),
+                Under::Gray(v) => ("/UG", std::slice::from_ref(v)),
+                Under::Rgb(v) => ("/UR", v),
+                Under::Cmyk(v) => ("/UC", v),
+            };
+            self.draw(format!("{name}{space}").as_bytes());
+            for value in values {
+                put_ratio(&mut self.drawing, f64::from(*value).clamp(0.0, 1.0));
+            }
+            self.draw(format!("/P{number} {choose}").as_bytes());
+            return;
+        }
         let (values, operator): (&[f32], _) = match &colour {
+            Colour::Pattern { .. } => (&[], gray),
             Colour::Gray(v) => (std::slice::from_ref(v), gray),
             Colour::Rgb(v) => (v, rgb),
             Colour::Cmyk(v) => (v, cmyk),

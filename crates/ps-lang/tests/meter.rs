@@ -17,7 +17,7 @@ fn thread_time() -> u64 {
 }
 
 /// Programs that each do one thing over and over.
-const CLASSES: [(&str, &str); 45] = [
+const CLASSES: [(&str, &str); 48] = [
     ("nothing", "{} loop"),
     ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
     ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
@@ -85,6 +85,17 @@ const CLASSES: [(&str, &str); 45] = [
         "/s 3000 string def {300 100 8 [300 0 0 100 0 0] {s} {s} {s} true 3 colorimage erasepage} loop",
     ),
     ("small masks", "{8 8 true [8 0 0 8 0 0] {<0011223344556677>} imagemask erasepage} loop"),
+    ("inks", "[/Separation /X /DeviceRGB {dup 0.5 mul 0}] setcolorspace {0.5 setcolor} loop"),
+    (
+        "shadings",
+        "/s << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >> def \
+         {s shfill erasepage} loop",
+    ),
+    (
+        "patterns",
+        "/p << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /PaintProc {pop 0 0 5 5 rectfill} >> \
+         matrix makepattern def {p setpattern 0 0 99 99 rectfill erasepage} loop",
+    ),
     ("pages copied", "{copypage} loop"),
     ("pages set up", "{<< /PageSize [100 100] >> setpagedevice} loop"),
     (

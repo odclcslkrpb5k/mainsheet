@@ -190,6 +190,7 @@ fn rgb(colour: Colour) -> Rgb {
     match colour {
         Colour::Gray(v) => Rgb([byte(v); 3]),
         Colour::Rgb(v) => Rgb(v.map(byte)),
+        Colour::Pattern { .. } => Rgb::BLACK,
         Colour::Cmyk([c, m, y, k]) => Rgb(cmyk_to_rgb(c.into(), m.into(), y.into(), k.into())),
     }
 }
@@ -695,6 +696,7 @@ fn an_image_is_as_long_as_it_says() {
         samples,
         decode: Vec::new(),
         smooth: false,
+        is_jpeg: false,
     };
     let (red, white, black) = (Rgb([255, 0, 0]), Rgb::WHITE, Rgb::BLACK);
     for (picture, data, corners) in [
@@ -737,8 +739,46 @@ fn an_image_too_large_is_not_begun() {
         samples: Samples::Gray,
         decode: Vec::new(),
         smooth: false,
+        is_jpeg: false,
     };
     assert!(!page.begin_image(&picture, &Transform::new(9.0, 0.0, 0.0, 9.0, 0.0, 0.0), ink));
     assert!(page.is_full() && page.image_left() == 0);
     drawn(&mut page, &SHEET);
+}
+
+/// A mask of one by one is a rectangle, as thin as it is: lines are drawn so, and one of a third of a pixel is not black.
+#[test]
+fn a_mask_of_one_dot_is_a_rectangle() {
+    let clip = Clip::default();
+    let ink = Ink { colour: Colour::Gray(0.0), clip: &clip };
+    for (painted, byte, is_drawn) in
+        [(true, 0x80, true), (true, 0, false), (false, 0x7F, true), (false, 0xFF, false)]
+    {
+        let mut page = page();
+        let samples = Samples::Mask { painted };
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            bits: 1,
+            samples,
+            decode: Vec::new(),
+            smooth: false,
+            is_jpeg: false,
+        };
+        // 50 pixels long and a third high, within the row of pixels 40 from below.
+        assert!(page.begin_image(
+            &picture,
+            &Transform::new(833.3, 0.0, 0.0, 5.55, 166.6, 672.0),
+            ink
+        ));
+        page.samples(&[byte]);
+        page.end_image();
+        let pixmap = drawn(&mut page, &SHEET);
+        let shade = pixmap.pixel(30, 39).unwrap().0[0];
+        assert_eq!((150..200).contains(&shade), is_drawn, "{painted} {byte}: {shade}");
+        assert_eq!(
+            (pixmap.pixel(30, 38), pixmap.pixel(30, 40)),
+            (Some(Rgb::WHITE), Some(Rgb::WHITE))
+        );
+    }
 }

@@ -855,11 +855,33 @@ plant_ps_letters_of_one_size() {
 }
 plant_ps_image_never_filled_up() {
   # An image whose data ends early is ended there, and is shorter than it says.
-  sed -i 's/^        while left > 0 {$/        while left > u64::MAX - 1 {/' crates/ps-page/src/images.rs crates/ps-page/src/lib.rs
+  sed -i -E 's/^( +)while left > 0 \{$/\1while left > u64::MAX - 1 {/' crates/ps-page/src/lib.rs
 }
 plant_ps_font_box_is_an_array() {
   sed -i 's/^        ("FontBBox", Object::procedure(bounds)),$/        ("FontBBox", Object::array(bounds)),/' crates/ps-lang/src/fonts.rs
 }
 plant_ps_failed_image_goes_on() {
   sed -i '/if matches!(frame, Frame::Image(_)) {/,/^            }$/s/self\.graphics\.page\.end_image();/self.graphics.page.samples(\&[]);/' crates/ps-lang/src/machine.rs
+}
+plant_ps_jpeg_runs_on() {
+  # The end of a JPEG file is not seen: the program behind it is taken for part of it.
+  sed -i 's/^                0xD9 => Self::End,$/                0xD9 if !in_scan => Self::End,/' crates/ps-lang/src/decode/pictures.rs
+}
+plant_ps_ink_not_asked() {
+  sed -i 's/^    if let Some(procedure) = ink {$/    if let Some(procedure) = ink.filter(|_| inks.is_empty()) {/' crates/ps-lang/src/ops/colour.rs
+}
+plant_ps_pattern_moves_along() {
+  # A pattern lies where the matrix is when it is used, and not where it was made.
+  sed -i 's/^    let units = Transform::new(scale, 0\.0, 0\.0, scale, 0\.0, 0\.0);$/    let units = Transform::new(scale, 0.0, 0.0, scale, scale * 10.0, 0.0);/' crates/ps-lang/src/ops/colour.rs
+}
+plant_ps_any_procedure_is_arithmetic() {
+  # What PDF's calculator does not know goes into the page all the same.
+  sed -i 's/^            Object::Operator(op) if CALCULATES\.contains(&super::name_of(op)) => {$/            Object::Operator(op) if !CALCULATES.is_empty() => {/' crates/ps-lang/src/ops/shading.rs
+}
+plant_ps_lines_as_wide_as_pixels() {
+  # A mask of one by one is drawn as an image, which fills every pixel it touches.
+  sed -i 's/if let (Samples::Mask { painted }, 1, 1) = /if let (Samples::Mask { painted }, 1, 0) = /' crates/ps-page/src/lib.rs
+}
+plant_ps_transfer_without_effect() {
+  sed -i 's/^        self\.look\.curves\.as_ref()\.map_or(colour, |curves| curves\.colour(colour))$/        self.look.curves.as_ref().map_or(colour, |curves| curves.colour(colour))/; s/^        let colour = self\.look\.colour;$/        let colour = self.look.colour;\n        if self.look.curves.is_some() {\n            return colour;\n        }/' crates/ps-lang/src/graphics.rs
 }

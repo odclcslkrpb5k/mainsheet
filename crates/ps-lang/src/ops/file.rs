@@ -1,7 +1,9 @@
 //! File operators and filters (§8.1, §3.8, §3.13). The document is the one file there is; what is written goes nowhere,
 //! and is counted.
 
-use crate::decode::{Base85, Decoder, Eexec, Hexadecimal, Lzw, Predictor, RunLength, SubFile};
+use crate::decode::{
+    Base85, Decoder, Eexec, Fax, Hexadecimal, Jpeg, Lzw, Predictor, RunLength, SubFile,
+};
 use crate::error::Error;
 use crate::files::{DOCUMENT, More};
 use crate::lexer;
@@ -297,6 +299,25 @@ fn filter(m: &mut Machine<'_>) -> Done {
             predicted(m, parameters, Decoder::Lzw(Box::new(Lzw::new(early))))?
         }
         b"FlateDecode" => predicted(m, parameters, Decoder::Flate(Box::default()))?,
+        b"DCTDecode" => {
+            let transform = match entry(m, parameters, "ColorTransform")? {
+                Some(Object::Int(v)) => Some(v),
+                _ => None,
+            };
+            Decoder::Jpeg(Box::new(Jpeg::new(transform)))
+        }
+        b"CCITTFaxDecode" => {
+            let count = |m: &mut Machine<'_>, name: &str, usual: i32| {
+                let value = number(m, parameters, name, usual)?;
+                u32::try_from(value).map_err(|_e| Halt::Error(Error::RangeCheck))
+            };
+            let kind = number(m, parameters, "K", 0)?;
+            let (columns, rows) = (count(m, "Columns", 1728)?, count(m, "Rows", 0)?);
+            let is = |object: Option<Object>| object == Some(Object::Bool(true));
+            let aligned = is(entry(m, parameters, "EncodedByteAlign")?);
+            let black_is_one = is(entry(m, parameters, "BlackIs1")?);
+            Decoder::Fax(Box::new(Fax::new(kind, columns, rows, aligned, !black_is_one)))
+        }
         // All of it is there already, or comes as it is read: but it cannot be read twice.
         b"ReusableStreamDecode" => Decoder::SubFile(SubFile::new(Vec::new(), 0)),
         _ => return Err(Error::Undefined.into()),

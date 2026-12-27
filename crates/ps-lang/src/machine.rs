@@ -19,8 +19,9 @@ use crate::lexer::{self, Ahead, Word};
 use crate::memory::Memory;
 use crate::number;
 use crate::object::{DictId, FileId, NameId, Object, OpId, Part};
-use crate::ops::image::Imaging;
+use crate::ops::image::{Imaging, Inking};
 use crate::ops::show::Showing;
+use crate::ops::transfer::Curving;
 use crate::ops::{self, State};
 
 /// The most operands, dictionaries open, things under way, and braces in braces (docs/plan-postscript.md §5).
@@ -160,8 +161,14 @@ pub(crate) enum Frame {
     Show(Box<Showing>),
     /// The end of a font's own procedure for a glyph.
     Built,
+    /// The end of drawing the cell of a pattern.
+    Tile,
     /// An image whose samples are coming.
     Image(Box<Imaging>),
+    /// The colours of an ink, for an image that is to come.
+    Ink(Box<Inking>),
+    /// A transfer function that is being worked out.
+    Curve(Box<Curving>),
     /// An operator to be called once more, with what it asked for.
     Again(OpId),
     /// The string on the stack is for this file.
@@ -186,6 +193,8 @@ impl Frame {
             Self::Walk(walk) => return walk.procedures.map(Object::array).to_vec(),
             Self::Show(showing) => return showing.holds(),
             Self::Image(imaging) => return imaging.holds(),
+            Self::Ink(inking) => return inking.holds(),
+            Self::Curve(curving) => return curving.holds(),
             Self::Procedure { part, .. } => Some(Object::array(*part)),
             Self::Repeat { body, .. }
             | Self::Loop { body }
@@ -193,9 +202,12 @@ impl Frame {
             | Self::CountReal { body, .. } => Some(Object::array(*body)),
             Self::Each { of, .. } => Some(*of),
             Self::One(object) => Some(*object),
-            Self::File { .. } | Self::Stopped | Self::Built | Self::Again(_) | Self::Give(_) => {
-                None
-            }
+            Self::File { .. }
+            | Self::Stopped
+            | Self::Built
+            | Self::Tile
+            | Self::Again(_)
+            | Self::Give(_) => None,
         };
         one.into_iter().collect()
     }
@@ -212,7 +224,10 @@ impl Frame {
             | Self::Walk(_)
             | Self::Show(_)
             | Self::Built
+            | Self::Tile
             | Self::Image(_)
+            | Self::Ink(_)
+            | Self::Curve(_)
             | Self::One(_)
             | Self::Stopped
             | Self::Again(_) => None,
@@ -522,6 +537,14 @@ impl<'d> Machine<'d> {
                 Some(Frame::Show(showing)) => ops::show::step(self, showing),
                 _ => Ok(()),
             },
+            Frame::Curve(_) => match self.frames.pop() {
+                Some(Frame::Curve(curving)) => ops::transfer::step(self, curving),
+                _ => Ok(()),
+            },
+            Frame::Ink(_) => match self.frames.pop() {
+                Some(Frame::Ink(inking)) => ops::image::ink(self, inking),
+                _ => Ok(()),
+            },
             Frame::Image(_) => {
                 let Some(Frame::Image(imaging)) = self.frames.pop() else { return Ok(()) };
                 match ops::image::step(self, imaging) {
@@ -532,6 +555,10 @@ impl<'d> Machine<'d> {
             Frame::Built => {
                 self.frames.pop();
                 ops::show::built(self)
+            }
+            Frame::Tile => {
+                self.frames.pop();
+                ops::colour::end_pattern(self)
             }
             Frame::Give(id) => {
                 let id = *id;
@@ -916,6 +943,13 @@ impl<'d> Machine<'d> {
         while let Some(frame) = self.frames.pop() {
             if matches!(frame, Frame::Built) {
                 self.graphics.abandon();
+            }
+            if matches!(frame, Frame::Curve(_)) {
+                self.graphics.curve_asked = false;
+            }
+            if matches!(frame, Frame::Tile) {
+                self.graphics.page.end_glyph();
+                self.graphics.restore();
             }
             if matches!(frame, Frame::Image(_)) {
                 self.graphics.page.end_image();

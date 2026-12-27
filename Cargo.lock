@@ -309,6 +309,8 @@ dependencies = [
  "mainsheet-ps-page",
  "mainsheet-raster",
  "miniz_oxide",
+ "paranoid-ccitt",
+ "paranoid-jpeg",
  "proptest",
 ]
 
