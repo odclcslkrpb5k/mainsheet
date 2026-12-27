@@ -4,7 +4,7 @@
 # accumulate. Safe to run at any time:  tools/docker-clean [--dry-run]
 #
 # What is this project's, and what is obsolete:
-#   images      labelled org.odclcslkrpb5k.mainsheet.image (dev, oracle) whose tag is not the
+#   images      labelled org.odclcslkrpb5k.mainsheet.image (dev, oracle, ps-oracle) whose tag is not the
 #               current one ./dev or tools/oracle-render would use, and untagged ones so labelled;
 #   containers  stopped containers of those images (every run uses --rm; this catches a crash);
 #   build cache records whose description carries a `: mainsheet-<image>` marker (every RUN in
@@ -26,6 +26,7 @@ run() { if ((dry)); then printf 'would run: %s\n' "$*"; else "$@"; fi; }
 current=(
   "mainsheet-dev:$(cat Dockerfile rust-toolchain.toml | sha256sum | cut -c1-16)"
   "mainsheet-oracle:$(cat docker/oracle.Dockerfile docker/oracle-render.py | sha256sum | cut -c1-16)"
+  "mainsheet-ps-oracle:$(sha256sum <docker/ps-oracle.Dockerfile | cut -c1-16)"
 )
 is_current() { local c; for c in "${current[@]}"; do [[ "$1" == "$c" ]] && return 0; done; return 1; }
 
@@ -52,7 +53,7 @@ while IFS=$'\t' read -r ref _id; do
   [[ -n "$ref" ]] || continue
   is_current "$ref" || { run docker rmi "$ref" >/dev/null 2>&1 && removed=$((removed + 1)) || true; }
 done < <(docker images --format $'{{.Repository}}:{{.Tag}}\t{{.ID}}' |
-  grep -E '^mainsheet-(dev|oracle):[0-9a-f]{16}'$'\t' || true)
+  grep -E '^mainsheet-(dev|oracle|ps-oracle):[0-9a-f]{16}'$'\t' || true)
 
 # Build cache: our marked records that no image uses any more, and their unused ancestors (the
 # COPY steps that fed them), up to the first record an image still uses; a pulled base-image

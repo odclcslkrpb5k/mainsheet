@@ -1,0 +1,354 @@
+# Every operator of the PostScript Language Reference, third edition (§8.1), and what it is here (docs/plan-postscript.md §3).
+# Verdicts: as specified | constant | clock (follows the work done) | kept, no effect (can be read back) | no effect |
+#   counted and dropped | restricted (note) | not there. Files: how many of the 391 surveyed on 2026-12-27 name it.
+# group	operator	verdict	note	files
+Arithmetic and Math Operators	abs	as specified		161
+Arithmetic and Math Operators	add	as specified		302
+Arithmetic and Math Operators	atan	as specified		116
+Arithmetic and Math Operators	ceiling	as specified		67
+Arithmetic and Math Operators	cos	as specified		96
+Arithmetic and Math Operators	div	as specified		286
+Arithmetic and Math Operators	exp	as specified		118
+Arithmetic and Math Operators	floor	as specified		60
+Arithmetic and Math Operators	idiv	as specified		154
+Arithmetic and Math Operators	ln	as specified		13
+Arithmetic and Math Operators	log	as specified		23
+Arithmetic and Math Operators	mod	as specified		126
+Arithmetic and Math Operators	mul	as specified		301
+Arithmetic and Math Operators	neg	as specified		308
+Arithmetic and Math Operators	rand	as specified		3
+Arithmetic and Math Operators	round	as specified		208
+Arithmetic and Math Operators	rrand	as specified		0
+Arithmetic and Math Operators	sin	as specified		98
+Arithmetic and Math Operators	sqrt	as specified		97
+Arithmetic and Math Operators	srand	as specified		3
+Arithmetic and Math Operators	sub	as specified		302
+Arithmetic and Math Operators	truncate	as specified		8
+Array Operators	[	as specified		352
+Array Operators	]	as specified		352
+Array Operators	aload	as specified		167
+Array Operators	array	as specified		259
+Array Operators	astore	as specified		166
+Array Operators	forall	as specified		247
+Array Operators	get	as specified		304
+Array Operators	getinterval	as specified		229
+Array Operators	length	as specified		270
+Array Operators	put	as specified		292
+Array Operators	putinterval	as specified		156
+Control Operators	countexecstack	as specified		0
+Control Operators	exec	as specified		199
+Control Operators	execstack	as specified		0
+Control Operators	exit	as specified		174
+Control Operators	for	as specified		263
+Control Operators	if	as specified		305
+Control Operators	ifelse	as specified		307
+Control Operators	loop	as specified		156
+Control Operators	quit	restricted	ends the program	26
+Control Operators	repeat	as specified		186
+Control Operators	start	not there		40
+Control Operators	stop	as specified		50
+Control Operators	stopped	as specified		83
+Coordinate System and Matrix Operators	concat	as specified		233
+Coordinate System and Matrix Operators	concatmatrix	as specified		79
+Coordinate System and Matrix Operators	currentmatrix	as specified		223
+Coordinate System and Matrix Operators	defaultmatrix	as specified		123
+Coordinate System and Matrix Operators	dtransform	as specified		146
+Coordinate System and Matrix Operators	identmatrix	as specified		6
+Coordinate System and Matrix Operators	idtransform	as specified		63
+Coordinate System and Matrix Operators	initmatrix	as specified		39
+Coordinate System and Matrix Operators	invertmatrix	as specified		16
+Coordinate System and Matrix Operators	itransform	as specified		207
+Coordinate System and Matrix Operators	matrix	as specified		253
+Coordinate System and Matrix Operators	rotate	as specified		191
+Coordinate System and Matrix Operators	scale	as specified		305
+Coordinate System and Matrix Operators	setmatrix	as specified		221
+Coordinate System and Matrix Operators	transform	as specified		219
+Coordinate System and Matrix Operators	translate	as specified		327
+Device Setup and Output Operators	copypage	as specified		87
+Device Setup and Output Operators	currentpagedevice	as specified		37
+Device Setup and Output Operators	nulldevice	restricted	draws nowhere until restored	3
+Device Setup and Output Operators	pdfmark	no effect		
+Device Setup and Output Operators	setpagedevice	restricted	size and orientation	65
+Device Setup and Output Operators	showpage	as specified		336
+Dictionary Operators	<<	as specified		92
+Dictionary Operators	>>	as specified		94
+Dictionary Operators	begin	as specified		341
+Dictionary Operators	cleardictstack	as specified		37
+Dictionary Operators	countdictstack	as specified		121
+Dictionary Operators	currentdict	as specified		184
+Dictionary Operators	def	as specified		376
+Dictionary Operators	dict	as specified		332
+Dictionary Operators	dictstack	as specified		28
+Dictionary Operators	end	as specified		341
+Dictionary Operators	globaldict	as specified		34
+Dictionary Operators	known	as specified		248
+Dictionary Operators	load	as specified		246
+Dictionary Operators	maxlength	as specified		137
+Dictionary Operators	serverdict	constant		
+Dictionary Operators	statusdict	constant		198
+Dictionary Operators	store	as specified		110
+Dictionary Operators	systemdict	as specified		85
+Dictionary Operators	undef	as specified		44
+Dictionary Operators	userdict	as specified		218
+Dictionary Operators	where	as specified		274
+Errors	$error	as specified		
+Errors	errordict	as specified		46
+Errors	handleerror	restricted	writes nothing	44
+File Operators	=	counted and dropped		161
+File Operators	==	counted and dropped		46
+File Operators	===	counted and dropped		
+File Operators	bytesavailable	as specified		0
+File Operators	closefile	as specified		35
+File Operators	currentfile	as specified		180
+File Operators	currentobjectformat	kept, no effect		0
+File Operators	deletefile	restricted	undefinedfilename	24
+File Operators	file	restricted	only the document (%stdin) and the two sinks	53
+File Operators	filenameforall	restricted	finds nothing	24
+File Operators	fileposition	as specified		1
+File Operators	filter	as specified		74
+File Operators	flush	counted and dropped		28
+File Operators	flushfile	as specified		41
+File Operators	print	counted and dropped		60
+File Operators	printobject	counted and dropped		0
+File Operators	pstack	counted and dropped		1
+File Operators	read	as specified		74
+File Operators	readhexstring	as specified		85
+File Operators	readline	as specified		61
+File Operators	readstring	as specified		63
+File Operators	renamefile	restricted	undefinedfilename	0
+File Operators	resetfile	as specified		0
+File Operators	run	restricted	undefinedfilename	60
+File Operators	setfileposition	restricted	not on the document itself: ioerror	24
+File Operators	setobjectformat	kept, no effect		0
+File Operators	stack	counted and dropped		12
+File Operators	status	restricted	of a name: false	48
+File Operators	write	counted and dropped		38
+File Operators	writehexstring	counted and dropped		0
+File Operators	writeobject	counted and dropped		0
+File Operators	writestring	counted and dropped		24
+Form and Pattern Operators	execform	as specified		1
+Form and Pattern Operators	makepattern	as specified		39
+Form and Pattern Operators	setpattern	as specified		40
+Glyph and Font Operators	ashow	as specified		59
+Glyph and Font Operators	awidthshow	as specified		59
+Glyph and Font Operators	composefont	as specified		33
+Glyph and Font Operators	cshow	as specified		51
+Glyph and Font Operators	currentfont	as specified		60
+Glyph and Font Operators	definefont	as specified		255
+Glyph and Font Operators	eexec	as specified		
+Glyph and Font Operators	findencoding	as specified		0
+Glyph and Font Operators	findfont	as specified		251
+Glyph and Font Operators	FontDirectory	as specified		65
+Glyph and Font Operators	GlobalFontDirectory	as specified		24
+Glyph and Font Operators	glyphshow	as specified		17
+Glyph and Font Operators	internaldict	as specified		
+Glyph and Font Operators	ISOLatin1Encoding	as specified		32
+Glyph and Font Operators	kshow	as specified		9
+Glyph and Font Operators	makefont	as specified		132
+Glyph and Font Operators	rootfont	as specified		24
+Glyph and Font Operators	scalefont	as specified		199
+Glyph and Font Operators	selectfont	as specified		26
+Glyph and Font Operators	setcachedevice	as specified		215
+Glyph and Font Operators	setcachedevice2	as specified		28
+Glyph and Font Operators	setcharwidth	as specified		33
+Glyph and Font Operators	setfont	as specified		305
+Glyph and Font Operators	SharedFontDirectory	as specified		
+Glyph and Font Operators	show	as specified		287
+Glyph and Font Operators	StandardEncoding	as specified		40
+Glyph and Font Operators	stringwidth	as specified		126
+Glyph and Font Operators	undefinefont	as specified		27
+Glyph and Font Operators	widthshow	as specified		42
+Glyph and Font Operators	xshow	as specified		31
+Glyph and Font Operators	xyshow	as specified		35
+Glyph and Font Operators	yshow	as specified		29
+Graphics State Operators	currentblackgeneration	kept, no effect		31
+Graphics State Operators	currentcmykcolor	as specified		53
+Graphics State Operators	currentcolor	as specified		25
+Graphics State Operators	currentcolorrendering	kept, no effect		24
+Graphics State Operators	currentcolorscreen	kept, no effect		1
+Graphics State Operators	currentcolorspace	as specified		31
+Graphics State Operators	currentcolortransfer	as specified		33
+Graphics State Operators	currentdash	as specified		26
+Graphics State Operators	currentflat	kept, no effect		56
+Graphics State Operators	currentgray	as specified		53
+Graphics State Operators	currenthalftone	kept, no effect		35
+Graphics State Operators	currenthsbcolor	as specified		6
+Graphics State Operators	currentoverprint	kept, no effect		35
+Graphics State Operators	currentrgbcolor	as specified		57
+Graphics State Operators	currentscreen	kept, no effect		42
+Graphics State Operators	currentsmoothness	kept, no effect		0
+Graphics State Operators	currentstrokeadjust	kept, no effect		29
+Graphics State Operators	currenttransfer	as specified		57
+Graphics State Operators	currentundercolorremoval	kept, no effect		31
+Graphics State Operators	setblackgeneration	kept, no effect		31
+Graphics State Operators	setcmykcolor	as specified		88
+Graphics State Operators	setcolor	as specified		49
+Graphics State Operators	setcolorrendering	kept, no effect		32
+Graphics State Operators	setcolorscreen	kept, no effect		0
+Graphics State Operators	setcolorspace	as specified		71
+Graphics State Operators	setcolortransfer	as specified		34
+Graphics State Operators	setdash	as specified		176
+Graphics State Operators	setflat	kept, no effect		76
+Graphics State Operators	setgray	as specified		220
+Graphics State Operators	sethalftone	kept, no effect		33
+Graphics State Operators	sethsbcolor	as specified		29
+Graphics State Operators	setoverprint	kept, no effect		52
+Graphics State Operators	setrgbcolor	as specified		166
+Graphics State Operators	setscreen	kept, no effect		19
+Graphics State Operators	setsmoothness	kept, no effect		5
+Graphics State Operators	settransfer	as specified		68
+Graphics State Operators	setundercolorremoval	kept, no effect		31
+Insideness-Testing Operators	ineofill	as specified		0
+Insideness-Testing Operators	infill	as specified		0
+Insideness-Testing Operators	instroke	as specified		0
+Insideness-Testing Operators	inueofill	as specified		0
+Insideness-Testing Operators	inufill	as specified		0
+Insideness-Testing Operators	inustroke	as specified		0
+Interpreter Parameter Operators	cachestatus	constant		0
+Interpreter Parameter Operators	currentcacheparams	constant		0
+Interpreter Parameter Operators	currentdevparams	constant		0
+Interpreter Parameter Operators	currentsystemparams	constant		24
+Interpreter Parameter Operators	currentuserparams	constant		2
+Interpreter Parameter Operators	setcachelimit	no effect		0
+Interpreter Parameter Operators	setcacheparams	no effect		0
+Interpreter Parameter Operators	setdevparams	no effect		0
+Interpreter Parameter Operators	setsystemparams	no effect		0
+Interpreter Parameter Operators	setucacheparams	no effect		1
+Interpreter Parameter Operators	setuserparams	no effect		25
+Interpreter Parameter Operators	setvmthreshold	no effect		0
+Interpreter Parameter Operators	ucachestatus	constant		1
+Interpreter Parameter Operators	vmreclaim	no effect		3
+Interpreter Parameter Operators	vmstatus	constant		7
+Miscellaneous Operators	bind	as specified		312
+Miscellaneous Operators	cliprestore	as specified		22
+Miscellaneous Operators	clipsave	as specified		22
+Miscellaneous Operators	currentgstate	as specified		0
+Miscellaneous Operators	currentlinecap	as specified		26
+Miscellaneous Operators	currentlinejoin	as specified		24
+Miscellaneous Operators	currentlinewidth	as specified		53
+Miscellaneous Operators	currentmiterlimit	as specified		24
+Miscellaneous Operators	echo	no effect		3
+Miscellaneous Operators	executive	not there		1
+Miscellaneous Operators	grestore	as specified		334
+Miscellaneous Operators	grestoreall	as specified		30
+Miscellaneous Operators	gsave	as specified		335
+Miscellaneous Operators	gstate	as specified		2
+Miscellaneous Operators	initgraphics	as specified		42
+Miscellaneous Operators	languagelevel	constant		68
+Miscellaneous Operators	null	as specified		91
+Miscellaneous Operators	product	constant		195
+Miscellaneous Operators	prompt	not there		13
+Miscellaneous Operators	realtime	clock		1
+Miscellaneous Operators	revision	constant		1
+Miscellaneous Operators	serialnumber	constant		0
+Miscellaneous Operators	setgstate	as specified		2
+Miscellaneous Operators	setlinecap	as specified		214
+Miscellaneous Operators	setlinejoin	as specified		159
+Miscellaneous Operators	setlinewidth	as specified		218
+Miscellaneous Operators	setmiterlimit	as specified		123
+Miscellaneous Operators	setstrokeadjust	kept, no effect		46
+Miscellaneous Operators	usertime	clock		6
+Miscellaneous Operators	version	constant		104
+Operand Stack Manipulation Operators	clear	as specified		41
+Operand Stack Manipulation Operators	cleartomark	as specified		131
+Operand Stack Manipulation Operators	copy	as specified		275
+Operand Stack Manipulation Operators	count	as specified		122
+Operand Stack Manipulation Operators	counttomark	as specified		128
+Operand Stack Manipulation Operators	dup	as specified		327
+Operand Stack Manipulation Operators	exch	as specified		333
+Operand Stack Manipulation Operators	index	as specified		276
+Operand Stack Manipulation Operators	mark	as specified		156
+Operand Stack Manipulation Operators	pop	as specified		352
+Operand Stack Manipulation Operators	roll	as specified		301
+Packed Array Operators	currentpacking	kept, no effect		39
+Packed Array Operators	packedarray	as specified		32
+Packed Array Operators	setpacking	kept, no effect		39
+Painting Operators	eofill	as specified		138
+Painting Operators	erasepage	as specified		109
+Painting Operators	fill	as specified		298
+Painting Operators	rectfill	as specified		48
+Painting Operators	rectstroke	as specified		7
+Painting Operators	shfill	as specified		31
+Painting Operators	stroke	as specified		245
+Painting Operators	ueofill	as specified		1
+Painting Operators	ufill	as specified		1
+Painting Operators	ustroke	as specified		1
+Path Construction Operators	arc	as specified		169
+Path Construction Operators	arcn	as specified		59
+Path Construction Operators	arct	as specified		4
+Path Construction Operators	arcto	as specified		31
+Path Construction Operators	charpath	as specified		86
+Path Construction Operators	clip	as specified		179
+Path Construction Operators	clippath	as specified		123
+Path Construction Operators	closepath	as specified		249
+Path Construction Operators	currentpoint	as specified		186
+Path Construction Operators	curveto	as specified		188
+Path Construction Operators	eoclip	as specified		81
+Path Construction Operators	flattenpath	as specified		29
+Path Construction Operators	initclip	as specified		11
+Path Construction Operators	lineto	as specified		250
+Path Construction Operators	moveto	as specified		348
+Path Construction Operators	newpath	as specified		287
+Path Construction Operators	pathbbox	as specified		104
+Path Construction Operators	pathforall	as specified		115
+Path Construction Operators	rcurveto	as specified		96
+Path Construction Operators	rectclip	as specified		46
+Path Construction Operators	reversepath	as specified		0
+Path Construction Operators	rlineto	as specified		272
+Path Construction Operators	rmoveto	as specified		266
+Path Construction Operators	setbbox	as specified		1
+Path Construction Operators	strokepath	as specified		16
+Path Construction Operators	uappend	as specified		1
+Path Construction Operators	ucache	no effect		1
+Path Construction Operators	upath	as specified		1
+Path Construction Operators	ustrokepath	as specified		1
+Path Construction and Painting Operators	colorimage	as specified		77
+Path Construction and Painting Operators	image	as specified		138
+Path Construction and Painting Operators	imagemask	as specified		220
+Relational, Boolean, and Bitwise Operators	and	as specified		245
+Relational, Boolean, and Bitwise Operators	bitshift	as specified		45
+Relational, Boolean, and Bitwise Operators	eq	as specified		284
+Relational, Boolean, and Bitwise Operators	false	as specified		278
+Relational, Boolean, and Bitwise Operators	ge	as specified		201
+Relational, Boolean, and Bitwise Operators	gt	as specified		153
+Relational, Boolean, and Bitwise Operators	le	as specified		156
+Relational, Boolean, and Bitwise Operators	lt	as specified		256
+Relational, Boolean, and Bitwise Operators	ne	as specified		257
+Relational, Boolean, and Bitwise Operators	not	as specified		237
+Relational, Boolean, and Bitwise Operators	or	as specified		237
+Relational, Boolean, and Bitwise Operators	true	as specified		286
+Relational, Boolean, and Bitwise Operators	xor	as specified		28
+Resource Operators	defineresource	as specified		34
+Resource Operators	findcolorrendering	kept, no effect		32
+Resource Operators	findresource	as specified		40
+Resource Operators	resourceforall	as specified		26
+Resource Operators	resourcestatus	as specified		45
+Resource Operators	undefineresource	as specified		29
+String Operators	anchorsearch	as specified		29
+String Operators	search	as specified		52
+String Operators	string	as specified		277
+String Operators	token	as specified		33
+Type, Attribute, and Conversion Operators	cvi	as specified		124
+Type, Attribute, and Conversion Operators	cvlit	as specified		44
+Type, Attribute, and Conversion Operators	cvn	as specified		198
+Type, Attribute, and Conversion Operators	cvr	as specified		36
+Type, Attribute, and Conversion Operators	cvrs	as specified		84
+Type, Attribute, and Conversion Operators	cvs	as specified		83
+Type, Attribute, and Conversion Operators	cvx	as specified		230
+Type, Attribute, and Conversion Operators	executeonly	as specified		27
+Type, Attribute, and Conversion Operators	noaccess	as specified		2
+Type, Attribute, and Conversion Operators	rcheck	as specified		48
+Type, Attribute, and Conversion Operators	readonly	as specified		106
+Type, Attribute, and Conversion Operators	type	as specified		243
+Type, Attribute, and Conversion Operators	wcheck	as specified		11
+Type, Attribute, and Conversion Operators	xcheck	as specified		37
+Virtual Memory Operators	currentglobal	as specified		36
+Virtual Memory Operators	defineuserobject	as specified		1
+Virtual Memory Operators	execuserobject	as specified		1
+Virtual Memory Operators	gcheck	as specified		30
+Virtual Memory Operators	restore	as specified		264
+Virtual Memory Operators	save	as specified		262
+Virtual Memory Operators	setglobal	as specified		42
+Virtual Memory Operators	startjob	restricted	false	1
+Virtual Memory Operators	undefineuserobject	as specified		1
+Virtual Memory Operators	UserObjects	as specified		

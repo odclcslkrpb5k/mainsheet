@@ -142,8 +142,8 @@ What M0 established:
 | M5 | Images, colour and shadings: JPEG, CCITT, JBIG2, JPEG 2000, ICC | done |
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
-| M8 | Accuracy and performance | |
-| Then | PostScript/EPS, then XPS, then EPUB | |
+| M8 | Accuracy and performance | done |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | begun |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

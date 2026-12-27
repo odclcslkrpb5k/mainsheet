@@ -576,7 +576,7 @@ each milestone's definition of done.
 | M6 | Transparency | Groups, soft masks, blend modes, knockout, overprint simulation |
 | M7 | Document features | Encryption (NIST test vectors), annotation appearances, links, outline, text selection and search |
 | M8 | Accuracy and performance | Push the corpus match rate and the TTFF numbers |
-| Next | Other formats | PS/EPS, then XPS, then EPUB |
+| Next | Other formats | PS/EPS (`plan-postscript.md`), then XPS, then EPUB |
 | Stretch | Deception warnings | Much later, if ever: flag shadow attacks (content changed by an incremental update), changes after a signature, hidden text. Out of scope for "bulletproof" (owner, 2026-12-19) |
 
 ## 12. Red-team record
