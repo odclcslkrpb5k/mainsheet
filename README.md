@@ -26,7 +26,7 @@ PostScript and EPS (2026-12-27):
   has no files, no clock and no way out, a fixed heap, and an allowance of work for each page and for the document. It
   writes every page as a small PDF of one page, and the renderer that PDF has draws that.
 - **766 of some 820 pages from 391 real files agree with Ghostscript's**, 20 nearly, and 18 differ, ten of
-  them for Asian fonts that we have a stand-in for and it had not. The files are by dvips, Illustrator,
+  them for Asian fonts that we have a stand-in for and it had not ([page by page](docs/accuracy/postscript.txt)). The files are by dvips, Illustrator,
   Acrobat, FrameMaker, gnuplot and others. The first page takes 38 ms in the middle, from the command to a finished image.
 - **Fonts of every kind that programs bring**: Type 1, Type 3, TrueType, CFF, and those of Chinese, Japanese and Korean
   text with their character maps, across and down the page; such a font that is only named is stood in for.
@@ -159,7 +159,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is in the releases; what is left is accuracy and hostile files |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is done; XPS is next |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

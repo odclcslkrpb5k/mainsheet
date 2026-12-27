@@ -274,7 +274,7 @@ table, not a program that is run at each start as Ghostscript's are. `tools/ttff
 | P3, **done 2026-12-27** | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
 | P4, **done 2026-12-27** but for CIE's colours, which moved to P6 | Images and colour | All forms and filters, colour spaces, tints, patterns, shadings. **The first release**, with the dispatcher and the desktop entry |
 | P5, **done 2026-12-27** but for `usefont` and `beginbfchar` in character maps, `CDevProc`, and `CIDFontType` 4 | Fonts, second half | Type 42, CFF, composite fonts |
-| P6, hostile files **done 2026-12-27** | Accuracy and hostile files | The corpus judged, exploits and malware laughed off, first frame measured |
+| P6, **done 2026-12-27**: 766 pages of the corpus agree (`accuracy/postscript.txt`), 27 attacks laughed off, an EPS file presented 22.5 ms after the start where a PDF takes 20.2. CIE's colours stay the screen's: the four files that have some mean sRGB | Accuracy and hostile files | The corpus judged, exploits and malware laughed off, first frame measured |
 
 ## 12. Red-team record
 

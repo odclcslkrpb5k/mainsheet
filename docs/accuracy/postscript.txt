@@ -1,0 +1,92 @@
+# The PostScript files of corpus/postscript.tsv through the shipped viewer, against Ghostscript 10's pictures of them: up to
+# five pages each, at 72 dpi, on 2026-12-27 with release 74a8cbced9d5. Compared in boxes of 8 by 8 pixels: how many of those
+# with ink differ by more than 40 of 255. 766 pages agree (a hundredth at most differs); the others are listed.
+#
+# near     a twentieth at most differs
+# differs  more does. Ten of the 18 are Chinese, Japanese and Korean text, for which we have a stand-in and Ghostscript had
+#          none; the rest are fine lines and patterns, which are smoothed otherwise, and one page that prints how much memory
+#          there is
+# turned   as readers want it and not as it is on the paper: pages whose text runs up the side
+# more     a page that Ghostscript made none of
+# none     a page that we make none of: three files use operators that only Ghostscript has
+# small    less than a box: not compared
+#
+# Columns, tab-separated: verdict, share of the boxes that differ, file, page.
+differs	0.297	ctan--fonts_utilities_psposter_fontlold.ps	1
+differs	0.141	ctan--graphics_metapost_contrib_macros_mpattern_mpattern_test.ps	1
+differs	0.148	ctan--graphics_pstricks_contrib_pst-poker_latex_images_Jack-club-bw.eps	1
+differs	0.219	ctan--info_examples_lgc2_pstricks_rose.eps	1
+differs	0.409	ctan--macros_jptex_generic_uptex-base_samples_box-jis.eps	1
+differs	0.172	ctan--macros_latex_contrib_newlfm_lvb.eps	1
+differs	0.056	ctan--obsolete_graphics_metapost_base_manual_grdemo.eps	1
+differs	0.219	ctan--systems_mac_textures_graphics_BoxedEPSF_update96.dir_rose.eps	1
+differs	0.325	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ag1.ps	1
+differs	0.345	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_aj2.ps	1
+differs	0.327	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ak1.ps	1
+differs	0.28	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_gscjk_ac.ps	1
+differs	0.258	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_gscjk_ag.ps	1
+differs	0.273	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_gscjk_aj.ps	1
+differs	0.248	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_gscjk_ak.ps	1
+differs	0.228	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_iso2022.ps	1
+differs	0.276	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_iso2022v.ps	1
+differs	0.559	matplotlib--plotlib_main_lib_matplotlib_tests_baseline_images_test_backend_ps_coloredhatcheszerolw.eps	1
+more	0	Pillow--python-pillow_Pillow_main_Tests_images_eps_reqd_showpage.eps	1
+more	0	ctan--fonts_utilities_mf2ps_doc_fig7.ps	1
+more	0	ctan--info_examples_lgc2_w.eps	1
+more	0	ctan--language_hebrew_hebtex_doc_examples_latex_examples_thesis_tst2.eps	1
+more	0	ctan--macros_latex_contrib_aeb_pro_aeb_pro_extras_AeB_Logo.eps	1
+more	0	ctan--macros_latex_contrib_dps_examples_advanced_uselayers_sideshow_flowers1_DSC_0453_01.eps	1
+more	0	ctan--macros_latex_contrib_ecards_examples_presidents_gw1.eps	1
+more	0	ctan--macros_latex_contrib_ecards_examples_presidents_ja6.eps	1
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ag1.ps	2
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ag1.ps	3
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ag1.ps	4
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ag1.ps	5
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_aj2.ps	2
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_aj2.ps	3
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_aj2.ps	4
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_aj2.ps	5
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ak1.ps	2
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ak1.ps	3
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ak1.ps	4
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_all_ak1.ps	5
+more	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_cjk_article9.ps	1
+more	0	netlib--utk_papers_kth-ws.ps	1
+near	0.013	ctan--fonts_mt11p_test11p.ps	5
+near	0.042	ctan--graphics_pstricks_contrib_pst-mirror_doc_createEPS_tiger-b.eps	1
+near	0.027	ctan--info_examples_LaTeX-Referenz_images_B.eps	1
+near	0.011	ctan--info_examples_lgc2_pstricks_tiger.eps	1
+near	0.016	ctan--info_lshort_japanese_jlshort-book.ps	1
+near	0.016	ctan--info_lshort_japanese_jlshort-book.ps	2
+near	0.017	ctan--info_lshort_japanese_jlshort-book.ps	3
+near	0.02	ctan--info_lshort_japanese_jlshort-book.ps	4
+near	0.019	ctan--info_lshort_japanese_jlshort-book.ps	5
+near	0.033	ctan--language_hebrew_hebtex_doc_examples_latex_examples_thesis_thesis.ps	1
+near	0.025	ctan--macros_latex_contrib_exam-n_sample_fig_spiral.eps	1
+near	0.045	ctan--macros_latex_contrib_pbsheet_xpl_img_simbin.eps	1
+near	0.011	ctan--macros_latex_contrib_sesamanuel_tiger.eps	1
+near	0.021	ctan--macros_latex_contrib_tudscr_logo_TUD-black.eps	1
+near	0.013	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_alphabet.ps	1
+near	0.021	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_golfer.eps	1
+near	0.013	matplotlib--matplotlib_main_lib_matplotlib_tests_baseline_images_test_backend_ps_multi_font_type42.eps	1
+near	0.017	netlib--utk_papers_oonski94.ps	4
+near	0.012	netlib--utk_papers_pvm-mpi.ps	3
+near	0.016	netlib--utk_papers_pvm-mpi.ps	4
+none	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_snowflak.ps	1
+none	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_vasarely.ps	1
+none	0	ghostpdl--ArtifexSoftware_ghostpdl_master_examples_waterfal.ps	1
+small	0	ctan--macros_latex_contrib_lwarp_lwarp_baseline_marker.eps	1
+turned	0.0	Pillow--python-pillow_Pillow_main_Tests_images_eps_zero_bb_eof_before_boundingbox.eps	1
+turned	0.0	Pillow--python-pillow_Pillow_main_Tests_images_eps_zero_bb_trailer.eps	1
+turned	0.301	ctan--info_german_fancyhdr_bsp1.ps	1
+turned	0.253	ctan--info_german_fancyhdr_bsp2.ps	1
+turned	0.0	ctan--macros_latex_contrib_chemnum_scheme-bla.ps	1
+turned	0.414	ctan--macros_latex_contrib_mnras_example.ps	1
+turned	0.117	ctan--support_auctex_11.90-extra_tex-ref.ps	1
+turned	0.108	ctan--support_auctex_11.90-extra_tex-ref.ps	2
+turned	0.117	ctan--support_auctex_11.92-extra_tex-ref.ps	1
+turned	0.108	ctan--support_auctex_11.92-extra_tex-ref.ps	2
+turned	0.117	ctan--support_auctex_12.1-extra_tex-ref.ps	1
+turned	0.108	ctan--support_auctex_12.1-extra_tex-ref.ps	2
+turned	0.116	ctan--support_auctex_12.2-extra_tex-ref.ps	1
+turned	0.108	ctan--support_auctex_12.2-extra_tex-ref.ps	2
