@@ -24,7 +24,7 @@ Taken 2026-12-27, as recommended.
 | D1 | How does a page reach the screen? Your rule is "load only the code the format needs", and this way every PostScript page is drawn by the PDF renderer, with all that is in it: PDF parser, JBIG2, JPEG 2000, decryption, annotations, form fields. | Accepted. Two confined processes: one runs the program and hands over each page as a small one-page PDF, the PDF renderer we ship draws it (§4). The page writer never uses those extras; only a runner that was taken over could, and it would then face what any hostile PDF faces. |
 | D2 | How far does the program run by itself, and how long may a document be? | One page ahead of the reader, no more. The title says "3 of ?" until the end was reached. The End key and searches run on, showing how far they are, and any key stops them. At most 10,000 pages and 1 GiB of them: any book of text, but only some 40 pages of uncompressed colour scans at 300 dpi. |
 | D3 | Which language level? | Level 3, less what §3 removes, in order of what real files use. |
-| D4 | The 35 standard fonts: we have stand-ins for 14 | The other 21 are wanted: 22 of 391 surveyed files (6%) ask for one, AvantGarde above all (§13). TeX Gyre has them; its licence and widths are checked before P3. |
+| D4 | The 35 standard fonts: we have stand-ins for 14 | The other 21 are wanted: 22 of 391 surveyed files (6%) ask for one, AvantGarde above all (§13). TeX Gyre has them; its licence and widths are checked before P3. **Done 2026-12-27:** bundled unchanged (LPPL), and for Times, Helvetica and Courier too, where ours lacked 60 of 314 glyphs; its punctuation is not as wide as Adobe's, so widths come from Adobe's files. |
 | D5 | `.ps.gz`, and links made with `pdfmark` | Not in the first release. |
 
 ## 3. What does not exist (Eliminate)
@@ -271,7 +271,7 @@ table, not a program that is run at each start as Ghostscript's are. `tools/ttff
 | P0, **done 2026-12-27** (§13) | What could sink it | **The list of every operator in the language reference, each with its verdict: as specified, a constant, no effect, or not there.** Three spikes: a small interpreter and page writer that show one dvips, one gnuplot and one Illustrator-style file; the two processes with a page handed over; memory and work used by a 600 dpi scan and a 500-page file. And the survey: operators, fonts and memory in real files. Then D4, and this plan again |
 | P1, **done 2026-12-27** | The language | Scanner, objects, memory, control, resources, and filters that say what they took; operator tests; attack classes; fuzzed |
 | P2, **done 2026-12-27** | Drawing | The page writer, every row of §6 for paths and clips, geometry handed back, page sizes, the viewer with an unknown number of pages: first page on the screen |
-| P3, **done 2026-12-27** but for the widths of the 21 fonts that are not among PDF's 14 | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
+| P3, **done 2026-12-27** | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
 | P4, **done 2026-12-27** but for CIE's colours, which moved to P6 | Images and colour | All forms and filters, colour spaces, tints, patterns, shadings. **The first release**, with the dispatcher and the desktop entry |
 | P5, **done 2026-12-27** but for `usefont` and `beginbfchar` in character maps, `CDevProc`, and `CIDFontType` 4 | Fonts, second half | Type 42, CFF, composite fonts |
 | P6 | Accuracy and hostile files | The corpus judged, exploits and malware laughed off, first frame measured |

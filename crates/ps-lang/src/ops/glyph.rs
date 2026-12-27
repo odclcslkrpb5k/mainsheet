@@ -145,9 +145,8 @@ fn of_type1(
     };
     if let Object::Int(glyph) = program {
         let private = private.ok_or(Error::InvalidFont)?;
-        let face = fontset::face(m, private)?.ok_or(Error::InvalidFont)?;
         let glyph = u16::try_from(glyph).map_err(|_e| Error::InvalidFont)?;
-        return Ok(outlines::of_cff(&face, glyph, fuel)?);
+        return Ok(fontset::drawn(m, private, glyph, fuel)?);
     }
     let subroutines = match of_private(m, "Subrs")? {
         Some(Object::Array { part, .. }) => Some(part),

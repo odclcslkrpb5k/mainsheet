@@ -1,0 +1,9 @@
+Adobe's metrics of the fonts that every PostScript printer has: how wide each glyph is (MustRead.html has the terms: any use,
+with or without modification, the notices kept). metrics.txt is made by tools/gen-ps-metrics from 33 of the 35 files, those
+of the text fonts, and compiled into mainsheet-ps-run.
+
+Source: CTAN, fetched 2026-12-27: https://ctan.org/tex-archive/fonts/adobe/afm/Adobe-Core35_AFMs-314.tar.gz, sha256
+  6e6c53064ef6f40891ad72c06fab9f3c8fdcda80e03c9d0b21244cb1d4bf030b
+tools/check-structure checks the files against these hashes:
+  8c5c7334b73aa4ab2c23a971ff9c922d01ac3bce9fde95d9a1edd386c3e9367c  MustRead.html
+  19cee89d7eeb86d3c87afe69ae1f73a10388d68340d92e7fe258b5895369b34d  metrics.txt

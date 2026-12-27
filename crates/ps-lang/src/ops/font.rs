@@ -2,9 +2,9 @@
 
 use super::{composite, put, resource};
 use crate::error::Error;
-use crate::fonts;
 use crate::machine::{Done, Halt, Machine};
 use crate::object::{Access, DictId, Object};
+use crate::standard;
 
 /// The group, as the table in `ops.rs` has it.
 pub(super) const OPERATORS: super::Group = &[
@@ -97,14 +97,12 @@ fn stand_in(m: &mut Machine<'_>, key: Object) -> Result<Object, Error> {
     } else {
         Vec::new()
     };
-    let face = fonts::stand_in(&name);
-    if let Some(id) = m.fonts.built.get(face).copied().flatten() {
+    let face = standard::stand_in(&name);
+    if let Some(id) = m.fonts.built.get(&face).copied() {
         return Ok(Object::dict(id));
     }
-    let id = fonts::dictionary(&mut m.memory, &mut m.fonts, face)?;
-    if let Some(slot) = m.fonts.built.get_mut(face) {
-        *slot = Some(id);
-    }
+    let id = standard::dictionary(&mut m.memory, &mut m.fonts, face)?;
+    m.fonts.built.insert(face, id);
     Ok(Object::dict(id))
 }
 

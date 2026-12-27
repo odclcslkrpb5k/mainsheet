@@ -26,6 +26,7 @@ pub mod number;
 pub mod object;
 mod ops;
 mod outlines;
+mod standard;
 
 pub use graphics::Finished;
 pub use machine::{DOCUMENT_WORK, End, Machine, Progress, Setup};

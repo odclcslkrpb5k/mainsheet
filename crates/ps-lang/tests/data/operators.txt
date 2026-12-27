@@ -403,7 +403,7 @@ nulldevice 0 0 9 9 rectfill showpage 5 ==> 5
 /NoSuchFont-Bold findfont /FontName get ==> /Times-Bold
 /Helvetica findfont 12 scalefont /FontMatrix get 0 get 1000 mul round cvi ==> 12
 /Helvetica findfont [10 0 0 20 0 0] makefont /FontMatrix get 3 get 1000 mul round cvi ==> 20
-/Helvetica findfont /FontBBox get dup xcheck exch exec count ==> true -166.0 -225.0 1000.0 945.0 5
+/Helvetica findfont /FontBBox get dup xcheck exch exec count ==> true -166.0 -225.0 1000.0 931.0 5
 currentfont ==> !invalidfont
 /Courier 10 selectfont currentfont /FontName get rootfont /FontType get ==> /Courier 1
 /Courier 10 selectfont (abc) stringwidth ==> 18.0 0.0
@@ -494,3 +494,14 @@ currenttransfer {1 exch sub} settransfer currenttransfer 0.25 exch exec 0.25 set
 /90ms-RKSJ-V /CMap findresource dup /WMode get exch /CIDSystemInfo get /Ordering get ==> 1 (Japan1)
 /nosuchmap /CMap resourcestatus ==> false
 /CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincidrange <41> <42> endcidrange ==> mark (A) (B) !rangecheck
+--- the fonts that every printer has, as wide as Adobe's
+/Helvetica-BoldOblique 1000 selectfont (5@) stringwidth pop round cvi ==> 1531
+/AvantGarde-Book 1000 selectfont (\(+) stringwidth pop round cvi ==> 975
+/Palatino-Roman 1000 selectfont (\256) stringwidth pop round cvi ==> 605
+/Bookman-DemiItalic findfont /FontInfo get dup /FamilyName get exch /ItalicAngle get ==> (ITC Bookman) -10.0
+/ZapfChancery-MediumItalic findfont /FontName get ==> /ZapfChancery-MediumItalic
+/Helvetica-Narrow-BoldOblique findfont /FontName get ==> /Helvetica-Narrow-BoldOblique
+/ArialNarrow-Bold findfont /FontName get ==> /Helvetica-Narrow-Bold
+/ITCAvantGardeGothic-DemiOblique findfont /FontName get ==> /AvantGarde-DemiOblique
+/NewCenturySchlbk-Italic findfont /CharStrings get length ==> 314
+/Times-Roman findfont /CharStrings get /Gbreve known ==> true

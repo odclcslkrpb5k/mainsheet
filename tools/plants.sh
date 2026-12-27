@@ -858,7 +858,7 @@ plant_ps_image_never_filled_up() {
   sed -i -E 's/^( +)while left > 0 \{$/\1while left > u64::MAX - 1 {/' crates/ps-page/src/lib.rs
 }
 plant_ps_font_box_is_an_array() {
-  sed -i 's/^        ("FontBBox", Object::procedure(bounds)),$/        ("FontBBox", Object::array(bounds)),/' crates/ps-lang/src/fonts.rs
+  sed -i 's/^        ("FontBBox", Object::procedure(bounds)),$/        ("FontBBox", Object::array(bounds)),/' crates/ps-lang/src/standard.rs
 }
 plant_ps_failed_image_goes_on() {
   sed -i '/if matches!(frame, Frame::Image(_)) {/,/^            }$/s/self\.graphics\.page\.end_image();/self.graphics.page.samples(\&[]);/' crates/ps-lang/src/machine.rs
@@ -924,4 +924,8 @@ plant_ps_mask_cut_short_paints() {
 plant_ps_masks_without_end() {
   # A mask is held until its image is there, however large it says that it is.
   sed -i 's/^    if mask\.length() > MAX_MASK {$/    if mask.length() > MAX_MASK << 20 {/' crates/ps-lang/src/ops/image.rs
+}
+plant_ps_widths_of_the_shapes() {
+  # A standard font's glyphs are as wide as the shapes that stand in for Adobe's, and not as Adobe's.
+  sed -i 's/Some(width) if own > 0\.0 \&\& /Some(width) if own < 0.0 \&\& /' crates/ps-lang/src/standard.rs
 }

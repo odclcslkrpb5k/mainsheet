@@ -175,7 +175,7 @@ impl State {
         let internal = memory.new_dict(USER, false)?;
         // The fonts a program defines, in local memory and in global: a category of resources like any other.
         let fonts = [memory.new_dict(USER, false)?, memory.new_dict(USER, true)?];
-        let encodings = crate::fonts::encodings(memory)?;
+        let encodings = crate::standard::encodings(memory)?;
         put(memory, error_info, "newerror", Object::Bool(false))?;
         parameters::constants(memory, system, status)?;
         device::papers(memory, user)?;

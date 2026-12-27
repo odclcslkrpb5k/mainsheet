@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use mainsheet_font::cff;
+use mainsheet_font::{Fuel, cff};
 
 use super::font::{self, entry};
 use super::{cid, file, put, resource};
@@ -13,6 +13,7 @@ use crate::faces::{Face, MAX_FILES};
 use crate::fonts::FACE_KEY;
 use crate::machine::{Done, Halt, Machine};
 use crate::object::{DictId, Object, Part};
+use crate::outlines::{self, Drawn};
 
 /// The key beside [`FACE_KEY`] of the font's file, from which it is read again when it is no longer kept.
 const FILE_KEY: &str = "%file";
@@ -145,12 +146,26 @@ fn dictionary(m: &mut Machine<'_>, face: &Face, name: Object) -> Result<DictId, 
     Ok(font)
 }
 
-/// The CFF font that `holder` says its glyphs are of, if it does.
+/// Glyph `glyph` of the font that `holder` stands for: a standard one, or one that the program has brought.
+pub(super) fn drawn(
+    m: &mut Machine<'_>,
+    holder: DictId,
+    glyph: u16,
+    fuel: &mut Fuel,
+) -> Result<Drawn, Error> {
+    if let Some(face) = face(m, holder)? {
+        return outlines::of_cff(&face, glyph, fuel);
+    }
+    let Some(Object::Int(number)) = entry(m, holder, FACE_KEY)? else {
+        return Err(Error::InvalidFont);
+    };
+    m.fonts.standard(usize::try_from(number).unwrap_or(usize::MAX))?.drawn(glyph, fuel)
+}
+
+/// The CFF font out of the program's file that `holder` says its glyphs are of, if it does.
 pub(super) fn face(m: &mut Machine<'_>, holder: DictId) -> Result<Option<Rc<Face>>, Error> {
     let Some(Object::Int(number)) = entry(m, holder, FACE_KEY)? else { return Ok(None) };
-    let Some(Object::String { part, .. }) = entry(m, holder, FILE_KEY)? else {
-        return m.fonts.face(usize::try_from(number).unwrap_or(usize::MAX)).map(Some);
-    };
+    let Some(Object::String { part, .. }) = entry(m, holder, FILE_KEY)? else { return Ok(None) };
     let number = u32::try_from(number).map_err(|_e| Error::InvalidFont)?;
     if let Some(face) = m.fonts.faces.cffs.get(number) {
         return Ok(Some(face));

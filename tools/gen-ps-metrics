@@ -1,0 +1,43 @@
+#!/usr/bin/env perl
+# Generates fonts/adobe/metrics.txt: how wide the glyphs of the 33 standard text fonts of PostScript printers are, out of
+# Adobe's own metrics files (Adobe-Core35_AFMs-314.tar.gz, fonts/adobe/PROVENANCE), unpacked in the directory given.
+#
+#   tools/gen-ps-metrics DIR > fonts/adobe/metrics.txt
+#
+# First a line for each font: its name, full name and family, its angle, and its box. Then one for each glyph: its name,
+# and its width in each font, in that order, in thousandths of the size.
+use strict; use warnings;
+my $dir = shift or die "usage: tools/gen-ps-metrics DIR\n";
+# As crates/ps-lang/src/fonts.rs has them: four styles of eight families, and the one of the last.
+my @fonts = map { "Helvetica$_" } '', qw(-Bold -Oblique -BoldOblique);
+push @fonts, map { "Times-$_" } qw(Roman Bold Italic BoldItalic);
+push @fonts, map { "Courier$_" } '', qw(-Bold -Oblique -BoldOblique);
+push @fonts, map { "AvantGarde-$_" } qw(Book Demi BookOblique DemiOblique);
+push @fonts, map { "Bookman-$_" } qw(Light Demi LightItalic DemiItalic);
+push @fonts, map { "NewCenturySchlbk-$_" } qw(Roman Bold Italic BoldItalic);
+push @fonts, map { "Palatino-$_" } qw(Roman Bold Italic BoldItalic);
+push @fonts, map { "Helvetica-Narrow$_" } '', qw(-Bold -Oblique -BoldOblique);
+push @fonts, 'ZapfChancery-MediumItalic';
+my (%of, %notices);
+for my $file (glob "$dir/*.afm") {
+  open my $in, '<', $file or die "$file: $!\n";
+  my %font;
+  while (<$in>) {
+    s/\s+$//;
+    $font{$1} = $2 if /^(FontName|FullName|FamilyName|ItalicAngle|FontBBox) (.*)$/;
+    $notices{$1} = 1 if /^Notice (.*)$/;
+    $font{widths}{$2} = $1 if /; WX (\d+) ; N (\S+) ;/;
+  }
+  $of{$font{FontName}} = \%font;
+}
+print "# Made by tools/gen-ps-metrics from Adobe's metrics files: names, angles, boxes and widths are theirs, put together.\n";
+print "# $_\n" for sort keys %notices;
+for my $name (@fonts) {
+  my $f = $of{$name} or die "no $name\n";
+  (my $box = $f->{FontBBox}) =~ s/\s+/ /g;
+  print join("\t", $name, @$f{qw(FullName FamilyName ItalicAngle)}, $box), "\n";
+}
+print "\n";
+for my $glyph (sort keys %{$of{'Times-Roman'}{widths}}) {
+  print join(' ', $glyph, map { $of{$_}{widths}{$glyph} // die "$_: no $glyph\n" } @fonts), "\n";
+}

@@ -1,20 +1,16 @@
 //! Glyphs of the fonts a program shows text with (PostScript Language Reference, §5): drawn once from the font's own
-//! dictionaries, kept, and shown wherever they are wanted. And the fonts that are there without the program's doing.
+//! dictionaries, kept, and shown wherever they are wanted.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use mainsheet_font::cff;
-use mainsheet_font::encoding::Base;
 use mainsheet_ps_page::{Glyph, GlyphId};
 use mainsheet_raster::{Point, Transform};
 
 use crate::error::Error;
-use crate::faces::{Face, Faces};
-use crate::memory::Memory;
-use crate::object::{Access, DictId, NameId, Object};
-use crate::ops::put;
+use crate::faces::Faces;
+use crate::object::{DictId, NameId};
+use crate::standard::Standard;
 
 /// Units of a kept glyph to one unit of what the font's own matrix makes of it: a font of size 1 is one such unit high, and
 /// its glyphs are written with a hundredth of a thousandth of that.
@@ -56,10 +52,13 @@ pub(crate) struct Fonts {
     kept: usize,
     next: u32,
     pub(crate) faces: Faces,
-    own: [Option<Rc<Face>>; FACES.len()],
+    own: BTreeMap<usize, Rc<Standard>>,
     /// The dictionaries of those, once a program has asked for one.
-    pub(crate) built: [Option<DictId>; FACES.len()],
+    pub(crate) built: BTreeMap<usize, DictId>,
 }
+
+/// The key in `Private` that says which face a font of ours is; no program can come upon it by chance.
+pub(crate) const FACE_KEY: &str = "%face";
 
 impl Fonts {
     /// The number of one more font, which was defined with `matrix`.
@@ -94,187 +93,13 @@ impl Fonts {
         shape
     }
 
-    /// The face with that number, read when it is first wanted.
-    pub(crate) fn face(&mut self, number: usize) -> Result<Rc<Face>, Error> {
-        let slot = self.own.get_mut(number).ok_or(Error::InvalidFont)?;
-        if slot.is_none() {
-            let (_, data) = FACES.get(number).ok_or(Error::InvalidFont)?;
-            *slot = Some(Rc::new(
-                cff::Font::parse(Cow::Borrowed(*data)).map_err(|_e| Error::InvalidFont)?,
-            ));
+    /// The standard font with that number, read when it is first wanted.
+    pub(crate) fn standard(&mut self, number: usize) -> Result<Rc<Standard>, Error> {
+        if let Some(font) = self.own.get(&number) {
+            return Ok(Rc::clone(font));
         }
-        slot.clone().ok_or(Error::InvalidFont)
+        let font = Rc::new(Standard::read(number)?);
+        self.own.insert(number, Rc::clone(&font));
+        Ok(font)
     }
-}
-
-/// Our stand-ins for the fonts that every printer has (fonts/foxit/PROVENANCE), by the name of what each stands for: four
-/// styles of three families, regular, bold, italic and both; and two of symbols.
-const FACES: [(&str, &[u8]); 14] = [
-    ("Helvetica", include_bytes!("../../../fonts/foxit/FoxitSans.cff")),
-    ("Helvetica-Bold", include_bytes!("../../../fonts/foxit/FoxitSansBold.cff")),
-    ("Helvetica-Oblique", include_bytes!("../../../fonts/foxit/FoxitSansItalic.cff")),
-    ("Helvetica-BoldOblique", include_bytes!("../../../fonts/foxit/FoxitSansBoldItalic.cff")),
-    ("Times-Roman", include_bytes!("../../../fonts/foxit/FoxitSerif.cff")),
-    ("Times-Bold", include_bytes!("../../../fonts/foxit/FoxitSerifBold.cff")),
-    ("Times-Italic", include_bytes!("../../../fonts/foxit/FoxitSerifItalic.cff")),
-    ("Times-BoldItalic", include_bytes!("../../../fonts/foxit/FoxitSerifBoldItalic.cff")),
-    ("Courier", include_bytes!("../../../fonts/foxit/FoxitFixed.cff")),
-    ("Courier-Bold", include_bytes!("../../../fonts/foxit/FoxitFixedBold.cff")),
-    ("Courier-Oblique", include_bytes!("../../../fonts/foxit/FoxitFixedItalic.cff")),
-    ("Courier-BoldOblique", include_bytes!("../../../fonts/foxit/FoxitFixedBoldItalic.cff")),
-    ("Symbol", include_bytes!("../../../fonts/foxit/FoxitSymbol.cff")),
-    ("ZapfDingbats", include_bytes!("../../../fonts/foxit/FoxitDingbats.cff")),
-];
-
-/// Where a family begins there, and the two of symbols.
-const SANS: usize = 0;
-const SERIF: usize = 4;
-const FIXED: usize = 8;
-const SYMBOL: usize = 12;
-const DINGBATS: usize = 13;
-
-/// The face that stands for the font called `name`: that font, or the one most like it by what names say.
-pub(crate) fn stand_in(name: &[u8]) -> usize {
-    let name = name.to_ascii_lowercase();
-    let says =
-        |words: &[&str]| words.iter().any(|w| name.windows(w.len()).any(|n| n == w.as_bytes()));
-    if says(&["dingbat"]) {
-        return DINGBATS;
-    }
-    if says(&["symbol"]) {
-        return SYMBOL;
-    }
-    let family = if says(&["cour", "mono", "typewriter", "fixed", "cmtt"]) {
-        FIXED
-    } else if says(&[
-        "helv", "arial", "sans", "gothic", "avant", "univers", "futura", "cmss", "swiss",
-    ]) {
-        SANS
-    } else {
-        SERIF
-    };
-    let bold = usize::from(says(&["bold", "demi", "black", "heavy"]));
-    let italic = usize::from(says(&["ital", "obli", "slant"]));
-    family.saturating_add(bold).saturating_add(italic.saturating_mul(2))
-}
-
-/// The key in `Private` that says which face a font of ours is; no program can come upon it by chance.
-pub(crate) const FACE_KEY: &str = "%face";
-
-/// The dictionary of face `number`, as programs expect one of a printer's fonts to be (§5.2): its glyphs are numbers where
-/// those of a program's own font are strings. It lies in global memory, so that no `restore` takes it away.
-pub(crate) fn dictionary(
-    memory: &mut Memory,
-    fonts: &mut Fonts,
-    number: usize,
-) -> Result<DictId, Error> {
-    let face = fonts.face(number)?;
-    let (name, _) = FACES.get(number).ok_or(Error::InvalidFont)?;
-    let integer = |v: usize| Object::Int(i32::try_from(v).unwrap_or(0));
-    let real = |v: f64| Object::Real(crate::number::single(v));
-    let glyphs = memory.new_dict(u32::from(face.glyph_count()), true)?;
-    for (glyph, gid) in face.names() {
-        let key = Object::name(memory.name(glyph)?);
-        memory.put(glyphs, key, Object::Int(gid.into()))?;
-    }
-    put(memory, glyphs, ".notdef", Object::Int(0))?;
-    let base = match number {
-        SYMBOL => Base::Symbol,
-        DINGBATS => Base::ZapfDingbats,
-        _ => Base::Standard,
-    };
-    let encoding = encoding(memory, base)?;
-    let matrix = face.matrix().map(real);
-    let bounds = face.bounds().unwrap_or([-200.0, -300.0, 1200.0, 1000.0]).map(real);
-    let private = memory.new_dict(1, true)?;
-    put(memory, private, FACE_KEY, integer(number))?;
-    let info = memory.new_dict(4, true)?;
-    let family = name.split('-').next().unwrap_or(name);
-    let angle = if name.contains("Oblique") || name.contains("Italic") { -12.0 } else { 0.0 };
-    for (key, text) in [("FullName", *name), ("FamilyName", family)] {
-        let part = memory.string(text.as_bytes(), true)?;
-        put(memory, info, key, Object::string(part))?;
-    }
-    put(memory, info, "ItalicAngle", real(angle))?;
-    put(memory, info, "isFixedPitch", Object::Bool((FIXED..SYMBOL).contains(&number)))?;
-    let font = memory.new_dict(16, true)?;
-    let name = Object::name(memory.name(name.as_bytes())?);
-    let (matrix, bounds) = (memory.array(&matrix, true)?, memory.array(&bounds, true)?);
-    let units = face.matrix();
-    let fid =
-        fonts.define(Transform::new(units[0], units[1], units[2], units[3], units[4], units[5]))?;
-    for (key, value) in [
-        ("FontType", Object::Int(1)),
-        ("PaintType", Object::Int(0)),
-        ("FontName", name),
-        ("FontMatrix", Object::array(matrix)),
-        // A procedure, as it is in every font that is sold: programs execute it to have the four numbers.
-        ("FontBBox", Object::procedure(bounds)),
-        ("Encoding", encoding),
-        ("CharStrings", Object::dict(glyphs)),
-        ("Private", Object::dict(private)),
-        ("FontInfo", Object::dict(info)),
-        ("FID", Object::Font(fid)),
-    ] {
-        put(memory, font, key, value)?;
-    }
-    for dict in [private, info, font] {
-        memory.set_dict_access(dict, Access::ReadOnly)?;
-    }
-    Ok(font)
-}
-
-/// The names of `base` as an array of 256.
-fn encoding(memory: &mut Memory, base: Base) -> Result<Object, Error> {
-    named_array(memory, |code| base.glyph(code))
-}
-
-fn named_array(
-    memory: &mut Memory,
-    of: impl Fn(u8) -> Option<&'static str>,
-) -> Result<Object, Error> {
-    let mut names = Vec::new();
-    for code in 0..=u8::MAX {
-        names.push(Object::name(memory.name(of(code).unwrap_or(".notdef").as_bytes())?));
-    }
-    let part = memory.array(&names, true)?;
-    Ok(Object::Array { part, exec: false, access: Access::ReadOnly, packed: false })
-}
-
-/// The codes of `ISOLatin1Encoding` from 0x90 on that are accents and not controls, as in `StandardEncoding` higher up
-/// (Appendix E.6).
-const LATIN_ACCENTS: [&str; 16] = [
-    "dotlessi",
-    "grave",
-    "acute",
-    "circumflex",
-    "tilde",
-    "macron",
-    "breve",
-    "dotaccent",
-    "dieresis",
-    ".notdef",
-    "ring",
-    "cedilla",
-    ".notdef",
-    "hungarumlaut",
-    "ogonek",
-    "caron",
-];
-
-/// The two encodings that every program finds in `systemdict`.
-pub(crate) fn encodings(memory: &mut Memory) -> Result<[(&'static str, Object); 2], Error> {
-    let latin = |code: u8| match code {
-        b'\'' => Some("quoteright"),
-        b'`' => Some("quoteleft"),
-        b'-' => Some("minus"),
-        0x90..=0x9F => LATIN_ACCENTS.get(usize::from(code.saturating_sub(0x90))).copied(),
-        0xAD => Some("hyphen"),
-        0xA0 => Some("space"),
-        // From there on it is the usual Latin alphabet, which Windows has too; but not its own additions below.
-        0x20..=0x7E | 0xA1..=0xFF => Base::WinAnsi.glyph(code),
-        _ => None,
-    };
-    let standard = encoding(memory, Base::Standard)?;
-    Ok([("StandardEncoding", standard), ("ISOLatin1Encoding", named_array(memory, latin)?)])
 }

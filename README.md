@@ -25,11 +25,13 @@ PostScript and EPS (2026-12-27):
 - **A PostScript file is a program, so it is run**, by a second confined process that can do no more than the first: it
   has no files, no clock and no way out, a fixed heap, and an allowance of work for each page and for the document. It
   writes every page as a small PDF of one page, and the renderer that PDF has draws that.
-- **765 of some 820 pages from 391 real files agree with Ghostscript's**, 18 nearly, and 21 differ, ten of
+- **766 of some 820 pages from 391 real files agree with Ghostscript's**, 20 nearly, and 18 differ, ten of
   them for Asian fonts that we have a stand-in for and it had not. The files are by dvips, Illustrator,
   Acrobat, FrameMaker, gnuplot and others. The first page takes 38 ms in the middle, from the command to a finished image.
 - **Fonts of every kind that programs bring**: Type 1, Type 3, TrueType, CFF, and those of Chinese, Japanese and Korean
   text with their character maps, across and down the page; such a font that is only named is stood in for.
+- The 35 fonts that every PostScript printer has are there: TeX Gyre's shapes, each glyph as wide as Adobe's own metrics
+  say.
 - Colours by CIE's measures are taken for the screen's.
 
 Stand-in fonts (2026-12-24):
