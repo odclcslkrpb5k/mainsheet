@@ -396,3 +396,44 @@ userdict /legal known currentpagedevice /PageSize get letter ==> true [612.0 792
 currentpagedevice /EndPage get type ==> arraytype
 nulldevice 0 0 9 9 rectfill showpage 5 ==> 5
 [/Title (a) /DOCINFO pdfmark 1 ==> 1
+--- fonts
+/Times-Roman findfont type ==> dicttype
+/Times-Roman findfont /FontName get /Courier findfont /FontType get ==> /Times-Roman 1
+/Times-Roman findfont dup /CharStrings get /A known exch /Encoding get 65 get ==> true /A
+/NoSuchFont-Bold findfont /FontName get ==> /Times-Bold
+/Helvetica findfont 12 scalefont /FontMatrix get 0 get 1000 mul round cvi ==> 12
+/Helvetica findfont [10 0 0 20 0 0] makefont /FontMatrix get 3 get 1000 mul round cvi ==> 20
+currentfont ==> !invalidfont
+/Courier 10 selectfont currentfont /FontName get rootfont /FontType get ==> /Courier 1
+/Courier 10 selectfont (abc) stringwidth ==> 18.0 0.0
+/Courier findfont 10 scalefont setfont 0 0 moveto (abc) show currentpoint ==> 18.0 0.0
+/Courier 10 selectfont () stringwidth ==> 0.0 0.0
+/Courier 10 selectfont 0 0 moveto 1 2 (abc) ashow currentpoint ==> 21.0 6.0
+/Courier 10 selectfont 0 0 moveto 5 0 98 (abcb) widthshow currentpoint ==> 34.0 0.0
+/Courier 10 selectfont 0 0 moveto 5 0 98 1 1 (abcb) awidthshow currentpoint ==> 38.0 4.0
+/Courier 10 selectfont 0 0 moveto (abc) [1 2 3] xshow currentpoint ==> 6.0 0.0
+/Courier 10 selectfont 0 0 moveto (abc) [1 2 3] yshow currentpoint ==> 0.0 6.0
+/Courier 10 selectfont 0 0 moveto (ab) [1 2 3 4] xyshow currentpoint ==> 4.0 6.0
+/Courier 10 selectfont 0 0 moveto (ab) [1] xshow ==> (ab) [1] !rangecheck
+/Courier 10 selectfont 0 0 moveto {} (ab) kshow ==> 97 98
+/Courier 10 selectfont 0 0 moveto {2 copy pop pop pop} (abc) kshow currentpoint ==> 97 98 18.0 0.0
+/Courier 10 selectfont {} (ab) cshow ==> 97 6.0 0.0 98 6.0 0.0
+/Courier 10 selectfont 0 0 moveto /a glyphshow currentpoint ==> 6.0 0.0
+/Courier 10 selectfont (abc) show ==> (abc) !nocurrentpoint
+0 0 moveto (abc) show ==> (abc) !invalidfont
+/Courier 100 selectfont 0 0 moveto (H) false charpath pathbbox 4 1 roll pop pop pop 50 gt ==> true
+/Courier 100 selectfont 0 0 moveto (H) false charpath currentpoint ==> 60.0 0.0
+/Courier 10 selectfont 90 rotate 0 0 moveto (abc) show currentpoint 2 {round cvi 2 1 roll} repeat ==> 18 0
+/x 3 dict dup /FontType 3 put definefont ==> /x dict:1 !invalidfont
+/x 5 definefont ==> /x 5 !typecheck
+/x 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def /BuildChar {exch pop 50 mul 0 setcharwidth} def end definefont setfont (\001\002) stringwidth ==> 150.0 0.0
+/x 8 dict dup begin /FontType 3 def /FontMatrix [.1 0 0 .1 0 0] def /Encoding 256 array def /BuildChar {pop pop 50 0 0 0 9 9 setcachedevice /n n 1 add def} def end definefont 10 scalefont setfont /n 0 def 0 0 moveto (aaab) show n currentpoint ==> 2 200.0 0.0
+/x 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding StandardEncoding def /BuildGlyph {/g exch def pop 5 0 setcharwidth} def end definefont setfont 0 0 moveto (A) show g ==> /A
+/x 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding StandardEncoding def /BuildChar {pop pop 1 0 div} def end definefont setfont 0 0 moveto {(A) show} stopped currentpoint gsave grestore ==> 1 0 true 0.0 0.0
+0 0 0 0 0 0 setcachedevice ==> 0 0 0 0 0 0 !undefined
+/a /Courier findfont definefont pop FontDirectory /a known /a undefinefont FontDirectory /a known ==> true false
+save /b /Courier findfont definefont pop restore FontDirectory /b known ==> false
+/Font /Category findresource type /Times-Roman /Font findresource /FontName get ==> dicttype /Times-Roman
+StandardEncoding 39 get ISOLatin1Encoding 39 get ISOLatin1Encoding 233 get StandardEncoding length ==> /quoteright /quoteright /eacute 256
+/ISOLatin1Encoding findencoding 65 get ==> /A
+1183615869 internaldict type 5 internaldict ==> dicttype 5 !invalidaccess

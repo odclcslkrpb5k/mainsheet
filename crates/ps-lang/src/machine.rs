@@ -13,11 +13,13 @@ use mainsheet_raster::Transform;
 
 use crate::error::Error;
 use crate::files::{DOCUMENT, Files, More};
+use crate::fonts::Fonts;
 use crate::graphics::{Finished, Graphics};
 use crate::lexer::{self, Ahead, Word};
 use crate::memory::Memory;
 use crate::number;
 use crate::object::{DictId, FileId, NameId, Object, OpId, Part};
+use crate::ops::show::Showing;
 use crate::ops::{self, State};
 
 /// The most operands, dictionaries open, things under way, and braces in braces (docs/plan-postscript.md §5).
@@ -153,6 +155,10 @@ pub(crate) enum Frame {
     },
     /// `pathforall`.
     Walk(Box<Walk>),
+    /// `show`, `stringwidth` and their like.
+    Show(Box<Showing>),
+    /// The end of a font's own procedure for a glyph.
+    Built,
     /// An operator to be called once more, with what it asked for.
     Again(OpId),
     /// The string on the stack is for this file.
@@ -175,6 +181,7 @@ impl Frame {
     pub(crate) fn holds(&self) -> Vec<Object> {
         let one = match self {
             Self::Walk(walk) => return walk.procedures.map(Object::array).to_vec(),
+            Self::Show(showing) => return showing.holds(),
             Self::Procedure { part, .. } => Some(Object::array(*part)),
             Self::Repeat { body, .. }
             | Self::Loop { body }
@@ -182,7 +189,9 @@ impl Frame {
             | Self::CountReal { body, .. } => Some(Object::array(*body)),
             Self::Each { of, .. } => Some(*of),
             Self::One(object) => Some(*object),
-            Self::File { .. } | Self::Stopped | Self::Again(_) | Self::Give(_) => None,
+            Self::File { .. } | Self::Stopped | Self::Built | Self::Again(_) | Self::Give(_) => {
+                None
+            }
         };
         one.into_iter().collect()
     }
@@ -197,6 +206,8 @@ impl Frame {
             | Self::CountReal { .. }
             | Self::Each { .. }
             | Self::Walk(_)
+            | Self::Show(_)
+            | Self::Built
             | Self::One(_)
             | Self::Stopped
             | Self::Again(_) => None,
@@ -278,6 +289,7 @@ pub struct Machine<'d> {
     pub(crate) frames: Vec<Frame>,
     pub(crate) state: State,
     pub(crate) graphics: Graphics<'d>,
+    pub(crate) fonts: Fonts,
     /// Units spent on this page, on decoding for it, and on everything before.
     page_work: u64,
     page_decoding: u64,
@@ -346,6 +358,7 @@ impl<'d> Machine<'d> {
             frames: vec![Frame::File { id: DOCUMENT, building: None }],
             state,
             graphics,
+            fonts: Fonts::default(),
             page_work: 0,
             page_decoding: 0,
             before: 0,
@@ -499,6 +512,14 @@ impl<'d> Machine<'d> {
                 let op = *op;
                 self.frames.pop();
                 self.operate(op)
+            }
+            Frame::Show(_) => match self.frames.pop() {
+                Some(Frame::Show(showing)) => ops::show::step(self, showing),
+                _ => Ok(()),
+            },
+            Frame::Built => {
+                self.frames.pop();
+                ops::show::built(self)
             }
             Frame::Give(id) => {
                 let id = *id;
@@ -881,6 +902,9 @@ impl<'d> Machine<'d> {
     /// Goes back to the last `stopped`; the end, if there is none.
     fn stop(&mut self) -> Option<End> {
         while let Some(frame) = self.frames.pop() {
+            if matches!(frame, Frame::Built) {
+                self.graphics.abandon();
+            }
             if matches!(frame, Frame::Stopped) {
                 return match self.operands.push(Object::Bool(true)) {
                     Ok(()) => None,

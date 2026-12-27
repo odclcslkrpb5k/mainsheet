@@ -1823,7 +1823,7 @@ DEALINGS IN THE FONT SOFTWARE.
    END OF TERMS AND CONDITIONS
 ```
 
-### PDFium's stand-in fonts (Foxit Software Inc.), bundled in mainsheet-pdf-render for fonts documents do not embed
+### PDFium's stand-in fonts (Foxit Software Inc.), bundled in mainsheet-pdf-render and mainsheet-ps-run for fonts documents do not embed
 
 ```text
 // Copyright 2014 The PDFium Authors

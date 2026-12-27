@@ -157,6 +157,29 @@ fn a_page_shows_what_was_painted() {
         ),
         ("0 0 40 40 rectclip 20 20 60 60 rectclip clippath fill", vec![(1, 1)]),
         ("<< /Install {0.5 setgray} >> setpagedevice 0 0 s", vec![]),
+        // A font of squares, drawn once and shown three times: twice in a row, and larger, in the colour of the text.
+        (
+            "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def /c 1 array dup 0 0 put def \
+             /BuildChar {pop begin c 0 get 0 ne {stop} if c 0 1 put 1 0 0 0 1 1 setcachedevice 0.5 setgray 0 0 1 1 rectfill end} \
+             def end definefont pop /f 20 selectfont 0 0 moveto (aa) show 60 60 moveto /f 40 selectfont (a) show",
+            vec![(0, 0), (1, 0), (3, 3), (3, 4), (4, 3), (4, 4)],
+        ),
+        // With `setcharwidth` it is drawn anew each time, in colours of its own.
+        (
+            "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+             /BuildChar {exch pop 1 0 setcharwidth 97 sub setgray 0 0 1 1 rectfill} def end definefont pop \
+             /f 20 selectfont 0.5 setgray 0 0 moveto (aba) show",
+            vec![(0, 0), (2, 0)],
+        ),
+        // One whose procedure fails halfway leaves the page and the state as they were.
+        (
+            "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+             /BuildChar {pop pop 1 0 0 0 1 1 setcachedevice 0 0 9 9 rectfill gsave 5 5 scale nosuch} def end \
+             definefont pop /f 20 selectfont 0 0 moveto {(a) show} stopped pop 2 2 s",
+            vec![(2, 2)],
+        ),
+        // Letters as a clip.
+        ("/ZapfDingbats 150 selectfont -10 5 moveto (n) false charpath clip 2 2 s", vec![(2, 2)]),
         (
             "0 0 moveto 100 0 lineto 100 100 lineto 0 100 lineto closepath 20 20 moveto 80 20 lineto 80 80 lineto 20 80 \
           lineto closepath 40 40 20 20 rectclip eofill 2 2 s",

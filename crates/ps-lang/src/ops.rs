@@ -13,12 +13,14 @@ mod convert;
 mod data;
 mod device;
 mod file;
+mod font;
 mod gstate;
 mod matrix;
 mod paint;
 mod parameters;
 pub(crate) mod path;
 mod resource;
+pub(crate) mod show;
 mod stack;
 mod userpath;
 
@@ -33,7 +35,7 @@ pub(crate) type Act = for<'m, 'd> fn(&'m mut Machine<'d>) -> Done;
 /// A group of operators.
 type Group = &'static [(&'static str, Act)];
 
-const GROUPS: [Group; 15] = [
+const GROUPS: [Group; 17] = [
     stack::OPERATORS,
     arithmetic::OPERATORS,
     compare::OPERATORS,
@@ -49,6 +51,8 @@ const GROUPS: [Group; 15] = [
     paint::OPERATORS,
     userpath::OPERATORS,
     device::OPERATORS,
+    font::OPERATORS,
+    show::OPERATORS,
 ];
 
 /// The names of all operators. Those that begin with `%` are for the machine's own use, and in no dictionary.
@@ -88,6 +92,8 @@ pub(crate) struct State {
     pub(crate) system: DictId,
     pub(crate) error_dict: DictId,
     pub(crate) error_info: DictId,
+    /// What Type 1 fonts keep between them (`internaldict`).
+    pub(crate) internal: DictId,
     /// `setglobal` and `setpacking`.
     pub(crate) global: bool,
     pub(crate) packing: bool,
@@ -151,6 +157,10 @@ impl State {
         for other in ["handleerror", "timeout", "interrupt"] {
             put(memory, error_dict, other, nothing)?;
         }
+        let internal = memory.new_dict(USER, false)?;
+        // The fonts a program defines, in local memory and in global: a category of resources like any other.
+        let fonts = [memory.new_dict(USER, false)?, memory.new_dict(USER, true)?];
+        let encodings = crate::fonts::encodings(memory)?;
         put(memory, error_info, "newerror", Object::Bool(false))?;
         parameters::constants(memory, system, status)?;
         device::papers(memory, user)?;
@@ -158,6 +168,7 @@ impl State {
             system,
             error_dict,
             error_info,
+            internal,
             global: false,
             packing: false,
             seed: 1,
@@ -179,6 +190,20 @@ impl State {
         for (name, dict) in ours {
             put(memory, system, name, Object::dict(dict))?;
         }
+        let [own, shared] = fonts.map(Object::dict);
+        put(memory, system, "FontDirectory", own)?;
+        for name in ["GlobalFontDirectory", "SharedFontDirectory"] {
+            put(memory, system, name, shared)?;
+        }
+        put(memory, resources, font::FONT, own)?;
+        put(memory, global_resources, font::FONT, shared)?;
+        // Encodings are resources too.
+        let known = memory.new_dict(USER, true)?;
+        for (name, encoding) in encodings {
+            put(memory, system, name, encoding)?;
+            put(memory, known, name, encoding)?;
+        }
+        put(memory, global_resources, "Encoding", Object::dict(known))?;
         memory.set_founding(false);
         put(memory, system, "systemdict", Object::dict(system))?;
         put(memory, system, "globaldict", Object::dict(global))?;

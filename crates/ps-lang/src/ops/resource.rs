@@ -15,19 +15,16 @@ pub(super) const OPERATORS: super::Group = &[
         let category = m.pop_key()?;
         let value = m.pop()?;
         let key = m.pop_key()?;
-        let instances =
-            instances(m, category, m.state.global, true)?.ok_or(Error::UndefinedResource)?;
-        m.memory.put(instances, key, value)?;
+        if is_font(m, category)? {
+            super::font::define(m, key, value)?;
+        } else {
+            put_in(m, category, key, value)?;
+        }
         m.push(value)
     }),
     ("undefineresource", |m| {
         let (category, key) = (m.pop_key()?, m.pop_key()?);
-        for global in [false, true] {
-            if let Some(instances) = instances(m, category, global, false)? {
-                m.memory.remove(instances, key)?;
-            }
-        }
-        Ok(())
+        remove_from(m, category, key)
     }),
     ("resourcestatus", |m| {
         let (category, key) = (m.pop_key()?, m.pop_key()?);
@@ -73,12 +70,59 @@ fn end_list(m: &mut Machine<'_>) -> Done {
     Ok(())
 }
 
+fn is_font(m: &mut Machine<'_>, category: Object) -> Result<bool, Error> {
+    Ok(category == Object::name(m.memory.name(super::font::FONT.as_bytes())?))
+}
+
+fn put_in(m: &mut Machine<'_>, category: Object, key: Object, value: Object) -> Done {
+    let instances =
+        instances(m, category, m.state.global, true)?.ok_or(Error::UndefinedResource)?;
+    Ok(m.memory.put(instances, key, value)?)
+}
+
+fn remove_from(m: &mut Machine<'_>, category: Object, key: Object) -> Done {
+    for global in [false, true] {
+        if let Some(instances) = instances(m, category, global, false)? {
+            m.memory.remove(instances, key)?;
+        }
+    }
+    Ok(())
+}
+
+/// Notes `value` as the program's resource `key` of `category`.
+pub(super) fn define(m: &mut Machine<'_>, category: &str, key: Object, value: Object) -> Done {
+    let category = Object::name(m.memory.name(category.as_bytes())?);
+    put_in(m, category, key, value)
+}
+
+pub(super) fn undefine(m: &mut Machine<'_>, category: &str, key: Object) -> Done {
+    let category = Object::name(m.memory.name(category.as_bytes())?);
+    remove_from(m, category, key)
+}
+
+/// The resource `key` of `category`, if the program has defined it, or it is an encoding.
+pub(super) fn find_in(
+    m: &mut Machine<'_>,
+    category: &str,
+    key: Object,
+) -> Result<Option<Object>, Error> {
+    let category = Object::name(m.memory.name(category.as_bytes())?);
+    own(m, category, key)
+}
+
 /// The resource `key` of `category`: the program's own first.
 pub(crate) fn find(
     m: &mut Machine<'_>,
     category: Object,
     key: Object,
 ) -> Result<Option<Object>, Error> {
+    match own(m, category, key)? {
+        Some(found) => Ok(Some(found)),
+        None => built_in(m, category, key),
+    }
+}
+
+fn own(m: &mut Machine<'_>, category: Object, key: Object) -> Result<Option<Object>, Error> {
     for global in [false, true] {
         if let Some(instances) = instances(m, category, global, false)?
             && let Some(found) = m.memory.get(instances, key)
@@ -86,7 +130,7 @@ pub(crate) fn find(
             return Ok(Some(found));
         }
     }
-    built_in(m, category, key)
+    Ok(None)
 }
 
 /// The dictionary of `category`, in local memory or global; made if it is to be there.
@@ -142,6 +186,9 @@ const FILTERS: [&[u8]; 9] = [
 /// What there is without the program's doing: a set of procedures for reading character maps, and that there are
 /// categories and filters at all.
 fn built_in(m: &mut Machine<'_>, category: Object, key: Object) -> Result<Option<Object>, Error> {
+    if is_font(m, category)? {
+        return super::font::stand_in(m, key).map(Some);
+    }
     let (Object::Name { id: category, .. }, Object::Name { id: key, .. }) = (category, key) else {
         return Ok(None);
     };

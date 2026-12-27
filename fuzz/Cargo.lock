@@ -165,6 +165,7 @@ dependencies = [
 name = "mainsheet-ps-lang"
 version = "0.1.0"
 dependencies = [
+ "mainsheet-font",
  "mainsheet-ps-page",
  "mainsheet-raster",
 ]

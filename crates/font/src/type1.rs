@@ -7,6 +7,7 @@
 //! the limits of the format: an argument stack of [`MAX_STACK`], subroutines nested at most
 //! [`MAX_SUBR_DEPTH`] deep, and accents (`seac`) one level only.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::encoding::Base;
@@ -44,6 +45,48 @@ fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
         r = u16::from(c).wrapping_add(r).wrapping_mul(C1).wrapping_add(C2);
     }
     out
+}
+
+/// Decrypts a charstring or subroutine whose first `skip` bytes say nothing; with `None`, for a `lenIV` of -1, it is not
+/// encrypted.
+#[must_use]
+pub fn charstring(data: &[u8], skip: Option<usize>) -> Cow<'_, [u8]> {
+    match skip {
+        Some(skip) => Cow::Owned(decrypt(data, CHARSTRING_KEY, skip)),
+        None => Cow::Borrowed(data),
+    }
+}
+
+/// What a glyph's program calls for, decrypted: a font file that was parsed, or one that a PostScript program has built
+/// from dictionaries.
+pub trait Charstrings {
+    fn subroutine(&self, index: usize) -> Option<Cow<'_, [u8]>>;
+    /// The program of the glyph called `name`.
+    fn named(&self, name: &[u8]) -> Option<Cow<'_, [u8]>>;
+}
+
+/// A glyph as its program draws it, in glyph units.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawn {
+    pub outline: Outline,
+    /// How far the next one is from it.
+    pub advance: Point,
+}
+
+/// Runs `program`, a glyph of `font`, with `weights` as each master's share, for a multiple-master font.
+///
+/// # Errors
+/// [`Error::TooDeep`], [`Error::Exhausted`] or [`Error::Malformed`].
+pub fn draw(
+    font: &impl Charstrings,
+    program: &[u8],
+    weights: &[f64],
+    fuel: &mut Fuel,
+) -> Result<Drawn, Error> {
+    let mut m = Machine { weights: weights.to_vec(), ..Machine::default() };
+    glyph(font, program, fuel, &mut m, true)?;
+    m.close();
+    Ok(Drawn { outline: Outline { ops: m.ops }, advance: Point::new(m.width, m.rise) })
 }
 
 /// A parsed Type 1 font.
@@ -270,10 +313,7 @@ impl Font {
         weights: &[f64],
         fuel: &mut Fuel,
     ) -> Result<Outline, Error> {
-        let mut m = Machine { weights: weights.to_vec(), ..Machine::default() };
-        self.glyph(index, fuel, &mut m, true)?;
-        m.close();
-        Ok(Outline { ops: m.ops })
+        Ok(draw(self, self.program(index)?, weights, fuel)?.outline)
     }
 
     /// The advance of charstring `index`, in glyph units: read no further than the operator
@@ -291,43 +331,54 @@ impl Font {
     /// As [`Font::outline`].
     pub fn advance_at(&self, index: u16, weights: &[f64], fuel: &mut Fuel) -> Result<f64, Error> {
         let mut m = Machine { weights: weights.to_vec(), only_width: true, ..Machine::default() };
-        self.glyph(index, fuel, &mut m, false)?;
+        glyph(self, self.program(index)?, fuel, &mut m, false)?;
         Ok(m.width)
     }
 
-    fn glyph(
-        &self,
-        index: u16,
-        fuel: &mut Fuel,
-        m: &mut Machine,
-        accents: bool,
-    ) -> Result<(), Error> {
+    fn program(&self, index: u16) -> Result<&[u8], Error> {
         let range = *self.charstrings.get(usize::from(index)).ok_or(Error::Malformed)?;
-        let code = self.charstring(range).ok_or(Error::Truncated)?;
-        match m.run(self, code, 0, fuel)? {
-            End::Done => Ok(()),
-            End::Seac { asb, dx, dy, base, accent } if accents => {
-                let find = |code: u8| {
-                    Base::Standard.glyph(code).and_then(|n| self.glyph_by_name(n.as_bytes()))
-                };
-                let (Some(b), Some(a)) = (find(base), find(accent)) else { return Ok(()) };
-                let mut base_m = Machine { weights: m.weights.clone(), ..Machine::default() };
-                self.glyph(b, fuel, &mut base_m, false)?;
-                base_m.close();
-                // The accent's origin goes to (adx - asb, ady) from the base's (as FreeType).
-                let mut accent_m = Machine {
-                    offset: Point::new(dx - asb, dy),
-                    weights: m.weights.clone(),
-                    ..Machine::default()
-                };
-                self.glyph(a, fuel, &mut accent_m, false)?;
-                accent_m.close();
-                m.ops.extend(base_m.ops);
-                m.ops.extend(accent_m.ops);
-                Ok(())
-            }
-            End::Seac { .. } => Err(Error::TooDeep),
+        self.charstring(range).ok_or(Error::Truncated)
+    }
+}
+
+impl Charstrings for Font {
+    fn subroutine(&self, index: usize) -> Option<Cow<'_, [u8]>> {
+        self.charstring(*self.subrs.get(index)?).map(Cow::Borrowed)
+    }
+
+    fn named(&self, name: &[u8]) -> Option<Cow<'_, [u8]>> {
+        self.program(self.glyph_by_name(name)?).ok().map(Cow::Borrowed)
+    }
+}
+
+fn glyph<F: Charstrings>(
+    font: &F,
+    program: &[u8],
+    fuel: &mut Fuel,
+    m: &mut Machine,
+    accents: bool,
+) -> Result<(), Error> {
+    match m.run(font, program, 0, fuel)? {
+        End::Done => Ok(()),
+        End::Seac { asb, dx, dy, base, accent } if accents => {
+            let find = |code: u8| font.named(Base::Standard.glyph(code)?.as_bytes());
+            let (Some(b), Some(a)) = (find(base), find(accent)) else { return Ok(()) };
+            let mut base_m = Machine { weights: m.weights.clone(), ..Machine::default() };
+            glyph(font, &b, fuel, &mut base_m, false)?;
+            base_m.close();
+            // The accent's origin goes to (adx - asb, ady) from the base's (as FreeType).
+            let mut accent_m = Machine {
+                offset: Point::new(dx - asb, dy),
+                weights: m.weights.clone(),
+                ..Machine::default()
+            };
+            glyph(font, &a, fuel, &mut accent_m, false)?;
+            accent_m.close();
+            m.ops.extend(base_m.ops);
+            m.ops.extend(accent_m.ops);
+            Ok(())
         }
+        End::Seac { .. } => Err(Error::TooDeep),
     }
 }
 
@@ -410,9 +461,9 @@ fn read_subrs(private: &[u8]) -> Vec<(usize, usize)> {
     out
 }
 
-type Charstrings = (Vec<(usize, usize)>, BTreeMap<Vec<u8>, usize>);
+type Ranges = (Vec<(usize, usize)>, BTreeMap<Vec<u8>, usize>);
 
-fn read_charstrings(private: &[u8]) -> Result<Charstrings, Error> {
+fn read_charstrings(private: &[u8]) -> Result<Ranges, Error> {
     let mut ranges = Vec::new();
     let mut names = BTreeMap::new();
     let mut at = after(private, b"/CharStrings").ok_or(Error::Malformed)?;
@@ -476,6 +527,8 @@ struct Machine {
     /// Each master design's share, for a multiple-master font.
     weights: Vec<f64>,
     width: f64,
+    /// The advance's other half, of a font set downwards.
+    rise: f64,
     /// Stop once the width is known.
     only_width: bool,
 }
@@ -552,7 +605,13 @@ impl Machine {
     }
 
     #[expect(clippy::too_many_lines, reason = "one interpreter: the operators side by side")]
-    fn run(&mut self, font: &Font, code: &[u8], depth: u32, fuel: &mut Fuel) -> Result<End, Error> {
+    fn run<F: Charstrings>(
+        &mut self,
+        font: &F,
+        code: &[u8],
+        depth: u32,
+        fuel: &mut Fuel,
+    ) -> Result<End, Error> {
         if depth > MAX_SUBR_DEPTH {
             return Err(Error::TooDeep);
         }
@@ -613,10 +672,13 @@ impl Machine {
                 10 => {
                     let i = self.pop()?;
                     let index = usize::try_from(int_of(i)).map_err(|_e| Error::Malformed)?;
-                    let range = *font.subrs.get(index).ok_or(Error::Malformed)?;
-                    let sub = font.charstring(range).ok_or(Error::Truncated)?;
+                    let sub = font.subroutine(index).ok_or(Error::Malformed)?;
+                    // One that had to be decrypted for this took as long as it is.
+                    if matches!(sub, Cow::Owned(_)) {
+                        fuel.spend_usize(sub.len())?;
+                    }
                     if let End::Seac { asb, dx, dy, base, accent } =
-                        self.run(font, sub, depth.saturating_add(1), fuel)?
+                        self.run(font, &sub, depth.saturating_add(1), fuel)?
                     {
                         return Ok(End::Seac { asb, dx, dy, base, accent });
                     }
@@ -680,10 +742,11 @@ impl Machine {
                 });
             }
             7 => {
-                let [sbx, sby, wx, _wy] = self.args()?;
+                let [sbx, sby, wx, wy] = self.args()?;
                 self.x = sbx;
                 self.y = sby;
                 self.width = wx;
+                self.rise = wy;
                 self.ended |= self.only_width;
             }
             12 => {

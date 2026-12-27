@@ -16,6 +16,7 @@
 pub mod decode;
 pub mod error;
 mod files;
+mod fonts;
 mod graphics;
 pub mod lexer;
 mod machine;

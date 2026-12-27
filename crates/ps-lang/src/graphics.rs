@@ -9,6 +9,7 @@ use mainsheet_ps_page::{
 use mainsheet_raster::{Path, Point, Transform};
 
 use crate::error::Error;
+use crate::fonts::{Key, Shape};
 use crate::object::{DictId, Object};
 
 /// The most graphics states saved by `gsave` and `save`, and clips by `clipsave` (docs/plan-postscript.md §5).
@@ -85,6 +86,7 @@ pub(crate) struct Look {
     pub(crate) clips: Vec<Clip>,
     pub(crate) colour: Colour,
     pub(crate) pen: Pen,
+    pub(crate) font: Option<DictId>,
     pub(crate) kept: Rc<[Object; KEPT_OBJECTS]>,
     /// The parameters of the page device, and what they come to.
     pub(crate) device: DictId,
@@ -99,6 +101,41 @@ pub struct Finished {
     /// Its length in bytes.
     pub length: u64,
     pub sheet: Sheet,
+}
+
+/// A glyph that a font's own procedure is drawing (`ops/show.rs`).
+#[derive(Debug)]
+pub(crate) struct Building {
+    /// The font's number, and which glyph of it.
+    pub(crate) font: u32,
+    pub(crate) key: Key,
+    /// Whether it is to be seen, and not only measured.
+    pub(crate) is_drawn: bool,
+    /// The procedure has said `setcachedevice`: what it draws is the glyph, and kept.
+    pub(crate) is_kept: bool,
+    /// How far the next glyph is from it, in the font's own space.
+    pub(crate) advance: Point,
+    /// The font's matrix, at its size.
+    pub(crate) own: Transform,
+    /// The graphics state to come back to, and how many were saved by then.
+    pub(crate) look: Option<Look>,
+    pub(crate) depth: usize,
+}
+
+impl Building {
+    pub(crate) fn new(font: u32, key: Key, is_drawn: bool) -> Self {
+        let own = Transform::IDENTITY;
+        Self {
+            font,
+            key,
+            is_drawn,
+            is_kept: false,
+            advance: Point::default(),
+            own,
+            look: None,
+            depth: 0,
+        }
+    }
 }
 
 /// What becomes of the drawing when the program goes on.
@@ -126,6 +163,9 @@ pub(crate) struct Graphics<'d> {
     turn: Turn,
     /// The current path and its box, while one of an operand is in their place.
     pub(crate) aside: Option<(Rc<Counted>, Option<[f64; 4]>)>,
+    /// Glyphs that procedures are drawing, one within the other; and the advance of the last one, in user space.
+    pub(crate) building: Vec<Building>,
+    pub(crate) built: Point,
     then: Option<Then>,
 }
 
@@ -164,6 +204,7 @@ impl<'d> Graphics<'d> {
             clips: Vec::new(),
             colour: Colour::Gray(0.0),
             pen: Pen::default(),
+            font: None,
             kept,
             device,
             sheet,
@@ -180,6 +221,8 @@ impl<'d> Graphics<'d> {
             is_fixed,
             turn: sheet.turn,
             aside: None,
+            building: Vec::new(),
+            built: Point::default(),
             then: None,
         })
     }
@@ -227,6 +270,29 @@ impl<'d> Graphics<'d> {
             if let Some((look, _)) = self.saved.pop() {
                 self.look = look;
             }
+        }
+    }
+
+    /// How many states are saved.
+    pub(crate) fn depth(&self) -> usize {
+        self.saved.len()
+    }
+
+    /// Back to `look`, and to as many saved states as there were with it.
+    pub(crate) fn come_back(&mut self, look: Option<Look>, depth: usize) {
+        self.saved.truncate(depth);
+        if let Some(look) = look {
+            self.look = look;
+        }
+    }
+
+    /// Gives up the glyph that a procedure was drawing, which has failed.
+    pub(crate) fn abandon(&mut self) {
+        if let Some(building) = self.building.pop() {
+            if building.is_kept {
+                self.page.end_glyph();
+            }
+            self.come_back(building.look, building.depth);
         }
     }
 
@@ -316,6 +382,13 @@ impl<'d> Graphics<'d> {
         if !self.look.nowhere {
             let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
             self.page.stroke(path, &self.look.pen, matrix, ink);
+        }
+    }
+
+    pub(crate) fn show(&mut self, shape: &Shape, matrix: &Transform) {
+        if !self.look.nowhere {
+            let ink = Ink { colour: self.look.colour, clip: &self.look.clip };
+            self.page.show(shape.id, &shape.glyph, crate::fonts::EM, matrix, ink);
         }
     }
 

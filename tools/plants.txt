@@ -259,3 +259,5 @@ made_page_of_any_kind|tests|a_made_page_is_trusted_no_further_than_a_document
 program_run_to_its_end_at_once|a program's pages (under Xvfb)|at the first page the title is
 eps_box_not_believed|tests|comments_say_how_large_a_page_is
 wrapping_judged_differently|tests|a_file_is_judged_alike_everywhere
+ps_failed_glyph_not_given_up|tests|a_page_shows_what_was_painted
+ps_letters_of_one_size|tests|a_page_shows_what_was_painted

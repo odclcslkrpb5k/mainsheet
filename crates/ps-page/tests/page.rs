@@ -6,7 +6,8 @@ use mainsheet_color::cmyk_to_rgb;
 use mainsheet_pdf_interp::{Options, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 use mainsheet_ps_page::{
-    Clip, ClipStep, Colour, Counted, Full, Ink, Ledger, Page, Paper, Pen, Sheet, Turn,
+    Clip, ClipStep, Colour, Counted, Drawing, Full, Glyph, GlyphId, Ink, Ledger, Page, Paper, Pen,
+    Sheet, Turn,
 };
 use mainsheet_raster::{
     Budget, Cap, Clip as Seen, Dash, FillRule, Ink as Mode, Join, Paint, Path, Pixmap, Point, Rgb,
@@ -84,6 +85,8 @@ struct Op {
     even_odd: bool,
     /// A line and its matrix, or an area.
     pen: Option<(Pen, Transform)>,
+    /// Or some letters in a row: which, their size, and how much further apart than their widths say.
+    text: Option<(Vec<usize>, f64, f64)>,
 }
 
 /// Dots. Odd ones: a pixel's edge lies on none of them (at 72 dpi one in fifty does), so that it is not up to the last
@@ -155,8 +158,27 @@ fn pen() -> impl Strategy<Value = (Pen, Transform)> {
 }
 
 fn op() -> impl Strategy<Value = Op> {
-    (path(), 0usize..5, colour(), any::<bool>(), proptest::option::of(pen()))
-        .prop_map(|(path, clip, colour, even_odd, pen)| Op { path, clip, colour, even_odd, pen })
+    let text = (
+        proptest::collection::vec(0usize..3, 1..6),
+        0.05f64..0.5,
+        prop_oneof![Just(0.0), -200.0f64..200.0],
+    );
+    (
+        path(),
+        0usize..5,
+        colour(),
+        any::<bool>(),
+        proptest::option::of(pen()),
+        proptest::option::of(text),
+    )
+        .prop_map(|(path, clip, colour, even_odd, pen, text)| Op {
+            path,
+            clip,
+            colour,
+            even_odd,
+            pen,
+            text,
+        })
 }
 
 fn rule(even_odd: bool) -> FillRule {
@@ -189,6 +211,15 @@ fn paint(pixmap: &mut Pixmap, op: &Op, clips: &[Clip]) {
             .unwrap();
     }
     let paint = Paint { colour: rgb(op.colour), ink: Mode::PLAIN, clip: &seen };
+    if op.text.is_some() {
+        for (letter, matrix) in letters_of(op) {
+            let whole = matrix.then(&device());
+            let path = letter_path(letter);
+            mainsheet_raster::fill(pixmap, &path, &whole, FillRule::NonZero, &paint, &mut budget)
+                .unwrap();
+        }
+        return;
+    }
     let Some((pen, matrix)) = &op.pen else {
         return mainsheet_raster::fill(
             pixmap,
@@ -234,9 +265,50 @@ fn clips(a: Path, b: Path, c: Path) -> Vec<Clip> {
     ]
 }
 
+/// How far a letter of the test goes, in thousandths of its size.
+const ADVANCE: f64 = 600.0;
+
+/// A letter: a square, a triangle or a ring with a hole.
+fn letter_path(letter: usize) -> Path {
+    let mut path = Path::new();
+    match letter {
+        0 => path.rect(50.0, 0.0, 500.0, 500.0),
+        1 => {
+            path.move_to(Point::new(0.0, 0.0));
+            path.line_to(Point::new(550.0, 20.0));
+            path.curve_to(
+                Point::new(500.0, 700.0),
+                Point::new(300.0, 900.0),
+                Point::new(200.0, 600.0),
+            );
+            path.close();
+        }
+        _ => {
+            path.rect(50.0, -200.0, 500.0, 800.0);
+            path.rect(450.0, -100.0, -300.0, 600.0);
+        }
+    }
+    path
+}
+
+/// The letters of `op` and where each goes: upright, or turned by the points of its path.
+fn letters_of(op: &Op) -> Vec<(usize, Transform)> {
+    let Some((letters, size, apart)) = &op.text else { return Vec::new() };
+    let start = op.path.current().unwrap_or_default();
+    let (sin, cos) = if op.even_odd { (0.6, 0.8) } else { (0.0, 1.0) };
+    let mut along = 0.0;
+    let mut all = Vec::new();
+    for letter in letters {
+        let (x, y) = (start.x + cos * along, start.y + sin * along);
+        all.push((*letter, Transform::new(size * cos, size * sin, -size * sin, size * cos, x, y)));
+        along += (ADVANCE + apart) * size;
+    }
+    all
+}
+
 /// A byte of a pixel may differ by this much: places are written to a hundredth of a dot, 0.0006 of a pixel, on each of
-/// the edges in it.
-const NEAR: u8 = 6;
+/// the edges in it; and letters stand within a quarter of a dot, 0.015 of a pixel.
+const NEAR: u8 = 10;
 
 /// Bytes that may differ by more for each dashed curve: a dash that ends just before or just behind a corner of the
 /// flattened curve ends in one direction or the other, and a curve has dozens of dashes. 32 pixels; the page has 8,000.
@@ -263,6 +335,17 @@ proptest! {
         for op in &ops {
             let ink = Ink { colour: op.colour, clip: &clips[op.clip] };
             match &op.pen {
+                _ if op.text.is_some() => {
+                    for (letter, matrix) in letters_of(op) {
+                        let glyph = Glyph {
+                            drawing: Drawing::Outline(letter_path(letter)),
+                            advance: ADVANCE,
+                            text: Some('x'),
+                        };
+                        let id = GlyphId { font: 7, glyph: u32::try_from(letter).unwrap() };
+                        page.show(id, &glyph, 1000.0, &matrix, ink);
+                    }
+                }
                 Some((pen, matrix)) => page.stroke(&op.path, pen, matrix, ink),
                 None => page.fill(&op.path, op.even_odd, ink),
             }
@@ -492,4 +575,108 @@ fn a_dash_begins_where_the_program_says() {
         page.finish(&SHEET).unwrap();
         assert!(text(&page).contains(written), "{dash:?} {phase}: {}", text(&page));
     }
+}
+
+fn letter(n: usize, text: char) -> Glyph {
+    Glyph { drawing: Drawing::Outline(letter_path(n)), advance: ADVANCE, text: Some(text) }
+}
+
+/// Letters that follow each other are one line, and what is between them is said there.
+#[test]
+fn a_line_of_text_is_a_line() {
+    let clip = Clip::default();
+    let ink = Ink { colour: Colour::Gray(0.0), clip: &clip };
+    let mut page = page();
+    let (a, b) = (letter(0, 'a'), letter(1, 'b'));
+    let mut show = |glyph: &Glyph, n: u32, x: f64, y: f64| {
+        let at = Transform::new(0.2, 0.0, 0.0, 0.2, x, y);
+        page.show(GlyphId { font: 1, glyph: n }, glyph, 1000.0, &at, ink);
+    };
+    show(&a, 10, 100.0, 50.0);
+    show(&b, 11, 220.0, 50.0);
+    // Forty units closer; a new line; and nothing for the same letter in the same place twice but the letter.
+    show(&a, 10, 332.0, 50.0);
+    show(&a, 10, 100.0, 20.0);
+    page.finish(&SHEET).unwrap();
+    let text = text(&page);
+    let expected = "0 g\nBT\n/F0 1 Tf\n200 0 0 200 100 50 Tm\n[<0001>40 <00>]TJ\n200 0 0 200 100 20 Tm\n[<00>]TJ\nET\nQ\n";
+    assert!(text.contains(expected), "{text}");
+    assert_eq!(text.matches(" d1\n").count(), 2, "each letter is written once");
+    assert!(text.contains("/Widths [600 600 ]") && text.contains("<00> <0061>\n<01> <0062>\n"));
+}
+
+/// More letters than a font of a page has codes, over several pages: each page has those it shows.
+#[test]
+fn a_page_has_as_many_fonts_as_it_needs() {
+    let clip = Clip::default();
+    let ink = Ink { colour: Colour::Gray(0.0), clip: &clip };
+    let mut page = page();
+    let glyph = letter(0, 'a');
+    for count in [600u32, 3] {
+        page.begin();
+        for n in 0..count {
+            let at = Transform::new(
+                0.02,
+                0.0,
+                0.0,
+                0.02,
+                f64::from(n % 60) * 20.0,
+                f64::from(n / 60) * 30.0,
+            );
+            page.show(GlyphId { font: 1, glyph: n }, &glyph, 1000.0, &at, ink);
+        }
+        let pixmap = drawn(&mut page, &SHEET);
+        // The last letter's square, at 1181 to 1190 dots of the tenth row, or on the first page of three at 41.
+        let last = f64::from((count - 1) % 60) * 20.0 + 6.0;
+        let at = pixmap.pixel(if last > 1000.0 { 71 } else { 2 }, if count > 60 { 63 } else { 79 });
+        assert_ne!(at, Some(Rgb::WHITE), "{count}");
+        let text = text(&page);
+        assert_eq!(
+            u32::try_from(text.matches("/Subtype /Type3").count()).unwrap(),
+            count.div_ceil(256)
+        );
+        assert_eq!(u32::try_from(text.matches(" d1\n").count()).unwrap(), count);
+    }
+}
+
+/// A glyph is drawn once, with strokes and clips and other glyphs in it, and shown wherever, on any page.
+#[test]
+fn a_drawn_glyph_is_whole_in_itself() {
+    let (clip, narrow) = (Clip::default(), Rc::new(vec![step(square(0.0, 0.0, 300.0), false)]));
+    let red = Colour::Rgb([1.0, 0.0, 0.0]);
+    let mut page = page();
+    page.begin_glyph();
+    assert!(page.is_in_glyph());
+    // Its colour is the text's, whatever it says; half of the square is clipped away.
+    page.fill(&square(0.0, 0.0, 600.0), false, Ink { colour: Colour::Gray(0.5), clip: &narrow });
+    page.show(
+        GlyphId { font: 9, glyph: 0 },
+        &letter(0, 'a'),
+        1000.0,
+        &Transform::new(0.2, 0.0, 0.0, 0.2, 400.0, 400.0),
+        Ink { colour: Colour::Gray(0.5), clip: &clip },
+    );
+    let drawing = Drawing::Operators(page.end_glyph());
+    assert!(!page.has_marks() && !page.is_in_glyph());
+    let glyph = Glyph { drawing, advance: 600.0, text: None };
+    for _ in 0..2 {
+        page.begin();
+        let at = Transform::new(1.0, 0.0, 0.0, 1.0, 100.0, 100.0);
+        page.show(
+            GlyphId { font: 1, glyph: 0 },
+            &glyph,
+            1000.0,
+            &at,
+            Ink { colour: red, clip: &clip },
+        );
+        let pixmap = drawn(&mut page, &SHEET);
+        // 100 to 400 dots are the pixels 6 to 24, from below; the letter in it lies at 510 to 610, 30 to 36.
+        let seen = |x: u32, y: u32| pixmap.pixel(x, 79 - y);
+        assert_eq!(
+            [seen(10, 10), seen(28, 10), seen(33, 33)],
+            [Some(Rgb([255, 0, 0])), Some(Rgb::WHITE), Some(Rgb([255, 0, 0]))]
+        );
+    }
+    page.begin_glyph();
+    assert!(page.end_glyph().is_empty(), "nothing was drawn");
 }

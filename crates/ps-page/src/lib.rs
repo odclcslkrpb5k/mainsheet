@@ -19,11 +19,14 @@
 //! Points are in device space: [`DOTS`] to the inch, the origin at the lower left.
 
 mod counted;
+mod glyphs;
 mod number;
 
 use std::rc::Rc;
 
 pub use counted::{Counted, Ledger};
+pub use glyphs::{Drawing, Glyph, GlyphId};
+use glyphs::{Fonts, Line};
 use mainsheet_raster::{Path, Point, Segment, Transform};
 use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
 
@@ -38,6 +41,9 @@ const OPENING: &[u8] = b"0.06 0 0 0.06 0 0 cm\nq\n";
 /// Bytes of drawing that are collected before they are written as one part of the page: small beside the 16 MiB that
 /// the runner may take in one piece, large beside what a part costs in the file, some 60 bytes.
 const PART: usize = 256 << 10;
+
+/// The most bytes of one glyph's drawing: a bitmap of 5000 by 5000 dots.
+const MAX_GLYPH: usize = 4 << 20;
 
 /// Where the PDF goes, from its beginning to its end.
 pub trait Paper: std::fmt::Debug {
@@ -149,6 +155,8 @@ struct Written {
     fill: Option<Colour>,
     stroke: Option<Colour>,
     pen: Option<Pen>,
+    /// The text that is under way.
+    line: Option<Line>,
 }
 
 /// A page being written.
@@ -160,12 +168,17 @@ pub struct Page<P> {
     at: u64,
     /// Where the parts of the drawing end: what comes after them is only there to make it a PDF.
     drawn: u64,
+    /// And how many objects there are by then.
+    kept: usize,
     is_full: bool,
     /// Drawing that is not on the paper yet, and the objects that hold what is.
     drawing: Vec<u8>,
     parts: Vec<u32>,
     written: Written,
+    fonts: Fonts,
     has_marks: bool,
+    /// While a glyph is being drawn: what the page had before.
+    outside: Option<Box<(Vec<u8>, Written, bool)>>,
 }
 
 /// Objects whose numbers are used before they are written: the catalog, the list of pages, the page.
@@ -184,11 +197,14 @@ impl<P: Paper> Page<P> {
             objects: Vec::new(),
             at: 0,
             drawn: 0,
+            kept: FIXED,
             is_full: false,
             drawing: Vec::new(),
             parts: Vec::new(),
             written: Written::default(),
+            fonts: Fonts::default(),
             has_marks: false,
+            outside: None,
         };
         page.begin();
         page
@@ -206,6 +222,8 @@ impl<P: Paper> Page<P> {
         self.parts.clear();
         self.written = Written::default();
         self.has_marks = false;
+        self.fonts = Fonts::default();
+        self.outside = None;
         self.put(b"%PDF-1.7\n");
         self.draw(OPENING);
     }
@@ -250,10 +268,8 @@ impl<P: Paper> Page<P> {
             return;
         }
         self.clip(ink.clip);
-        if self.written.fill != Some(ink.colour) {
-            self.colour(ink.colour, [b"g\n", b"rg\n", b"k\n"]);
-            self.written.fill = Some(ink.colour);
-        }
+        self.end_line();
+        self.fill_colour(ink.colour);
         self.path(path, None);
         self.draw(if even_odd { b"f*\n" } else { b"f\n" });
         self.settle(PART);
@@ -280,7 +296,8 @@ impl<P: Paper> Page<P> {
         // Under a matrix without an inverse a stroke draws nothing.
         let Some(inverse) = space.invert() else { return };
         self.clip(ink.clip);
-        if self.written.stroke != Some(ink.colour) {
+        self.end_line();
+        if self.written.stroke != Some(ink.colour) && self.outside.is_none() {
             self.colour(ink.colour, [b"G\n", b"RG\n", b"K\n"]);
             self.written.stroke = Some(ink.colour);
         }
@@ -301,6 +318,86 @@ impl<P: Paper> Page<P> {
         self.settle(PART);
     }
 
+    // --- text ---
+
+    /// Draws `glyph`, of a font with `em` units, where `matrix` puts it: that turns units of the font into dots.
+    pub fn show(&mut self, id: GlyphId, glyph: &Glyph, em: f64, matrix: &Transform, ink: Ink<'_>) {
+        self.has_marks = true;
+        if glyph.is_blank() || !matrix.is_finite() {
+            return;
+        }
+        self.clip(ink.clip);
+        if self.outside.is_some() {
+            // A glyph within a glyph is part of its drawing, which has no fonts of its own.
+            self.draw_in_place(glyph, matrix);
+            return;
+        }
+        self.fill_colour(ink.colour);
+        let place = self.fonts.place(id).unwrap_or_else(|| {
+            let mut text = glyphs::opening(glyph.advance);
+            match &glyph.drawing {
+                Drawing::Outline(path) => {
+                    let page = std::mem::replace(&mut self.drawing, text);
+                    self.segments(path, None, usize::MAX);
+                    self.draw(b"f");
+                    text = std::mem::replace(&mut self.drawing, page);
+                }
+                Drawing::Operators(operators) => text.extend_from_slice(operators),
+            }
+            let object = self.stream(&text);
+            self.fonts.add(id, em, object, glyph)
+        });
+        let line = self.written.line.take();
+        self.written.line =
+            Some(Line::put(line, &mut self.drawing, place, (glyph.advance, em), matrix));
+        self.settle(PART);
+    }
+
+    fn draw_in_place(&mut self, glyph: &Glyph, matrix: &Transform) {
+        match &glyph.drawing {
+            Drawing::Outline(path) => {
+                self.path(path, Some(matrix));
+                self.draw(b"f\n");
+            }
+            Drawing::Operators(operators) => {
+                self.draw(b"q ");
+                for value in [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] {
+                    put_ratio(&mut self.drawing, value);
+                }
+                self.draw(b"cm\n");
+                self.drawing.extend_from_slice(operators);
+                self.draw(b"\nQ\n");
+            }
+        }
+    }
+
+    /// Whether a glyph is being drawn.
+    #[must_use]
+    pub fn is_in_glyph(&self) -> bool {
+        self.outside.is_some()
+    }
+
+    /// From here on what is painted belongs to a glyph, in units of its font, until [`Page::end_glyph`]: it has no colour
+    /// of its own, and the clip is none at first. Within a glyph there is no other.
+    pub fn begin_glyph(&mut self) {
+        if self.outside.is_none() {
+            let drawing = std::mem::replace(&mut self.drawing, b"q\n".to_vec());
+            let written = std::mem::take(&mut self.written);
+            self.outside = Some(Box::new((drawing, written, self.has_marks)));
+            self.has_marks = false;
+        }
+    }
+
+    /// What was painted since, as operators: none if that is nothing.
+    pub fn end_glyph(&mut self) -> Vec<u8> {
+        let Some(outside) = self.outside.take() else { return Vec::new() };
+        let is_blank = !self.has_marks;
+        let mut drawn = std::mem::replace(&mut self.drawing, outside.0);
+        (self.written, self.has_marks) = (outside.1, outside.2);
+        drawn.extend_from_slice(b"Q");
+        if is_blank { Vec::new() } else { drawn }
+    }
+
     /// How many lines ending the page writes, one for each part of the drawing and a few: for charging it.
     #[must_use]
     pub fn end_cost(&self) -> usize {
@@ -314,9 +411,22 @@ impl<P: Paper> Page<P> {
     /// # Errors
     /// [`Full`] if the paper has no room even for an empty page.
     pub fn finish(&mut self, sheet: &Sheet) -> Result<u64, Full> {
+        self.end_glyph();
+        self.end_line();
         self.draw(b"Q\n");
         self.settle(0);
         self.drawn = self.at;
+        self.kept = self.objects.len();
+        let mut fonts = Vec::new();
+        let written: Vec<(String, Vec<u8>, Vec<u8>)> = self.fonts.written().collect();
+        for (name, dictionary, characters) in written {
+            let map = self.stream(&characters);
+            let font = self.number();
+            let body =
+                [b"<< ", &dictionary[..], format!(" /ToUnicode {map} 0 R >>").as_bytes()].concat();
+            self.object(font, &body);
+            fonts.extend_from_slice(format!("/{name} {font} 0 R ").as_bytes());
+        }
         let mut text = Vec::new();
         text.extend_from_slice(
             format!("<< /Type /Page /Parent {PAGES} 0 R /MediaBox [").as_bytes(),
@@ -330,9 +440,9 @@ impl<P: Paper> Page<P> {
             Turn::Half => 180,
             Turn::ThreeQuarters => 270,
         };
-        text.extend_from_slice(
-            format!("] /Rotate {degrees} /Resources << >> /Contents [").as_bytes(),
-        );
+        text.extend_from_slice(format!("] /Rotate {degrees} /Resources << /Font << ").as_bytes());
+        text.append(&mut fonts);
+        text.extend_from_slice(b">> >> /Contents [");
         for part in &self.parts {
             text.extend_from_slice(format!("{part} 0 R ").as_bytes());
         }
@@ -358,6 +468,7 @@ impl<P: Paper> Page<P> {
     pub fn go_on(&mut self) {
         self.paper.cut(self.drawn);
         self.at = self.drawn;
+        self.objects.truncate(self.kept);
         // The state of the drawing was closed with it.
         self.draw(b"q\n");
         self.written = Written::default();
@@ -371,15 +482,15 @@ impl<P: Paper> Page<P> {
         }
     }
 
-    /// Bytes that have to stay free for ending the page: a line in the table and one in the list of parts for every
-    /// object, 20 bytes and at most 15; and what is there once, some 400.
+    /// Bytes that have to stay free for ending the page. For every object a line in the table of 20 bytes, and one in the
+    /// list of parts of at most 15, or in its font its width, its name twice, and its character, some 80; for every font
+    /// some 700; and what is there once, some 400.
     fn reserve(&self) -> u64 {
-        u64::try_from(self.objects.len())
-            .unwrap_or(u64::MAX)
-            .saturating_mul(40)
-            .saturating_add(1024)
+        let of = |count: usize, bytes: u64| {
+            u64::try_from(count).unwrap_or(u64::MAX).saturating_mul(bytes)
+        };
+        of(self.objects.len(), 128).saturating_add(of(self.fonts.len(), 1024)).saturating_add(1024)
     }
-
     fn object(&mut self, object: u32, body: &[u8]) {
         let place = usize::try_from(object).ok().and_then(|n| n.checked_sub(1));
         if let Some(slot) = place.and_then(|p| self.objects.get_mut(p)) {
@@ -396,6 +507,14 @@ impl<P: Paper> Page<P> {
         if self.drawing.is_empty() || self.drawing.len() < least {
             return;
         }
+        // A glyph's drawing is kept together; one that is too large for that makes the page too large.
+        if self.outside.is_some() {
+            if self.drawing.len() > MAX_GLYPH {
+                self.is_full = true;
+                self.drawing.clear();
+            }
+            return;
+        }
         // Once a part had no room no other is written, or a small one after it would still fit.
         let needed = count_of(&self.drawing).saturating_add(self.reserve());
         if self.is_full || needed > self.paper.room() {
@@ -404,15 +523,26 @@ impl<P: Paper> Page<P> {
             return;
         }
         let mut drawing = std::mem::take(&mut self.drawing);
-        self.objects.push(0);
-        let part = u32::try_from(self.objects.len()).unwrap_or(u32::MAX);
-        let length = drawing.len();
-        let mut body = format!("<< /Length {length} >>\nstream\n").into_bytes();
-        body.append(&mut drawing);
-        body.extend_from_slice(b"\nendstream");
-        self.object(part, &body);
+        let part = self.stream(&drawing);
         self.parts.push(part);
+        drawing.clear();
         self.drawing = drawing;
+    }
+
+    /// Room for one more object, whose number it is.
+    fn number(&mut self) -> u32 {
+        self.objects.push(0);
+        u32::try_from(self.objects.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Writes `data` as a stream of its own.
+    fn stream(&mut self, data: &[u8]) -> u32 {
+        let object = self.number();
+        let mut body = format!("<< /Length {} >>\nstream\n", data.len()).into_bytes();
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\nendstream");
+        self.object(object, &body);
+        object
     }
 
     // --- state ---
@@ -435,6 +565,10 @@ impl<P: Paper> Page<P> {
     /// Has the clip be `clip`: narrowed further if it goes on from what is written, or else begun anew, for PDF cannot
     /// widen one.
     fn clip(&mut self, clip: &Clip) {
+        if self.kept(clip) == Some(clip.len()) && self.written.clip.len() == clip.len() {
+            return;
+        }
+        self.end_line();
         let kept = self.kept(clip).unwrap_or_else(|| {
             self.draw(b"Q q\n");
             self.written = Written::default();
@@ -450,6 +584,22 @@ impl<P: Paper> Page<P> {
             self.draw(if step.even_odd { b"W* n\n" } else { b"W n\n" });
         }
         self.written.clip = Rc::clone(clip);
+    }
+
+    /// Nothing but text stands within a text.
+    fn end_line(&mut self) {
+        if self.written.line.take().is_some() {
+            Line::end(&mut self.drawing);
+        }
+    }
+
+    /// Has fills and text be of `colour`; within a glyph they are of the text's.
+    fn fill_colour(&mut self, colour: Colour) {
+        if self.written.fill != Some(colour) && self.outside.is_none() {
+            self.end_line();
+            self.colour(colour, [b"g\n", b"rg\n", b"k\n"]);
+            self.written.fill = Some(colour);
+        }
     }
 
     fn colour(&mut self, colour: Colour, operators: [&[u8]; 3]) {
@@ -502,6 +652,11 @@ impl<P: Paper> Page<P> {
 
     /// Writes `path`, through `matrix` if there is one; a long one goes to the paper in parts.
     fn path(&mut self, path: &Path, matrix: Option<&Transform>) {
+        self.segments(path, matrix, PART);
+    }
+
+    /// The same, in parts of `least` bytes.
+    fn segments(&mut self, path: &Path, matrix: Option<&Transform>, least: usize) {
         let through = |p: Point| matrix.map_or(p, |m| m.apply(p));
         for segment in path.segments() {
             let out = &mut self.drawing;
@@ -522,7 +677,7 @@ impl<P: Paper> Page<P> {
                 }
                 Segment::Close => out.extend_from_slice(b"h\n"),
             }
-            self.settle(PART);
+            self.settle(least);
         }
     }
 }

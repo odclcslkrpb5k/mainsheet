@@ -65,12 +65,9 @@ fn each_program_leaves_what_the_reference_says() {
 
 /// Operators that come with a later milestone; the list gets shorter with each.
 const NOT_YET: &str = "\
-    makepattern setpattern execform ashow awidthshow composefont cshow currentfont definefont findencoding \
-    findfont FontDirectory GlobalFontDirectory glyphshow internaldict ISOLatin1Encoding kshow makefont \
-    rootfont scalefont selectfont setcachedevice setcachedevice2 setcharwidth setfont SharedFontDirectory \
-    show StandardEncoding stringwidth undefinefont widthshow xshow xyshow yshow currentcolor \
-    currentcolorspace currentcolortransfer currenttransfer setcolor setcolorspace setcolortransfer \
-    settransfer shfill charpath colorimage image imagemask findcolorrendering UserObjects";
+    makepattern setpattern execform currentcolor currentcolorspace currentcolortransfer currenttransfer \
+    setcolor setcolorspace setcolortransfer settransfer shfill colorimage image imagemask \
+    findcolorrendering UserObjects";
 
 #[test]
 fn the_table_of_operators_is_the_list() {

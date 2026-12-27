@@ -271,7 +271,7 @@ table, not a program that is run at each start as Ghostscript's are. `tools/ttff
 | P0, **done 2026-12-27** (§13) | What could sink it | **The list of every operator in the language reference, each with its verdict: as specified, a constant, no effect, or not there.** Three spikes: a small interpreter and page writer that show one dvips, one gnuplot and one Illustrator-style file; the two processes with a page handed over; memory and work used by a 600 dpi scan and a 500-page file. And the survey: operators, fonts and memory in real files. Then D4, and this plan again |
 | P1, **done 2026-12-27** | The language | Scanner, objects, memory, control, resources, and filters that say what they took; operator tests; attack classes; fuzzed |
 | P2, **done 2026-12-27** | Drawing | The page writer, every row of §6 for paths and clips, geometry handed back, page sizes, the viewer with an unknown number of pages: first page on the screen |
-| P3 | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
+| P3, **done 2026-12-27** but for the widths of the 21 fonts that are not among PDF's 14 | Fonts, first half | Type 1, Type 3, built-in fonts with Adobe's widths, re-encoding |
 | P4 | Images and colour | All forms and filters, colour spaces, tints, patterns, shadings. **The first release**, with the dispatcher and the desktop entry |
 | P5 | Fonts, second half | Type 42, CFF, composite fonts |
 | P6 | Accuracy and hostile files | The corpus judged, exploits and malware laughed off, first frame measured |

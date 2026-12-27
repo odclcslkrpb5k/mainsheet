@@ -83,7 +83,7 @@ fn pay(m: &mut Machine<'_>, dash: usize) -> Done {
 }
 
 /// Whether there was room for what was painted: a page that is full ends the program, and is shown.
-fn found_room(m: &Machine<'_>) -> Done {
+pub(super) fn found_room(m: &Machine<'_>) -> Done {
     if m.graphics.page.is_full() { Err(Halt::End(End::PageFull)) } else { Ok(()) }
 }
 

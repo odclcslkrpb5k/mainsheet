@@ -57,7 +57,7 @@ mainsheet-ps-lang::hostile 10
 mainsheet-ps-lang::meter 1
 mainsheet-ps-lang::operators 2
 mainsheet-ps-lang::pages 5
-mainsheet-ps-page::page 10
+mainsheet-ps-page::page 13
 mainsheet-ps-run::end_to_end 6
 mainsheet-ps-run::run 4
 mainsheet-raster::outline 5

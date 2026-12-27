@@ -845,3 +845,11 @@ plant_eps_box_not_believed() {
 plant_wrapping_judged_differently() {
   sed -i 's/^    let mut rest = window\.strip_prefix(b"\\x04")\.unwrap_or(window);$/    let mut rest = window;/' crates/viewer/src/lib.rs
 }
+plant_ps_failed_glyph_not_given_up() {
+  # What a font's procedure drew before it failed goes on being recorded as a glyph.
+  sed -i 's/^                self\.graphics\.abandon();$/                self.graphics.building.clear();/' crates/ps-lang/src/machine.rs
+}
+plant_ps_letters_of_one_size() {
+  # A kept glyph goes on the page at the size it was drawn at, and not at the text's.
+  sed -i 's/^    let to = back\.then(own)\.then(&level);$/    let to = back.then(\&back.invert().unwrap_or(*own)).then(\&level);/' crates/ps-lang/src/ops/show.rs
+}

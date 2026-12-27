@@ -17,7 +17,7 @@ fn thread_time() -> u64 {
 }
 
 /// Programs that each do one thing over and over.
-const CLASSES: [(&str, &str); 37] = [
+const CLASSES: [(&str, &str); 42] = [
     ("nothing", "{} loop"),
     ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
     ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
@@ -63,6 +63,22 @@ const CLASSES: [(&str, &str); 37] = [
         "0 0 moveto 1000 {1 1 rlineto} repeat {{pop pop} {pop pop} {} {} pathforall} loop",
     ),
     ("user paths", "{{0 0 9 9 setbbox 0 0 moveto 9 0 lineto 9 9 lineto closepath} ufill} loop"),
+    ("text", "/Times-Roman 10 selectfont {0 0 moveto (The quick brown fox jumps) show} loop"),
+    (
+        "new letters",
+        "{/x /Times-Roman findfont dup length dict copy definefont setfont 0 0 moveto (abcdefgh) show erasepage} loop",
+    ),
+    (
+        "measuring text",
+        "/Courier 10 selectfont {(The quick brown fox jumps) stringwidth pop pop} loop",
+    ),
+    (
+        "letters by procedures",
+        "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+         /BuildChar {pop pop 1 0 setcharwidth 0 0 1 1 rectfill} def end definefont setfont \
+         {0 0 moveto (abcdefgh) show erasepage} loop",
+    ),
+    ("fonts scaled", "/Courier findfont {save exch dup 9 scalefont pop exch restore} loop"),
     ("pages copied", "{copypage} loop"),
     ("pages set up", "{<< /PageSize [100 100] >> setpagedevice} loop"),
     (

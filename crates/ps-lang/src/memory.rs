@@ -269,6 +269,12 @@ impl Memory {
         Ok(NameId(id))
     }
 
+    /// The name `text`, if the program has used it.
+    #[must_use]
+    pub fn known(&self, text: &[u8]) -> Option<NameId> {
+        self.known.get(text).copied().map(NameId)
+    }
+
     #[must_use]
     pub fn name_text(&self, id: NameId) -> &[u8] {
         self.names.get(at(id.0)).map_or(&[], |n| n)
@@ -454,10 +460,17 @@ impl Memory {
     }
 
     fn find(&mut self, id: DictId, key: Object) -> Option<Found> {
+        let (found, probes) = self.search(id, key)?;
+        self.work = self.work.saturating_add(u64::from(probes));
+        Some(found)
+    }
+
+    /// The same without counting; and how many slots it took.
+    fn search(&self, id: DictId, key: Object) -> Option<(Found, u32)> {
         let block = if id.global { &self.global } else { &self.local };
         let header = block.header(id.at)?;
         let last = header.slots.checked_sub(1);
-        let Some(last) = last else { return Some(Found::Full) };
+        let Some(last) = last else { return Some((Found::Full, 1)) };
         let mut slot = hash(key) & last;
         let mut free = None;
         for probe in 1..=header.slots {
@@ -473,19 +486,26 @@ impl Memory {
                 }
                 here => same_key(here, key).then_some(Found::Here(slot)),
             };
-            if found.is_some() {
-                self.work = self.work.saturating_add(u64::from(probe));
-                return found;
+            if let Some(found) = found {
+                return Some((found, probe));
             }
             slot = slot.wrapping_add(1) & last;
         }
-        self.work = self.work.saturating_add(u64::from(header.slots));
-        Some(free.map_or(Found::Full, |slot| Found::Free { slot, given_up: true }))
+        let found = free.map_or(Found::Full, |slot| Found::Free { slot, given_up: true });
+        Some((found, header.slots))
     }
 
     /// The value of `key`.
     pub fn get(&mut self, id: DictId, key: Object) -> Option<Object> {
         let Found::Here(slot) = self.find(id, key)? else { return None };
+        let block = self.block(id.global);
+        block.slot(block.header(id.at)?, slot).map(|(_, value)| value)
+    }
+
+    /// The value of `key`, for one who pays for looking by other means.
+    #[must_use]
+    pub fn peek(&self, id: DictId, key: Object) -> Option<Object> {
+        let (Found::Here(slot), _) = self.search(id, key)? else { return None };
         let block = self.block(id.global);
         block.slot(block.header(id.at)?, slot).map(|(_, value)| value)
     }

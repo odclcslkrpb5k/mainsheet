@@ -60,8 +60,8 @@ fn what_never_ends_is_ended() {
         "{(1 2 add pop) cvx exec} loop",
         "currentfile 0 (x) /SubFileDecode filter pop {(abc) (b) search pop pop pop pop} loop",
     ] {
-        // A quarter of a second's allowance does as well as ten minutes'.
-        let end = finish(&mut machine(program, 1 << 28), 1 << 24);
+        // Some milliseconds' allowance does as well as ten minutes', and is a second in a debug build.
+        let end = finish(&mut machine(program, 1 << 26), 1 << 24);
         assert_eq!(end, End::DocumentWork, "{program}");
     }
 }
@@ -90,6 +90,18 @@ fn what_grows_for_ever_meets_a_limit() {
         ("0 0 moveto 999 {1 1 rlineto} repeat {strokepath} loop", "/limitcheck"),
         ("0 0 moveto 99999 {9 99999 99 0 0 0 rcurveto} repeat flattenpath", "/limitcheck"),
         ("[0.1] 0 setdash 0 setlinewidth 0 0 moveto 99999 99999 lineto strokepath", "/limitcheck"),
+        // A font that shows itself, and one whose subroutine calls itself.
+        (
+            "/f 8 dict dup begin /FontType 3 def /FontMatrix [1 0 0 1 0 0] def /Encoding 256 array def \
+             /BuildChar {pop setfont 0 0 moveto (a) show} def end definefont setfont 0 0 moveto (a) show",
+            "/limitcheck",
+        ),
+        (
+            "/f 8 dict dup begin /FontType 1 def /FontMatrix [1 0 0 1 0 0] def /Encoding StandardEncoding def \
+             /Private 2 dict dup /lenIV -1 put dup /Subrs [<8b0a>] put def \
+             /CharStrings 2 dict dup /.notdef <8b0a> put def end definefont setfont 0 0 moveto (a) show",
+            "/invalidfont",
+        ),
         ("{gsave} loop", "/limitcheck"),
         ("{clipsave} loop", "/limitcheck"),
         ("<< /BeginPage {pop showpage} >> setpagedevice", "/execstackoverflow"),
