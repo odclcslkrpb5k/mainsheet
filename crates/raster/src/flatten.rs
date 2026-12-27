@@ -49,6 +49,28 @@ pub(crate) struct Space {
     pub(crate) margin: f64,
 }
 
+impl Space {
+    /// The points `segment` ends in, one after another, each with whether it lies inside a curve; `last` is where
+    /// the subpath is so far, without which a curve is nothing.
+    fn points(
+        &self,
+        segment: &Segment,
+        last: Option<Point>,
+        budget: &mut Budget,
+        push: &mut impl FnMut(Point, bool, &mut Budget) -> Result<(), Exhausted>,
+    ) -> Result<(), Exhausted> {
+        match *segment {
+            Segment::MoveTo(p) | Segment::LineTo(p) => push(self.to_out.apply(p), false, budget),
+            Segment::CurveTo(c1, c2, p) => {
+                let Some(p0) = last else { return Ok(()) };
+                let [q1, q2, q3] = [c1, c2, p].map(|v| self.to_out.apply(v));
+                cubic([p0, q1, q2, q3], self, budget, push)
+            }
+            Segment::Close => Ok(()),
+        }
+    }
+}
+
 /// The subpaths of `path` as polylines in `space`.
 pub(crate) fn polylines(
     path: &Path,
@@ -62,23 +84,17 @@ pub(crate) fn polylines(
     let mut current = Polyline::default();
     for segment in path.segments() {
         budget.spend(1)?;
-        match *segment {
-            Segment::MoveTo(p) => {
-                if !current.points.is_empty() {
-                    out.push(std::mem::take(&mut current));
-                }
-                current.push(space.to_out.apply(p), false);
-            }
-            Segment::LineTo(p) => current.push(space.to_out.apply(p), false),
-            Segment::CurveTo(c1, c2, p) => {
-                let Some(&p0) = current.points.last() else { continue };
-                let [q1, q2, q3] = [c1, c2, p].map(|v| space.to_out.apply(v));
-                cubic(&mut current, [p0, q1, q2, q3], space, budget)?;
-            }
-            Segment::Close => {
-                current.closed = true;
-                out.push(std::mem::take(&mut current));
-            }
+        if matches!(segment, Segment::MoveTo(_)) && !current.points.is_empty() {
+            out.push(std::mem::take(&mut current));
+        }
+        let last = current.points.last().copied();
+        space.points(segment, last, budget, &mut |p, inner, _| {
+            current.push(p, inner);
+            Ok(())
+        })?;
+        if matches!(segment, Segment::Close) {
+            current.closed = true;
+            out.push(std::mem::take(&mut current));
         }
     }
     out.push(current);
@@ -89,10 +105,10 @@ pub(crate) fn polylines(
 }
 
 fn cubic(
-    line: &mut Polyline,
     [p0, p1, p2, p3]: [Point; 4],
     space: &Space,
     budget: &mut Budget,
+    push: &mut impl FnMut(Point, bool, &mut Budget) -> Result<(), Exhausted>,
 ) -> Result<(), Exhausted> {
     let device = [p0, p1, p2, p3].map(|p| space.out_to_device.apply(p));
     let (mut x0, mut y0, mut x1, mut y1) =
@@ -109,14 +125,13 @@ fn cubic(
         || y1 < f(vis.y0) - margin
         || y0 > f(vis.y1) + margin;
     if outside || !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
-        line.push(p3, false);
-        return Ok(());
+        return push(p3, false, budget);
     }
     // Wang's formula: n = ceil(sqrt(3/4 · max second difference / tolerance)).
     let d1 = p0 - p1 * 2.0 + p2;
     let d2 = p1 - p2 * 2.0 + p3;
-    let dd = d1.length().max(d2.length());
-    let n = crate::num::round_u32((0.75 * dd / space.tolerance).sqrt().ceil()).clamp(1, MAX_STEPS);
+    let dd = d1.dot(d1).max(d2.dot(d2)).sqrt();
+    let n = crate::num::ceil_u32((0.75 * dd / space.tolerance).sqrt()).clamp(1, MAX_STEPS);
     budget.spend(u64::from(n))?;
     let step = 1.0 / f64::from(n);
     for i in 1..n {
@@ -126,10 +141,9 @@ fn cubic(
             + p1 * (3.0 * mt * mt * t)
             + p2 * (3.0 * mt * t * t)
             + p3 * (t * t * t);
-        line.push(p, true);
+        push(p, true, budget)?;
     }
-    line.push(p3, false);
-    Ok(())
+    push(p3, false, budget)
 }
 
 /// The edges of `path`'s inside, every subpath closed, in device pixels.
@@ -146,15 +160,32 @@ pub(crate) fn fill_edges(
         visible: raster.visible(),
         margin: 1.0,
     };
-    for line in polylines(path, &space, budget)? {
-        for pair in line.points.windows(2) {
-            if let [a, b] = pair {
-                raster.line(*a, *b, budget)?;
-            }
-        }
-        if let (Some(&first), Some(&last)) = (line.points.first(), line.points.last()) {
-            raster.line(last, first, budget)?;
-        }
+    if !path.is_finite() {
+        return Ok(());
     }
-    Ok(())
+    // Straight into the rasterizer: a letter has some forty edges, and a page thousands of letters. Where the
+    // subpath begins, and where it is.
+    let mut ends: Option<(Point, Point)> = None;
+    let close =
+        |ends: &mut Option<(Point, Point)>, raster: &mut Rasterizer, budget: &mut Budget| {
+            ends.take().map_or(Ok(()), |(first, last)| raster.line(last, first, budget))
+        };
+    for segment in path.segments() {
+        budget.spend(1)?;
+        if matches!(segment, Segment::MoveTo(_) | Segment::Close) {
+            close(&mut ends, raster, budget)?;
+        }
+        let last = ends.map(|(_, last)| last);
+        space.points(segment, last, budget, &mut |p, _, budget| {
+            let first = if let Some((first, last)) = ends {
+                raster.line(last, p, budget)?;
+                first
+            } else {
+                p
+            };
+            ends = Some((first, p));
+            Ok(())
+        })?;
+    }
+    close(&mut ends, raster, budget)
 }

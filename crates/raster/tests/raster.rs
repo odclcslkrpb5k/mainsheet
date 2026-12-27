@@ -1174,3 +1174,12 @@ fn placing_a_layer_pays_for_its_rows_and_for_nothing_where_none_shows() {
     let (whole, part) = (spent((-9, 0)), spent((-9, 150)));
     assert!(whole >= 200 * 8 && part >= 50 * 8, "{whole} {part}");
 }
+
+#[test]
+fn a_pixmap_begins_as_its_background() {
+    // Grey ones are filled in one go, coloured ones pixel by pixel.
+    for colour in [Rgb::WHITE, Rgb([7, 7, 7]), Rgb([7, 7, 8]), Rgb([1, 2, 1]), Rgb([200, 30, 30])] {
+        let pixmap = Pixmap::new(3, 2, colour).unwrap();
+        assert_eq!(pixmap.data(), colour.0.repeat(6), "{colour:?}");
+    }
+}

@@ -4,7 +4,7 @@
 //!
 //! Each class is a page family scaled by a repeat count, grown until it spends its budget. A
 //! budget unit must cost about the same in every class: each class's time per unit is measured
-//! against the cheapest class's, and must stay within a factor of 16. In a release build the
+//! against the middle class's, and must stay within a factor of 6. In a release build the
 //! classes cost 0.4 to 9 ns a unit, so the default budget for a Letter page at 150 dpi (about
 //! 6.7e8 units) bounds any page to six seconds. The file runs on its own (a nextest test
 //! group).
@@ -774,15 +774,20 @@ fn rate(class: &Class, options: &Options) -> (f64, bool, usize, u64) {
     }
 }
 
-/// How many times the cheapest class's cost a unit may cost in the dearest.
-const MOST: f64 = 16.0;
+/// How many times what a unit costs in the middle class it may cost in the dearest: three times is usual. Not
+/// measured by the cheapest, as it was: when white paper became quick to lay out, that one's cost fell to a
+/// quarter, and classes that had become cheaper themselves looked dear beside it (2026-12-27).
+const MOST: f64 = 6.0;
 /// Times a class that seems to pass that is measured again, if it passes it by less than noise
 /// could make it (three times has been seen).
 const REMEASURED: usize = 4;
 const NOISE: f64 = 4.0;
 
-fn cheapest(rates: &[(&str, f64, bool)]) -> f64 {
-    rates.iter().map(|r| r.1).fold(f64::INFINITY, f64::min)
+/// What a unit costs in the middle one of `rates`.
+fn middle(rates: &[(&str, f64, bool)]) -> f64 {
+    let mut costs: Vec<f64> = rates.iter().map(|r| r.1).collect();
+    costs.sort_by(f64::total_cmp);
+    costs.get(costs.len() / 2).copied().unwrap_or(f64::NAN)
 }
 
 #[test]
@@ -806,17 +811,17 @@ fn every_class_spends_its_budget_at_a_similar_rate() {
     for (class, rate) in CLASSES.iter().zip(&rates) {
         let mut per_unit = rate.1;
         for _ in 0..REMEASURED {
-            let times = per_unit / cheapest(&rates);
+            let times = per_unit / middle(&rates);
             if !(MOST..MOST * NOISE).contains(&times) {
                 break;
             }
             per_unit = per_unit.min(self::rate(class, &options).0);
         }
-        let times = per_unit / cheapest(&rates);
+        let times = per_unit / middle(&rates);
         if times >= MOST {
             let name = class.name;
             dear.push(format!(
-                "{name}: a budget unit costs {per_unit:.1} ns, {times:.0}x the cheapest"
+                "{name}: a budget unit costs {per_unit:.1} ns, {times:.1}x the middle"
             ));
         }
     }

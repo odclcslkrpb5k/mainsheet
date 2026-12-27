@@ -107,8 +107,14 @@ impl Pixmap {
         let len = pixels.checked_mul(3)?;
         let mut data = Vec::new();
         data.try_reserve_exact(len).ok()?;
-        for _ in 0..pixels {
-            data.extend_from_slice(&background.0);
+        let Rgb([r, g, b]) = background;
+        if r == g && g == b {
+            // Paper is white: one call fills it.
+            data.resize(len, r);
+        } else {
+            for _ in 0..pixels {
+                data.extend_from_slice(&background.0);
+            }
         }
         Some(Self {
             width,

@@ -99,8 +99,8 @@ What M2 established:
 - **A page's work is budgeted honestly.** Every operator, byte, segment, cell and pixel draws on
   a per-page budget whose unit costs about a nanosecond whatever the page does: 18 attack
   classes (form fan-out, comment floods, sub-pixel dashes, nested clips, ...) are run until
-  they run out, and the gate fails if any spends a unit more than 16 times slower than the
-  cheapest. A page that runs out stops, keeps what it drew, and says so.
+  they run out, and the gate fails if any spends a unit more than 6 times slower than the
+  middle class. A page that runs out stops, keeps what it drew, and says so.
 
 What M1 established:
 - **Mainsheet reads the structure of real PDFs as the reference readers do.** On 211 test

@@ -20,6 +20,8 @@ const FAR: f64 = 1e150;
 const CELL_COST: u64 = 4;
 /// Budget per polygon added, besides its edges: the allocation and the orientation pass.
 const POLYGON_COST: u64 = 8;
+/// Cells and spans there is room for from the first: more than nearly every letter has, 4 KB of each.
+const FIRST_ROOM: usize = 256;
 /// Most cells one path may make: 16 bytes each, held until the path is painted.
 const MAX_CELLS: usize = 1 << 23;
 
@@ -152,11 +154,16 @@ impl Rasterizer {
         if bottom.y <= vy0 || top.y >= vy1 {
             return Ok(());
         }
+        let (vx0, vx1) = (f(self.visible.x0), f(self.visible.x1));
+        // Wholly inside, as nearly every edge is: what follows would come to the same points.
+        let inside = |x: f64| x >= vx0 && x < vx1;
+        if top.y >= vy0 && bottom.y <= vy1 && inside(top.x) && inside(bottom.x) {
+            return self.walk(top, bottom, dir, budget);
+        }
         let x_at = |y: f64| lerp(top.x, bottom.x, (y - top.y) / (bottom.y - top.y));
         let a = if top.y < vy0 { Point::new(x_at(vy0), vy0) } else { top };
         let b = if bottom.y > vy1 { Point::new(x_at(vy1), vy1) } else { bottom };
         // Split where the edge crosses the box's sides, and place each piece.
-        let (vx0, vx1) = (f(self.visible.x0), f(self.visible.x1));
         let mut cuts = [0.0, 1.0, 1.0, 1.0];
         let mut n = 1;
         for side in [vx0, vx1] {
@@ -204,13 +211,15 @@ impl Rasterizer {
             return Ok(());
         }
         let x_at = |y: f64| lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
-        let mut y = a.y;
+        let (mut x, mut y) = (a.x, a.y);
         let mut row = floor_i32(a.y);
         while y < b.y {
             budget.spend(1)?;
             let next = b.y.min(f(row) + 1.0);
-            self.row_piece(row, x_at(y), x_at(next), (next - y) * dir, budget)?;
-            y = next;
+            // The end itself needs no reckoning, and most edges of a letter end in the row they begin in.
+            let x_next = if next < b.y { x_at(next) } else { b.x };
+            self.row_piece(row, x, x_next, (next - y) * dir, budget)?;
+            (x, y) = (x_next, next);
             row = row.saturating_add(1);
         }
         Ok(())
@@ -269,6 +278,9 @@ impl Rasterizer {
         if self.cells.len() >= MAX_CELLS {
             return Err(Exhausted);
         }
+        if self.cells.capacity() == 0 {
+            self.cells.reserve(FIRST_ROOM);
+        }
         self.cells.push(Cell { y, x, area, cover });
         Ok(())
     }
@@ -276,7 +288,8 @@ impl Rasterizer {
     /// The coverage of every pixel under `rule`, as spans.
     pub(crate) fn sweep(mut self, rule: FillRule, budget: &mut Budget) -> Result<Spans, Exhausted> {
         budget.spend_usize(self.cells.len())?;
-        self.cells.sort_unstable_by_key(|c| (c.y, c.x));
+        // By row, then column: as one number, which compares faster than two.
+        self.cells.sort_unstable_by_key(|c| (i64::from(c.y) << 32) | i64::from(c.x));
         let coverage = |w: f32| -> u8 {
             let w = w.abs();
             let c = match rule {
@@ -336,6 +349,9 @@ impl Spans {
         {
             last.len = last.len.saturating_add(s.len);
             return;
+        }
+        if self.spans.capacity() == 0 {
+            self.spans.reserve(FIRST_ROOM);
         }
         self.spans.push(s);
     }

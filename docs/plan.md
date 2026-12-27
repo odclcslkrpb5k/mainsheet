@@ -321,7 +321,7 @@ access, no lasting effect, and no denial of service beyond the page being poison
   masked 1. The allowance is 2^29 units plus 64 per pixel of the page, so a Letter page at
   150 dpi gets about 6.7e8. `crates/pdf-interp/tests/scaling.rs` runs 18 attack classes (page
   fills, wide strokes, fine dashes, mask clips, form fan-out, comment floods, ...) until each
-  runs out, and fails if any spends a unit more than 16 times slower than the cheapest. In a
+  runs out, and fails if any spends a unit more than 6 times slower than the middle class. In a
   release build they cost 0.4 to 9 ns a unit, which bounds any page to a few seconds. Memory
   has fixed caps on top: 1 Mi segments per path, 8 Mi cells per path, 32 dash entries, 256
   saved states, 16 nested forms. Masks are paid for per pixel, and rectangle clips need no

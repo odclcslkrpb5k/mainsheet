@@ -230,7 +230,7 @@ pub(crate) fn stroke_edges(
 fn circle(radius: f64, budget: &mut Budget) -> Result<Vec<Point>, Exhausted> {
     let n = if radius > TOLERANCE {
         let step = (1.0 - TOLERANCE / radius).clamp(-1.0, 1.0).acos();
-        crate::num::round_u32((std::f64::consts::PI / step).ceil()).clamp(4, MAX_ROUND_POINTS)
+        crate::num::ceil_u32(std::f64::consts::PI / step).clamp(4, MAX_ROUND_POINTS)
     } else {
         4
     };
