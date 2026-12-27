@@ -24,6 +24,7 @@ default-members = [
     "crates/pdf-syntax",
     "crates/probe",
     "crates/ps-lang",
+    "crates/ps-page",
     "crates/raster",
     "crates/red-helper",
     "crates/sandbox",

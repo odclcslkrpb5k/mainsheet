@@ -98,6 +98,7 @@ the installer prints the command.
 | `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
 | `mainsheet-ps-lang` | The PostScript language: scanner, objects, memory, control, files and filters (`plan-postscript.md`) | yes |
+| `mainsheet-ps-page` | Writes what a PostScript program draws as a PDF of one page | yes |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 

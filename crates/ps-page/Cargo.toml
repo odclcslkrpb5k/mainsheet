@@ -1,0 +1,24 @@
+[package]
+name = "mainsheet-ps-page"
+description = "Writes a page as a PDF of one page: every painting operation is given the whole state, and the differences are written."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dependencies]
+mainsheet-raster.workspace = true
+
+[dev-dependencies]
+mainsheet-color.workspace = true
+mainsheet-pdf-interp.workspace = true
+mainsheet-pdf-syntax.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

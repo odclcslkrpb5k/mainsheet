@@ -800,3 +800,11 @@ plant_ps_flate_forgets_a_copy() {
   # The end of a block is taken while a part of a reference is still owed.
   sed -i 's/^            if self\.left\.0 > 0 {$/            if self.left.0 > usize::MAX - 1 {/' crates/ps-lang/src/decode/flate.rs
 }
+plant_ps_page_keeps_a_stale_state() {
+  # After the clip was begun anew, the colour and the pen are taken for written.
+  sed -i 's/^            self\.written = Written::default();$/            self.written.clip = Clip::default();/' crates/ps-page/src/lib.rs
+}
+plant_ps_page_full_and_goes_on() {
+  # A small thing still goes on the paper after a large one had no room.
+  sed -i 's/^        if !self\.is_full && self\.paper\.put(bytes) {$/        if self.paper.put(bytes) {/' crates/ps-page/src/lib.rs
+}

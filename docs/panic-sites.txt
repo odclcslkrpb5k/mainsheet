@@ -18,7 +18,8 @@
 #
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
-# limits far below the runner's own memory. rotate_right in `roll`: by the remainder of the length. The additions in
+# limits far below the runner's own memory. The page writer: handle_error too, for a drawing that goes to the paper in
+# parts of 256 KiB, and for a dash pattern. rotate_right in `roll`: by the remainder of the length. The additions in
 # iterators and `join`, `from_digit` with a base of 2 to 36, and std's BTreeMap and BTreeSet as before.
 #
 # Reviewed 2026-12-26, layers that are switched: all inside std's BTreeMap and BTreeSet (inserting, cloning, dropping)
@@ -923,6 +924,14 @@ mainsheet-ps-lang: mainsheet_ps_lang::ops::shown -> core::option::expect_failed 
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shown -> core::panicking::panic_fmt (through <[alloc::string::String]>::join)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::shown::{closure#0} -> core::result::unwrap_failed (through <core::slice::ascii::EscapeAscii as alloc::string::ToString>::to_string)
 mainsheet-ps-lang: mainsheet_ps_lang::ops::stack::copy -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
+mainsheet-ps-page: <mainsheet_ps_page::Pen as core::default::Default>::default -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::default::Default>::default)
+mainsheet-ps-page: mainsheet_ps_page::number::put::<10> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-page: mainsheet_ps_page::number::put::<2> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-page: mainsheet_ps_page::number::put::<4> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-page: mainsheet_ps_page::number::put::<6> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-page: mainsheet_ps_page::number::put_digits -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-ps-page: mainsheet_ps_page::number::put_int -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-ps-page: mainsheet_ps_page::scaled_dash -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-raster: <mainsheet_raster::coverage::Cell as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_raster::coverage::Cell]>::sort_unstable_by_key<i64, <mainsheet_raster::coverage::Rasterizer>::sweep::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::check_descriptors -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)

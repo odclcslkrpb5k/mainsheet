@@ -246,3 +246,5 @@ ps_files_never_given_back|tests|what_never_ends_is_ended
 ps_array_copies_free|tests|array copies: a unit of work costs
 ps_error_tells_the_programs_words|tests|\(/etc/passwd\) \(r\) file
 ps_flate_forgets_a_copy|tests|nothing_is_lost_where_a_chunk_ends
+ps_page_keeps_a_stale_state|tests|nothing_is_painted_with_a_stale_state
+ps_page_full_and_goes_on|tests|a_full_page_says_so

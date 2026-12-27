@@ -301,6 +301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-ps-page"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-color",
+ "mainsheet-pdf-interp",
+ "mainsheet-pdf-syntax",
+ "mainsheet-raster",
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-raster"
 version = "0.1.0"
 dependencies = [

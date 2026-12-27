@@ -1,0 +1,489 @@
+#![deny(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented
+)]
+#![forbid(unsafe_code)]
+//! Writes what a program draws as a PDF of one page (docs/plan-postscript.md §6).
+//!
+//! PostScript paints with whatever its graphics state happens to be, and PDF changes that state step by step. Here
+//! every painting operation is given the *whole* state it is to be painted with ([`Ink`], [`Pen`], [`Clip`]), and the
+//! page writes what differs from the last one. So nothing can be painted with a state that was forgotten.
+//!
+//! Points are in device space: [`DOTS`] to the inch, the origin at the lower left.
+
+mod number;
+
+use std::rc::Rc;
+
+use mainsheet_raster::{Path, Point, Segment, Transform};
+use number::{on_grid, put_exact, put_int, put_number, put_point, put_ratio};
+
+/// Dots per inch of the device that programs draw on: fine enough that a program which rounds to whole dots moves
+/// nothing that can be seen (docs/plan-postscript.md §5).
+pub const DOTS: f64 = 1200.0;
+
+/// How a page's drawing begins: dots become points of 1/72 inch (72 / [`DOTS`] = 0.06), and the state is kept, for
+/// [`Page::clip`] to come back to.
+const OPENING: &[u8] = b"0.06 0 0 0.06 0 0 cm\nq\n";
+
+/// Bytes of drawing that are collected before they are written as one part of the page: small beside the 16 MiB that
+/// the runner may take in one piece, large beside what a part costs in the file, some 60 bytes.
+const PART: usize = 256 << 10;
+
+/// Where the PDF goes, from its beginning to its end.
+pub trait Paper: std::fmt::Debug {
+    /// Adds `bytes`, all or none of them; whether there was room.
+    fn put(&mut self, bytes: &[u8]) -> bool;
+    /// Takes everything back, for the next page.
+    fn clear(&mut self);
+}
+
+/// The page has become too large for its paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Full;
+
+/// A colour of the device, each component from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Colour {
+    Gray(f32),
+    Rgb([f32; 3]),
+    Cmyk([f32; 4]),
+}
+
+/// One narrowing of the clip: the inside of a path, by one rule or the other.
+#[derive(Debug)]
+pub struct ClipStep {
+    pub path: Path,
+    pub even_odd: bool,
+}
+
+/// What can be painted on: the inside of all its steps. None is the whole page. Shared, so that keeping the graphics
+/// state costs the same however many steps there are.
+pub type Clip = Rc<Vec<Rc<ClipStep>>>;
+
+/// What everything is painted with.
+#[derive(Debug, Clone, Copy)]
+pub struct Ink<'a> {
+    pub colour: Colour,
+    pub clip: &'a Clip,
+}
+
+/// What lines are drawn with besides, in user space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pen {
+    pub width: f64,
+    /// 0 butt, 1 round, 2 square: the numbers are the same in both languages.
+    pub cap: u8,
+    /// 0 miter, 1 round, 2 bevel.
+    pub join: u8,
+    pub miter: f64,
+    pub dash: Rc<Vec<f64>>,
+    pub phase: f64,
+}
+
+impl Default for Pen {
+    /// As `initgraphics` has it: one unit wide, butt caps, miter joins up to 10 widths, solid.
+    fn default() -> Self {
+        Self { width: 1.0, cap: 0, join: 0, miter: 10.0, dash: Rc::default(), phase: 0.0 }
+    }
+}
+
+/// The page's size and how it is shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sheet {
+    /// Left, bottom, right and top, in points.
+    pub area: [f64; 4],
+    pub turn: Turn,
+}
+
+/// Quarter turns clockwise when the page is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Turn {
+    #[default]
+    None,
+    Quarter,
+    Half,
+    ThreeQuarters,
+}
+
+/// The state as it was last written.
+#[derive(Debug, Default)]
+struct Written {
+    clip: Clip,
+    fill: Option<Colour>,
+    stroke: Option<Colour>,
+    pen: Option<Pen>,
+}
+
+/// A page being written.
+#[derive(Debug)]
+pub struct Page<P> {
+    paper: P,
+    /// Where on the paper each object begins, by its number less one.
+    objects: Vec<u64>,
+    at: u64,
+    is_full: bool,
+    /// Drawing that is not on the paper yet, and the objects that hold what is.
+    drawing: Vec<u8>,
+    parts: Vec<u32>,
+    written: Written,
+    has_marks: bool,
+}
+
+/// Objects whose numbers are used before they are written: the catalog, the list of pages, the page.
+const CATALOG: u32 = 1;
+const PAGES: u32 = 2;
+const PAGE: u32 = 3;
+/// How many those are.
+const FIXED: usize = 3;
+
+impl<P: Paper> Page<P> {
+    /// An empty page on `paper`.
+    #[must_use]
+    pub fn new(paper: P) -> Self {
+        let mut page = Self {
+            paper,
+            objects: Vec::new(),
+            at: 0,
+            is_full: false,
+            drawing: Vec::new(),
+            parts: Vec::new(),
+            written: Written::default(),
+            has_marks: false,
+        };
+        page.begin();
+        page
+    }
+
+    /// Begins the next page, on the same paper.
+    pub fn begin(&mut self) {
+        self.paper.clear();
+        self.at = 0;
+        self.is_full = false;
+        self.objects.clear();
+        self.objects.resize(FIXED, 0);
+        self.drawing.clear();
+        self.parts.clear();
+        self.written = Written::default();
+        self.has_marks = false;
+        self.put(b"%PDF-1.7\n");
+        self.draw(OPENING);
+    }
+
+    #[must_use]
+    pub fn paper(&self) -> &P {
+        &self.paper
+    }
+
+    /// Whether anything was painted, seen or not.
+    #[must_use]
+    pub fn has_marks(&self) -> bool {
+        self.has_marks
+    }
+
+    /// Whether there was no room for something: nothing after it is on the page.
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        self.is_full
+    }
+
+    /// How many segments of paths have to be written before something can be painted under `clip`: for charging it.
+    #[must_use]
+    pub fn clip_cost(&self, clip: &Clip) -> usize {
+        let kept = self.kept(clip).unwrap_or(0);
+        clip.iter()
+            .skip(kept)
+            .fold(0, |sum, step| sum.saturating_add(step.path.len()).saturating_add(1))
+    }
+
+    // --- painting ---
+
+    /// Fills the inside of `path`.
+    pub fn fill(&mut self, path: &Path, even_odd: bool, ink: Ink<'_>) {
+        self.has_marks = true;
+        if path.is_empty() || !path.is_finite() {
+            return;
+        }
+        self.clip(ink.clip);
+        if self.written.fill != Some(ink.colour) {
+            self.colour(ink.colour, [b"g\n", b"rg\n", b"k\n"]);
+            self.written.fill = Some(ink.colour);
+        }
+        self.path(path, None);
+        self.draw(if even_odd { b"f*\n" } else { b"f\n" });
+        self.settle(PART);
+    }
+
+    /// Draws `path` with `pen`, which `matrix` turns from user space into device space.
+    pub fn stroke(&mut self, path: &Path, pen: &Pen, matrix: &Transform, ink: Ink<'_>) {
+        self.has_marks = true;
+        if path.is_empty() || !path.is_finite() {
+            return;
+        }
+        // The pen's space is written with units about as large as dots, whatever the program's are, for the numbers
+        // on the page have a fixed count of decimals. Where the page is does not matter to a pen.
+        let (stretch, least) = matrix.singular_values();
+        let part = |v: f64| v / stretch;
+        let space = Transform::new(
+            part(matrix.a),
+            part(matrix.b),
+            part(matrix.c),
+            part(matrix.d),
+            0.0,
+            0.0,
+        );
+        // Under a matrix without an inverse a stroke draws nothing.
+        let Some(inverse) = space.invert() else { return };
+        self.clip(ink.clip);
+        if self.written.stroke != Some(ink.colour) {
+            self.colour(ink.colour, [b"G\n", b"RG\n", b"K\n"]);
+            self.written.stroke = Some(ink.colour);
+        }
+        self.pen(pen, stretch);
+        // A round pen stays round where both axes are stretched alike: then the path can stay as it is.
+        if stretch - least <= stretch * ROUND {
+            self.path(path, None);
+            self.draw(b"S\n");
+        } else {
+            self.draw(b"q ");
+            for value in [space.a, space.b, space.c, space.d] {
+                put_ratio(&mut self.drawing, value);
+            }
+            self.draw(b"0 0 cm\n");
+            self.path(path, Some(&inverse));
+            self.draw(b"S Q\n");
+        }
+        self.settle(PART);
+    }
+
+    /// Ends the page: the PDF is whole then, and its length is returned.
+    ///
+    /// # Errors
+    /// [`Full`] if the paper has no room for what a PDF needs to be one.
+    pub fn finish(&mut self, sheet: &Sheet) -> Result<u64, Full> {
+        self.draw(b"Q\n");
+        self.settle(0);
+        let mut text = Vec::new();
+        text.extend_from_slice(
+            format!("<< /Type /Page /Parent {PAGES} 0 R /MediaBox [").as_bytes(),
+        );
+        for side in sheet.area {
+            put_number(&mut text, side);
+        }
+        let degrees = match sheet.turn {
+            Turn::None => 0,
+            Turn::Quarter => 90,
+            Turn::Half => 180,
+            Turn::ThreeQuarters => 270,
+        };
+        text.extend_from_slice(
+            format!("] /Rotate {degrees} /Resources << >> /Contents [").as_bytes(),
+        );
+        for part in &self.parts {
+            text.extend_from_slice(format!("{part} 0 R ").as_bytes());
+        }
+        text.extend_from_slice(b"] >>");
+        self.object(PAGE, &text);
+        self.object(PAGES, format!("<< /Type /Pages /Kids [{PAGE} 0 R] /Count 1 >>").as_bytes());
+        self.object(CATALOG, format!("<< /Type /Catalog /Pages {PAGES} 0 R >>").as_bytes());
+        let (table, count) = (self.at, self.objects.len().saturating_add(1));
+        let mut text = format!("xref\n0 {count}\n0000000000 65535 f \n").into_bytes();
+        for at in &self.objects {
+            text.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+        }
+        let trailer = format!(
+            "trailer\n<< /Size {count} /Root {CATALOG} 0 R >>\nstartxref\n{table}\n%%EOF\n"
+        );
+        text.extend_from_slice(trailer.as_bytes());
+        self.put(&text);
+        if self.is_full { Err(Full) } else { Ok(self.at) }
+    }
+
+    // --- objects ---
+
+    /// Once something had no room nothing is written any more, or a small thing after it would still fit.
+    fn put(&mut self, bytes: &[u8]) {
+        if !self.is_full && self.paper.put(bytes) {
+            self.at = self.at.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        } else {
+            self.is_full = true;
+        }
+    }
+
+    fn object(&mut self, object: u32, body: &[u8]) {
+        let place = usize::try_from(object).ok().and_then(|n| n.checked_sub(1));
+        if let Some(slot) = place.and_then(|p| self.objects.get_mut(p)) {
+            *slot = self.at;
+        }
+        self.put(format!("{object} 0 obj\n").as_bytes());
+        self.put(body);
+        self.put(b"\nendobj\n");
+    }
+
+    /// Puts what was drawn on the paper as a part of the page, if it is at least `least` bytes. A page's parts are read
+    /// as one, so this can happen between any two words.
+    fn settle(&mut self, least: usize) {
+        if self.drawing.is_empty() || self.drawing.len() < least {
+            return;
+        }
+        let mut drawing = std::mem::take(&mut self.drawing);
+        self.objects.push(0);
+        let part = u32::try_from(self.objects.len()).unwrap_or(u32::MAX);
+        let length = drawing.len();
+        let mut body = format!("<< /Length {length} >>\nstream\n").into_bytes();
+        body.append(&mut drawing);
+        body.extend_from_slice(b"\nendstream");
+        self.object(part, &body);
+        self.parts.push(part);
+        self.drawing = drawing;
+    }
+
+    // --- state ---
+
+    fn draw(&mut self, text: &[u8]) {
+        self.drawing.extend_from_slice(text);
+    }
+
+    /// How many steps of `clip` are written already, if it goes on from what is written.
+    fn kept(&self, clip: &Clip) -> Option<usize> {
+        let written = &self.written.clip;
+        if Rc::ptr_eq(written, clip) {
+            return Some(clip.len());
+        }
+        let goes_on = written.len() <= clip.len()
+            && written.iter().zip(clip.iter()).all(|(a, b)| Rc::ptr_eq(a, b));
+        goes_on.then_some(written.len())
+    }
+
+    /// Has the clip be `clip`: narrowed further if it goes on from what is written, or else begun anew, for PDF cannot
+    /// widen one.
+    fn clip(&mut self, clip: &Clip) {
+        let kept = self.kept(clip).unwrap_or_else(|| {
+            self.draw(b"Q q\n");
+            self.written = Written::default();
+            0
+        });
+        for step in clip.iter().skip(kept) {
+            if step.path.is_empty() || !step.path.is_finite() {
+                // Nothing is inside of nothing: a rectangle without a size says so to every reader.
+                self.draw(b"0 0 0 0 re ");
+            } else {
+                self.path(&step.path, None);
+            }
+            self.draw(if step.even_odd { b"W* n\n" } else { b"W n\n" });
+        }
+        self.written.clip = Rc::clone(clip);
+    }
+
+    fn colour(&mut self, colour: Colour, operators: [&[u8]; 3]) {
+        let [gray, rgb, cmyk] = operators;
+        let (values, operator): (&[f32], _) = match &colour {
+            Colour::Gray(v) => (std::slice::from_ref(v), gray),
+            Colour::Rgb(v) => (v, rgb),
+            Colour::Cmyk(v) => (v, cmyk),
+        };
+        for value in values {
+            put_ratio(&mut self.drawing, f64::from(*value).clamp(0.0, 1.0));
+        }
+        self.draw(operator);
+    }
+
+    /// Has the pen be as `pen` says, its lengths times `scale`.
+    fn pen(&mut self, pen: &Pen, scale: f64) {
+        let (dash, phase) = scaled_dash(pen, scale);
+        let wanted = Pen { width: pen.width * scale, dash: Rc::new(dash), phase, ..*pen };
+        let before = self.written.pen.replace(wanted.clone());
+        let differs =
+            |same: fn(&Pen, &Pen) -> bool| before.as_ref().is_none_or(|b| !same(b, &wanted));
+        let out = &mut self.drawing;
+        if differs(|a, b| a.width.total_cmp(&b.width).is_eq()) {
+            put_number(out, wanted.width);
+            out.extend_from_slice(b"w\n");
+        }
+        if differs(|a, b| a.cap == b.cap) {
+            put_int(out, i64::from(wanted.cap));
+            out.extend_from_slice(b"J\n");
+        }
+        if differs(|a, b| a.join == b.join) {
+            put_int(out, i64::from(wanted.join));
+            out.extend_from_slice(b"j\n");
+        }
+        if differs(|a, b| a.miter.total_cmp(&b.miter).is_eq()) {
+            put_number(out, wanted.miter);
+            out.extend_from_slice(b"M\n");
+        }
+        if differs(|a, b| a.dash == b.dash && a.phase.total_cmp(&b.phase).is_eq()) {
+            out.extend_from_slice(b"[");
+            for length in wanted.dash.iter() {
+                put_exact(out, *length);
+            }
+            out.extend_from_slice(b"] ");
+            put_exact(out, wanted.phase);
+            out.extend_from_slice(b"d\n");
+        }
+    }
+
+    /// Writes `path`, through `matrix` if there is one; a long one goes to the paper in parts.
+    fn path(&mut self, path: &Path, matrix: Option<&Transform>) {
+        let through = |p: Point| matrix.map_or(p, |m| m.apply(p));
+        for segment in path.segments() {
+            let out = &mut self.drawing;
+            match *segment {
+                Segment::MoveTo(p) => {
+                    put_point(out, through(p));
+                    out.extend_from_slice(b"m\n");
+                }
+                Segment::LineTo(p) => {
+                    put_point(out, through(p));
+                    out.extend_from_slice(b"l\n");
+                }
+                Segment::CurveTo(a, b, c) => {
+                    for p in [a, b, c] {
+                        put_point(out, through(p));
+                    }
+                    out.extend_from_slice(b"c\n");
+                }
+                Segment::Close => out.extend_from_slice(b"h\n"),
+            }
+            self.settle(PART);
+        }
+    }
+}
+
+/// How much more one axis may be stretched than the other for a pen to count as round: a line of a thousand dots would be
+/// a hundredth of a dot off in its width.
+const ROUND: f64 = 1e-5;
+
+/// The dash pattern of `pen` and its phase, with all lengths times `scale`; no pattern if the line is solid.
+///
+/// A phase often lies exactly where a dash ends (`[2] 2 setdash`), and whether one begins there is to be seen: with
+/// round caps it is a dot. So where it lies is worked out in the program's own numbers, and what is written are lengths
+/// that a reader adds up without rounding.
+fn scaled_dash(pen: &Pen, scale: f64) -> (Vec<f64>, f64) {
+    let total: f64 = pen.dash.iter().sum();
+    let valid = pen.dash.iter().all(|v| *v >= 0.0) && total.is_normal() && total.is_sign_positive();
+    if !valid || !pen.phase.is_finite() {
+        return (Vec::new(), 0.0);
+    }
+    let lengths: Vec<f64> = pen.dash.iter().map(|v| on_grid(v * scale)).collect();
+    // A pattern of an odd count of lengths repeats after two rounds, for lines and gaps change places.
+    let mut rest = pen.phase.rem_euclid(total * 2.0);
+    let mut phase = 0.0;
+    for (length, written) in
+        pen.dash.iter().zip(&lengths).cycle().take(lengths.len().saturating_mul(2))
+    {
+        if rest < *length {
+            break;
+        }
+        rest -= length;
+        phase += written;
+    }
+    (lengths, phase + on_grid(rest * scale))
+}
