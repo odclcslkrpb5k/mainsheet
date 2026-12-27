@@ -1,0 +1,14 @@
+{/a 1 def save /a 2 def restore a} stopped clear
+{/a [1 2 3] def save a 0 99 put restore a} stopped clear
+{/s (abc) def save s 0 65 put restore s} stopped clear
+{/d 1 dict def save d /x 1 put d /y 2 put d /z 3 put restore d length} stopped clear
+{/d 5 dict def d /a 1 put save d /a undef d /b 2 put restore d /a get d length} stopped clear
+{save (new) exch restore} stopped clear
+{save dup restore restore} stopped clear
+{save save exch restore} stopped clear
+{save save pop restore} stopped clear
+{/a 0 def save /a 1 def save /a 2 def restore a exch restore a} stopped clear
+{true setglobal 1 array false setglobal dup gcheck exch (local) 0 exch} stopped clear
+{true setglobal 1 array false setglobal 0 (local) put} stopped clear
+{true setglobal /g [7] def false setglobal save globaldict /k 5 put restore globaldict /k get} stopped clear
+{(a) gcheck 5 gcheck currentglobal} stopped clear

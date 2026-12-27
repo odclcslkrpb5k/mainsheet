@@ -97,6 +97,7 @@ the installer prints the command.
 | `mainsheet-crypt` | RC4, AES, MD5, SHA-2, for decryption only | yes |
 | `mainsheet-pdf-syntax` | Lexer, objects, xref and repair, object streams | yes |
 | `mainsheet-pdf-interp` | Content streams, resources, graphics state | yes |
+| `mainsheet-ps-lang` | The PostScript language: scanner, objects, memory, control, files and filters (`plan-postscript.md`) | yes |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 
@@ -435,6 +436,7 @@ stretch goal.
 | `jbig2` and `jpx` fuzz targets (M5) | any segments, any file, on 8 M units and 16 MiB | `tools/fuzz` |
 | `tiling` fuzz target (M5) | one tiling pattern of any box, steps, matrix and content, on a 4 M-unit budget | `tools/fuzz` |
 | `render` fuzz target (M2) | every page of any input rendered on a 4 M-unit budget, 2 s timeout | `tools/soak` |
+| `ps` fuzz target (P1) | any bytes as a PostScript program, and words put together from real operators, on a 1 M-unit allowance, the same in slices of any size | `tools/fuzz` |
 | Soak fuzzing | all targets for hours, nproc-1 cores, memory capped, paused when low | `tools/soak` |
 | Known-hostile corpus | 100 live MalwareBazaar PDFs, qpdf crash reproducers and PDF101: 405 documents, 0 FAIL | `tools/hostile-check` |
 | Laugh-it-off (M3) | the 405 known-hostile documents through the shipped viewer and its confined helper: 1,422 pages, 0 failures, no helper died | `tools/hostile-check`, `docs/accuracy/laugh-off.txt` |

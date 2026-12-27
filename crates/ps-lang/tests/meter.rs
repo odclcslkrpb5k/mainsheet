@@ -1,0 +1,83 @@
+//! What a unit of work costs, whatever a program does with it: the counter is the only defence there is against
+//! programs that run on, so it has to mean about the same everywhere.
+
+use std::fs;
+
+use mainsheet_ps_lang::{DOCUMENT_WORK, End, Machine, Progress};
+
+/// The time this thread has run, in nanoseconds, whatever else the machine is doing.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test measures its own thread"
+)]
+fn thread_time() -> u64 {
+    let all = fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    all.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+/// Programs that each do one thing over and over.
+const CLASSES: [(&str, &str); 20] = [
+    ("nothing", "{} loop"),
+    ("arithmetic", "0 {1 add 3 mul 7 mod} loop"),
+    ("names", "/a 1 def 5 dict begin 5 dict begin {a pop} loop"),
+    ("definitions", "/a 1 def {/a 2 def} loop"),
+    ("small arrays", "{save 100 {[1 2 3] pop} repeat restore} loop"),
+    ("large arrays", "{save 100000 array pop restore} loop"),
+    ("large strings", "{save 1000000 string pop restore} loop"),
+    ("copies", "/s 1000000 string def /t 1000000 string def {s t copy pop} loop"),
+    ("array copies", "/a 100000 array def /b 100000 array def {a b copy pop} loop"),
+    ("rolls", "10000 {1} repeat {10000 1 roll} loop"),
+    ("dictionaries", "{save /d 9 dict def 0 1 1000 {d exch 1 put} for restore} loop"),
+    (
+        "dictionary copies",
+        "/d 9 dict def 0 1 9999 {d exch 1 put} for {save 9 dict d exch copy pop restore} loop",
+    ),
+    ("searches", "/s 1000000 string def /n 1000 string def n 999 1 put {s n search pop pop} loop"),
+    ("text of numbers", "/s 20 string def {1.234567 s cvs pop} loop"),
+    ("words", "/s (1 2.5 /abc (def) pop pop pop pop ) def {s cvx exec} loop"),
+    ("saves", "100000 array pop {save restore} loop"),
+    ("binding", "/p {1 {2 {3 add} add} add pop pop pop pop} def {/p load bind pop} loop"),
+    ("errors", "{{1 0 div} stopped pop pop pop} loop"),
+    (
+        "hexadecimal",
+        "/s 200000 string def 0 1 199999 {s exch 65 put} for {save s /ASCIIHexDecode filter flushfile restore} loop",
+    ),
+    (
+        "flate",
+        "{save <789cedcfd3da10060000d06cdb36ff6c1b6bd9b66ddb3656adb66c63cbb66ddb762fd155df396f70020200000000000000000000000000000000000000000000000000000000007e8d408183040d163c44c850a1c3840d173e42c44891a3448d163d46cc58b1e3c48d173f41c2448993244d963c45ca54a9d3a44d973e43c6804c99b364cd963d47ce5cb9f3e4cd97bf40c142858b142d56bc44c952a5cb94fda3dc9fe52b54ac54b94ad56ad56bd4ac55bb4edd7af51b346cd4b849d366cd5bb46cd5ba4ddb76ed3b74ecd4b94bd76edd7bf4ecd5bb4fdf7efd070c1c3478c8d061c3478c1c357accd871e3274c9c3479cad469d367cc9cf5d7ec3973ff9e37ff9f7f172c5cb478c9d265cb57ac5cb57acdda75eb376cdcb479cbd6fffedfb67dc7ce5dbbf7ecddb7ffc0c143878f1c3d76fcc4c953a7cf9c3d77fec2c54b97af5cbd76fdc6cd5bb7efdcbd77ffc1c3478f9f3c7df6fcc5cb57afdfbc7df7fec3c74f9fbf7cfdf6fd87bfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfbfffeffcff09a3baf0d2> /FlateDecode filter flushfile restore} loop",
+    ),
+];
+
+/// How many times the middle one the dearest may cost, as in `crates/pdf-interp/tests/scaling.rs`.
+const MOST: f64 = 6.0;
+
+#[test]
+#[expect(clippy::print_stderr, reason = "the measurements, shown with --no-capture")]
+fn a_unit_of_work_costs_about_the_same() {
+    let mut rates: Vec<(f64, &str)> = Vec::new();
+    for (name, program) in CLASSES {
+        let mut best = f64::INFINITY;
+        for _ in 0..2 {
+            let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
+            let start = thread_time();
+            for _ in 0..4 {
+                let progress = machine.run(1 << 21);
+                assert!(progress == Progress::NotYet, "{name} came to its end: {progress:?}");
+                assert_ne!(progress, Progress::End(End::Finished));
+            }
+            let time = f64::from(u32::try_from(thread_time() - start).unwrap());
+            best = best.min(time / f64::from(u32::try_from(machine.work()).unwrap()));
+        }
+        eprintln!("{name:20} {best:8.2} ns a unit");
+        rates.push((best, name));
+    }
+    rates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let middle = rates[rates.len() / 2].0;
+    let (dearest, name) = rates[rates.len() - 1];
+    assert!(
+        dearest < middle * MOST,
+        "{name}: a unit of work costs {dearest:.1} ns, {:.1}x the middle",
+        dearest / middle
+    );
+}

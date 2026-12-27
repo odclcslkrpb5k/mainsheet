@@ -293,6 +293,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-ps-lang"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "proptest",
+]
+
+[[package]]
 name = "mainsheet-raster"
 version = "0.1.0"
 dependencies = [

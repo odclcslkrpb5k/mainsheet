@@ -782,3 +782,17 @@ plant_selection_stops_at_the_edge() {
 plant_leap_keeps_what_was_ahead() {
   sed -i 's/^        self\.ahead\.clear();$/        self.ahead.truncate(1);/' crates/viewer/src/trail.rs
 }
+plant_ps_restore_forgets_a_change() {
+  # A change in a cell noted once is not noted again after an inner `save`.
+  sed -i 's/^        self\.logged\.resize(words, 0);$/        self.logged.resize(words, u64::MAX);/' crates/ps-lang/src/memory.rs
+}
+plant_ps_files_never_given_back() {
+  sed -i 's/^            self\.free\.push(id\.at);$/            self.free.truncate(id.at.min(1).try_into().unwrap_or(0));/' crates/ps-lang/src/files.rs
+}
+plant_ps_array_copies_free() {
+  sed -i 's/^const ITEM: u64 = 4;$/const ITEM: u64 = 4 \/ 8;/' crates/ps-lang/src/ops/stack.rs
+}
+plant_ps_error_tells_the_programs_words() {
+  # A path as a file: the only door there would be.
+  sed -i 's/^            _ => return Err(Error::UndefinedFileName\.into()),$/            _ => m.files.sink()?,/' crates/ps-lang/src/ops/file.rs
+}

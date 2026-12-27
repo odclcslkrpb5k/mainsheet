@@ -1,0 +1,802 @@
+//! The machine that runs a program (PostScript Language Reference, §3.5): one loop over a stack of what is under way.
+//! It never calls itself, so it can stop at any step and go on later, and no program can overflow the stack of
+//! the process.
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an operator takes one or two of the kinds of objects; every other is a typecheck"
+)]
+
+use crate::error::Error;
+use crate::files::{DOCUMENT, Files, More};
+use crate::lexer::{self, Ahead, Word};
+use crate::memory::Memory;
+use crate::number;
+use crate::object::{DictId, FileId, NameId, Object, OpId, Part};
+use crate::ops::{self, State};
+
+/// The most operands, dictionaries open, things under way, and braces in braces (docs/plan-postscript.md §5).
+const MAX_OPERANDS: usize = 100_000;
+const MAX_DICTS: usize = 1_000;
+const MAX_FRAMES: usize = 10_000;
+const MAX_BRACES: usize = 1_000;
+
+/// Units for a step, whatever it does: some tens of nanoseconds (`tests/meter.rs`).
+const STEP: u64 = 24;
+
+/// Units one page may cost the program, and decoding its images; and the whole document (docs/plan-postscript.md §5).
+const PAGE_WORK: u64 = 1 << 31;
+const PAGE_DECODING: u64 = 1 << 31;
+pub const DOCUMENT_WORK: u64 = 1 << 36;
+
+/// Why an operator did not do its work, or not yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Halt {
+    Error(Error),
+    /// `stop`.
+    Stop,
+    /// It needs what this procedure gives, for this file, and is to be called again then.
+    Ask(FileId, Object),
+    /// `quit`, or an allowance that is used up.
+    End(End),
+}
+
+impl From<Error> for Halt {
+    fn from(why: Error) -> Self {
+        Self::Error(why)
+    }
+}
+
+pub(crate) type Done = Result<(), Halt>;
+
+/// Why a program came to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// It ran to its end, or said `quit`.
+    Finished,
+    /// An error that it did not catch.
+    Error(Error),
+    /// The allowance for one page, for decoding or for the document is used up.
+    PageWork,
+    Decoding,
+    DocumentWork,
+}
+
+/// How a slice ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// There is more to do.
+    NotYet,
+    /// The program has said `showpage`.
+    Page,
+    End(End),
+}
+
+/// Something under way.
+#[derive(Debug)]
+pub(crate) enum Frame {
+    /// A procedure, from this item on.
+    Procedure {
+        part: Part,
+        next: u32,
+    },
+    /// A file whose words are executed; and the braces that are open in it.
+    File {
+        id: FileId,
+        building: Option<Box<Building>>,
+    },
+    /// One object to be executed.
+    One(Object),
+    /// Where `stopped` was said.
+    Stopped,
+    Repeat {
+        left: u32,
+        body: Part,
+    },
+    Loop {
+        body: Part,
+    },
+    CountInt {
+        next: i64,
+        step: i64,
+        limit: i64,
+        body: Part,
+    },
+    CountReal {
+        next: f32,
+        step: f32,
+        limit: f32,
+        body: Part,
+    },
+    /// `forall`, from this item on.
+    Each {
+        of: Object,
+        next: u32,
+        body: Part,
+    },
+    /// An operator to be called once more, with what it asked for.
+    Again(OpId),
+    /// The string on the stack is for this file.
+    Give(FileId),
+}
+
+impl Frame {
+    /// The composite object that it goes through or runs.
+    pub(crate) fn holds(&self) -> Option<Object> {
+        match self {
+            Self::Procedure { part, .. } => Some(Object::array(*part)),
+            Self::Repeat { body, .. }
+            | Self::Loop { body }
+            | Self::CountInt { body, .. }
+            | Self::CountReal { body, .. } => Some(Object::array(*body)),
+            Self::Each { of, .. } => Some(*of),
+            Self::One(object) => Some(*object),
+            Self::File { .. } | Self::Stopped | Self::Again(_) | Self::Give(_) => None,
+        }
+    }
+
+    pub(crate) fn file(&self) -> Option<FileId> {
+        match self {
+            Self::File { id, .. } | Self::Give(id) => Some(*id),
+            Self::Procedure { .. }
+            | Self::Repeat { .. }
+            | Self::Loop { .. }
+            | Self::CountInt { .. }
+            | Self::CountReal { .. }
+            | Self::Each { .. }
+            | Self::One(_)
+            | Self::Stopped
+            | Self::Again(_) => None,
+        }
+    }
+}
+
+/// Procedures that are being read: their items, one after another, and where each begins.
+#[derive(Debug, Default)]
+pub(crate) struct Building {
+    items: Vec<Object>,
+    starts: Vec<usize>,
+}
+
+/// The operand stack. What is popped stays where it was until something is pushed over it, so that an operator
+/// that fails leaves its operands as they were (§3.11.1).
+#[derive(Debug, Default)]
+pub(crate) struct Operands {
+    cells: Vec<Object>,
+    depth: usize,
+}
+
+impl Operands {
+    pub(crate) fn len(&self) -> usize {
+        self.depth
+    }
+
+    pub(crate) fn push(&mut self, object: Object) -> Result<(), Error> {
+        if self.depth >= MAX_OPERANDS {
+            return Err(Error::StackOverflow);
+        }
+        match self.cells.get_mut(self.depth) {
+            Some(cell) => *cell = object,
+            None => self.cells.push(object),
+        }
+        self.depth = self.depth.saturating_add(1);
+        Ok(())
+    }
+
+    pub(crate) fn pop(&mut self) -> Result<Object, Error> {
+        let below = self.depth.checked_sub(1).ok_or(Error::StackUnderflow)?;
+        self.depth = below;
+        self.cells.get(below).copied().ok_or(Error::StackUnderflow)
+    }
+
+    /// The operand `down` below the top.
+    pub(crate) fn peek(&self, down: usize) -> Result<Object, Error> {
+        let at = self.depth.checked_sub(down).and_then(|v| v.checked_sub(1));
+        at.and_then(|at| self.cells.get(at)).copied().ok_or(Error::StackUnderflow)
+    }
+
+    pub(crate) fn all(&self) -> &[Object] {
+        self.cells.get(..self.depth).unwrap_or_default()
+    }
+
+    /// The top `count` operands, the last one last.
+    pub(crate) fn top(&mut self, count: usize) -> Result<&mut [Object], Error> {
+        let from = self.depth.checked_sub(count).ok_or(Error::StackUnderflow)?;
+        self.cells.get_mut(from..self.depth).ok_or(Error::StackUnderflow)
+    }
+
+    pub(crate) fn drop(&mut self, count: usize) {
+        self.depth = self.depth.saturating_sub(count);
+    }
+
+    /// Puts back what was popped since there were `depth`.
+    fn undo(&mut self, depth: usize) {
+        self.depth = depth.min(self.cells.len());
+    }
+}
+
+/// See the module.
+#[derive(Debug)]
+pub struct Machine<'d> {
+    pub(crate) memory: Memory,
+    pub(crate) files: Files<'d>,
+    pub(crate) operands: Operands,
+    pub(crate) dicts: Vec<DictId>,
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) state: State,
+    /// Units spent on this page, on decoding for it, and on everything before.
+    page_work: u64,
+    page_decoding: u64,
+    before: u64,
+    allowance: u64,
+    /// The last error that was reported to the program.
+    last_error: Option<Error>,
+    page_is_ready: bool,
+}
+
+impl<'d> Machine<'d> {
+    /// A machine about to run `document`, which may cost `allowance` units in all.
+    ///
+    /// # Errors
+    /// [`Error::Memory`] if there is too little.
+    pub fn new(document: &'d [u8], allowance: u64) -> Result<Self, Error> {
+        Self::with_memory(document, allowance, 0)
+    }
+
+    /// The same with a 64th of the memory, for fuzzing, where one is made for every input.
+    ///
+    /// # Errors
+    /// As [`Machine::new`].
+    pub fn small(document: &'d [u8], allowance: u64) -> Result<Self, Error> {
+        Self::with_memory(document, allowance, 6)
+    }
+
+    fn with_memory(document: &'d [u8], allowance: u64, less: u32) -> Result<Self, Error> {
+        let files = Files::new(document);
+        let mut memory = Memory::new(less)?;
+        let (state, dicts) = State::new(&mut memory)?;
+        Ok(Self {
+            memory,
+            files,
+            operands: Operands::default(),
+            dicts,
+            frames: vec![Frame::File { id: DOCUMENT, building: None }],
+            state,
+            page_work: 0,
+            page_decoding: 0,
+            before: 0,
+            allowance,
+            last_error: None,
+            page_is_ready: false,
+        })
+    }
+
+    /// Units spent so far.
+    #[must_use]
+    pub fn work(&self) -> u64 {
+        self.before.saturating_add(self.page_work).saturating_add(self.page_decoding)
+    }
+
+    /// The operands, the last one last: for tests.
+    #[must_use]
+    pub fn operands(&self) -> &[Object] {
+        self.operands.all()
+    }
+
+    /// `object` as text that tells its kind and what it holds, for tests: `[1 (two) /three four {5}]`.
+    #[must_use]
+    pub fn shown(&self, object: Object) -> String {
+        ops::shown(self, object, 0)
+    }
+
+    /// Whether `systemdict` has `name`: for tests.
+    pub fn knows(&mut self, name: &str) -> bool {
+        let name = self.memory.name(name.as_bytes());
+        name.is_ok_and(|name| self.memory.get(self.state.system, Object::name(name)).is_some())
+    }
+
+    #[must_use]
+    pub fn memory(&self) -> &Memory {
+        &self.memory
+    }
+
+    /// Runs until `slice` units are spent, or something is to be said.
+    pub fn run(&mut self, slice: u64) -> Progress {
+        let end = self.work().saturating_add(slice);
+        loop {
+            if self.work() >= self.allowance {
+                return Progress::End(End::DocumentWork);
+            }
+            if self.page_work >= PAGE_WORK {
+                return Progress::End(End::PageWork);
+            }
+            if self.page_decoding >= PAGE_DECODING {
+                return Progress::End(End::Decoding);
+            }
+            if self.frames.is_empty() {
+                return Progress::End(End::Finished);
+            }
+            if self.work() >= end {
+                return Progress::NotYet;
+            }
+            if let Err(why) = self.step()
+                && let Some(end) = self.halted(why)
+            {
+                self.frames.clear();
+                return Progress::End(end);
+            }
+            self.settle_work();
+            if std::mem::take(&mut self.page_is_ready) {
+                self.before = self.work();
+                self.page_work = 0;
+                self.page_decoding = 0;
+                return Progress::Page;
+            }
+        }
+    }
+
+    fn settle_work(&mut self) {
+        let work = std::mem::take(&mut self.memory.work)
+            .saturating_add(std::mem::take(&mut self.files.work));
+        self.page_work = self.page_work.saturating_add(work).saturating_add(STEP);
+        let decoding = std::mem::take(&mut self.files.decoding);
+        self.page_decoding = self.page_decoding.saturating_add(decoding);
+    }
+
+    /// Charges `units` before they are spent.
+    pub(crate) fn charge(&mut self, units: u64) -> Done {
+        self.page_work = self.page_work.saturating_add(units);
+        if self.page_work >= PAGE_WORK { Err(Halt::End(End::PageWork)) } else { Ok(()) }
+    }
+
+    /// Notes that a page is done: the run stops after this step.
+    #[expect(dead_code, reason = "`showpage` says so, with P2")]
+    pub(crate) fn page_ready(&mut self) {
+        self.page_is_ready = true;
+    }
+
+    // --- one step ---
+
+    fn step(&mut self) -> Done {
+        let Some(frame) = self.frames.last_mut() else { return Ok(()) };
+        match frame {
+            Frame::Procedure { part, next } => {
+                let (part, at) = (*part, *next);
+                *next = at.saturating_add(1);
+                let Some(object) = self.memory.item(part, at) else {
+                    self.frames.pop();
+                    return Ok(());
+                };
+                // The last item takes the procedure's place, so that one may end by calling itself for ever.
+                if at.saturating_add(1) >= part.len() {
+                    self.frames.pop();
+                }
+                self.meet(object)
+            }
+            Frame::File { .. } => self.read_word(),
+            Frame::One(object) => {
+                let object = *object;
+                self.frames.pop();
+                self.execute(object)
+            }
+            Frame::Stopped => {
+                self.frames.pop();
+                Ok(self.operands.push(Object::Bool(false))?)
+            }
+            Frame::Again(op) => {
+                let op = *op;
+                self.frames.pop();
+                self.operate(op)
+            }
+            Frame::Give(id) => {
+                let id = *id;
+                self.frames.pop();
+                self.give(id)
+            }
+            Frame::Repeat { .. }
+            | Frame::Loop { .. }
+            | Frame::CountInt { .. }
+            | Frame::CountReal { .. }
+            | Frame::Each { .. } => self.go_round(),
+        }
+    }
+
+    /// The next turn of the loop on top, or its end.
+    fn go_round(&mut self) -> Done {
+        let Some(frame) = self.frames.last_mut() else { return Ok(()) };
+        let (body, first) = match frame {
+            Frame::Repeat { left: 0, .. } => {
+                self.frames.pop();
+                return Ok(());
+            }
+            Frame::Repeat { left, body } => {
+                *left = left.saturating_sub(1);
+                (*body, None)
+            }
+            Frame::Loop { body } => (*body, None),
+            Frame::CountInt { next, step, limit, body } => {
+                let past = if *step >= 0 { *next > *limit } else { *next < *limit };
+                if past {
+                    self.frames.pop();
+                    return Ok(());
+                }
+                let value = Object::Int(i32::try_from(*next).unwrap_or(i32::MAX));
+                *next = next.saturating_add(*step);
+                (*body, Some(value))
+            }
+            Frame::CountReal { next, step, limit, body } => {
+                let past = if *step >= 0.0 { *next > *limit } else { *next < *limit };
+                if past || next.is_nan() {
+                    self.frames.pop();
+                    return Ok(());
+                }
+                let value = Object::Real(*next);
+                *next += *step;
+                (*body, Some(value))
+            }
+            Frame::Each { .. } => return self.next_each(),
+            _ => return Ok(()),
+        };
+        if let Some(first) = first {
+            self.operands.push(first)?;
+        }
+        self.enter(body)
+    }
+
+    /// The next item of a `forall`.
+    fn next_each(&mut self) -> Done {
+        let Some(Frame::Each { of, next, body }) = self.frames.last_mut() else { return Ok(()) };
+        let (of, at, body) = (*of, *next, *body);
+        *next = at.saturating_add(1);
+        let item = match of {
+            Object::Array { part, .. } => self.memory.item(part, at).map(|v| (None, v)),
+            Object::String { part, .. } => {
+                let byte = usize::try_from(at).ok().and_then(|i| self.memory.bytes(part).get(i));
+                byte.map(|b| (None, Object::Int(i32::from(*b))))
+            }
+            Object::Dict { id, .. } => match self.memory.entry(id, at) {
+                // An empty slot: a step without a turn.
+                Some(None) => return Ok(()),
+                Some(Some((key, value))) => Some((Some(key), value)),
+                None => None,
+            },
+            _ => None,
+        };
+        let Some((key, value)) = item else {
+            self.frames.pop();
+            return Ok(());
+        };
+        if let Some(key) = key {
+            self.operands.push(key)?;
+        }
+        self.operands.push(value)?;
+        self.enter(body)
+    }
+
+    /// Meets an object in a procedure or a file: another procedure there is only pushed.
+    fn meet(&mut self, object: Object) -> Done {
+        if matches!(object, Object::Array { .. }) {
+            Ok(self.operands.push(object)?)
+        } else {
+            self.execute(object)
+        }
+    }
+
+    /// Executes `object`, whatever it is.
+    pub(crate) fn execute(&mut self, object: Object) -> Done {
+        match object {
+            Object::Name { id, exec: true } => {
+                let value = self.look_up(id).ok_or_else(|| self.undefined(id))?;
+                match value {
+                    Object::Operator(op) => self.operate(op),
+                    // Not at once, for a name may stand for itself.
+                    Object::Name { exec: true, .. } => self.push_frame(Frame::One(value)),
+                    _ => self.execute_value(value),
+                }
+            }
+            _ => self.execute_value(object),
+        }
+    }
+
+    fn execute_value(&mut self, object: Object) -> Done {
+        match object {
+            Object::Operator(op) => self.operate(op),
+            Object::Array { part, exec: true, access, .. } => {
+                if access == crate::object::Access::None {
+                    return Err(Error::InvalidAccess.into());
+                }
+                self.enter(part)
+            }
+            Object::String { part, exec: true, .. } => {
+                let bytes = self.memory.bytes(part).to_vec();
+                let id = self.files.of_bytes(bytes)?;
+                self.push_frame(Frame::File { id, building: None })
+            }
+            Object::File { id, exec: true } => self.push_frame(Frame::File { id, building: None }),
+            _ => Ok(self.operands.push(object)?),
+        }
+    }
+
+    fn undefined(&mut self, name: NameId) -> Error {
+        self.state.missing = Some(name);
+        Error::Undefined
+    }
+
+    /// Begins a procedure.
+    pub(crate) fn enter(&mut self, part: Part) -> Done {
+        if part.is_empty() { Ok(()) } else { self.push_frame(Frame::Procedure { part, next: 0 }) }
+    }
+
+    pub(crate) fn push_frame(&mut self, frame: Frame) -> Done {
+        if self.frames.len() >= MAX_FRAMES {
+            return Err(Error::ExecStackOverflow.into());
+        }
+        self.frames.push(frame);
+        Ok(())
+    }
+
+    /// The value of a name in the dictionaries open, the last one first.
+    pub(crate) fn look_up(&mut self, name: NameId) -> Option<Object> {
+        let key = Object::name(name);
+        self.dicts.iter().rev().find_map(|dict| self.memory.get(*dict, key))
+    }
+
+    pub(crate) fn open_dict(&mut self, dict: DictId) -> Done {
+        if self.dicts.len() >= MAX_DICTS {
+            return Err(Error::DictStackOverflow.into());
+        }
+        self.dicts.push(dict);
+        Ok(())
+    }
+
+    /// Calls operator `op`; what it took comes back if it fails.
+    fn operate(&mut self, op: OpId) -> Done {
+        let depth = self.operands.len();
+        let outcome = ops::act(op)(self);
+        match outcome {
+            Ok(()) => Ok(()),
+            // What it took is gone for good, or there would be no telling it.
+            Err(Halt::Stop) => Err(Halt::Stop),
+            Err(why) => {
+                self.operands.undo(depth);
+                self.state.command = Some(Object::Operator(op));
+                if let Halt::Ask(file, procedure) = why {
+                    self.push_frame(Frame::Again(op))?;
+                    return self.ask(file, procedure);
+                }
+                Err(why)
+            }
+        }
+    }
+
+    /// Has `procedure` run, whose string is for `file`.
+    fn ask(&mut self, file: FileId, procedure: Object) -> Done {
+        self.push_frame(Frame::Give(file))?;
+        self.execute_value(procedure.with_exec(true))
+    }
+
+    fn give(&mut self, id: FileId) -> Done {
+        let Object::String { part, .. } = self.operands.pop()? else {
+            return Err(Error::TypeCheck.into());
+        };
+        self.charge(u64::from(part.len()) / 8)?;
+        let bytes = self.memory.bytes(part).to_vec();
+        Ok(self.files.give(id, &bytes)?)
+    }
+
+    // --- words ---
+
+    /// Reads the next word of the file on top, and executes what it makes.
+    fn read_word(&mut self) -> Done {
+        let Some(Frame::File { id, building }) = self.frames.last_mut() else { return Ok(()) };
+        let id = *id;
+        let mut open = building.take();
+        let outcome = self.next_object(id, &mut open);
+        // Nothing was pushed since: the frame is still on top.
+        if let Some(Frame::File { building, .. }) = self.frames.last_mut() {
+            *building = open;
+        }
+        match outcome {
+            Ok(Some(object)) => self.meet(object),
+            Ok(None) => Ok(()),
+            Err(Halt::Ask(file, procedure)) => self.ask(file, procedure),
+            Err(why) => {
+                if let Some(Frame::File { building, .. }) = self.frames.last_mut() {
+                    *building = None;
+                }
+                Err(why)
+            }
+        }
+    }
+
+    /// One word further in `id`: the object it completes, if it does; at the end the frame goes.
+    fn next_object(
+        &mut self,
+        id: FileId,
+        open: &mut Option<Box<Building>>,
+    ) -> Result<Option<Object>, Halt> {
+        match self.scan(id, open, false)? {
+            Scanned::Object(object) => Ok(Some(object)),
+            Scanned::Part => Ok(None),
+            Scanned::End if open.is_some() => Err(Error::Syntax.into()),
+            Scanned::End => {
+                self.files.close(id);
+                self.frames.pop();
+                Ok(None)
+            }
+        }
+    }
+
+    /// Reads one word of `id`; `open` holds the procedures it is within. The space behind it is read too, unless
+    /// `keeps_space`.
+    pub(crate) fn scan(
+        &mut self,
+        id: FileId,
+        open: &mut Option<Box<Building>>,
+        keeps_space: bool,
+    ) -> Result<Scanned, Halt> {
+        loop {
+            let ended = self.files.has_ended(id);
+            let (used, made) = match lexer::next(self.files.window(id), ended) {
+                Ok(Ahead::Word(word, used)) => {
+                    let global = self.state.global;
+                    (used, Made::of(word, &mut self.memory, global)?)
+                }
+                Ok(Ahead::Nothing(_)) if ended => return Ok(Scanned::End),
+                Ok(Ahead::Nothing(used) | Ahead::Cut(used)) => {
+                    self.files.consume(id, used);
+                    match self.files.more(id)? {
+                        More::Some | More::None => continue,
+                        More::Ask(file, procedure) => return Err(Halt::Ask(file, procedure)),
+                    }
+                }
+                Err(why) => {
+                    // Past the byte that cannot be read, or the program would meet it for ever.
+                    self.files.consume(id, 1);
+                    return Err(why.into());
+                }
+            };
+            self.files.consume(id, used);
+            if !keeps_space
+                && let Made::Object(
+                    Object::Name { exec: true, .. } | Object::Int(_) | Object::Real(_),
+                ) = made
+            {
+                // One byte of space behind a word belongs to it, and both of a line's end (§3.2.2).
+                let space = match self.files.window(id) {
+                    [b'\r', b'\n', ..] => 2,
+                    [b, ..] if lexer::is_space(*b) => 1,
+                    _ => 0,
+                };
+                self.files.consume(id, space);
+            }
+            return self.build(&made, open);
+        }
+    }
+
+    fn build(&mut self, made: &Made, open: &mut Option<Box<Building>>) -> Result<Scanned, Halt> {
+        let object = match made {
+            Made::Open => {
+                let building = open.get_or_insert_default();
+                if building.starts.len() >= MAX_BRACES {
+                    return Err(Error::LimitCheck.into());
+                }
+                building.starts.push(building.items.len());
+                return Ok(Scanned::Part);
+            }
+            Made::Close => {
+                let building = open.as_mut().ok_or(Error::Syntax)?;
+                let start = building.starts.pop().ok_or(Error::Syntax)?;
+                let items = building.items.get(start..).unwrap_or_default();
+                let part = self.memory.array(items, self.state.global)?;
+                building.items.truncate(start);
+                let packed = self.state.packing;
+                if building.starts.is_empty() {
+                    *open = None;
+                }
+                Object::procedure(part).packed(packed)
+            }
+            Made::Immediate(name) => self.look_up(*name).ok_or_else(|| self.undefined(*name))?,
+            Made::Object(object) => *object,
+        };
+        match open {
+            Some(building) => {
+                if building.items.len() >= MAX_OPERANDS.saturating_mul(10) {
+                    return Err(Error::LimitCheck.into());
+                }
+                building.items.push(object);
+                Ok(Scanned::Part)
+            }
+            None => Ok(Scanned::Object(object)),
+        }
+    }
+
+    // --- errors ---
+
+    /// Tells the program what went wrong; or why it ends, if nobody there listens.
+    fn halted(&mut self, why: Halt) -> Option<End> {
+        match why {
+            Halt::End(end) => Some(end),
+            Halt::Stop => self.stop(),
+            // Only `operate` and `read_word` meet it, and see to it.
+            Halt::Ask(..) => None,
+            Halt::Error(error) => match self.report(error) {
+                Ok(()) => None,
+                // Not even that could be done: as if the handler had said `stop`.
+                Err(Halt::End(end)) => Some(end),
+                Err(_) => self.stop(),
+            },
+        }
+    }
+
+    /// Notes `error` in `$error`, and calls its procedure in `errordict` (§3.11.2).
+    fn report(&mut self, error: Error) -> Done {
+        self.last_error = Some(error);
+        if error == Error::StackOverflow {
+            // Room for what follows.
+            self.operands.drop(MAX_OPERANDS / 2);
+        }
+        let command = self
+            .state
+            .command
+            .take()
+            .or(self.state.missing.map(Object::name))
+            .unwrap_or(Object::Null);
+        self.state.missing = None;
+        let name = Object::name(self.memory.name(error.name().as_bytes())?);
+        for (key, value) in
+            [("newerror", Object::Bool(true)), ("errorname", name), ("command", command)]
+        {
+            let key = Object::name(self.memory.name(key.as_bytes())?);
+            self.memory.put(self.state.error_info, key, value)?;
+        }
+        self.operands.push(command)?;
+        let handler = self.memory.get(self.state.error_dict, name).ok_or(Halt::Stop)?;
+        self.execute_value(handler)
+    }
+
+    /// Goes back to the last `stopped`; the end, if there is none.
+    fn stop(&mut self) -> Option<End> {
+        while let Some(frame) = self.frames.pop() {
+            if matches!(frame, Frame::Stopped) {
+                return match self.operands.push(Object::Bool(true)) {
+                    Ok(()) => None,
+                    Err(why) => Some(End::Error(why)),
+                };
+            }
+        }
+        Some(self.last_error.map_or(End::Finished, End::Error))
+    }
+}
+
+/// What a word makes.
+enum Made {
+    Object(Object),
+    Immediate(NameId),
+    Open,
+    Close,
+}
+
+impl Made {
+    fn of(word: Word<'_>, memory: &mut Memory, global: bool) -> Result<Self, Error> {
+        Ok(match word {
+            Word::Open => Self::Open,
+            Word::Close => Self::Close,
+            Word::Immediate(name) => Self::Immediate(memory.name(name)?),
+            Word::Literal(name) => Self::Object(Object::name(memory.name(name)?)),
+            Word::String(text) => Self::Object(Object::string(memory.string(&text, global)?)),
+            Word::Plain(text) => Self::Object(match number::parse(text) {
+                Some(number) => number,
+                None => Object::Name { id: memory.name(text)?, exec: true },
+            }),
+        })
+    }
+}
+
+/// How a word was read.
+pub(crate) enum Scanned {
+    /// It is an object, or completes one.
+    Object(Object),
+    /// It belongs to a procedure that is not complete yet.
+    Part,
+    End,
+}

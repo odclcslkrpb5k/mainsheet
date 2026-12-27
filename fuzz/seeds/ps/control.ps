@@ -1,0 +1,29 @@
+{3 4 {add} exec} stopped clear
+{(3 2 add) cvx exec} stopped clear
+{{3 2 add}} stopped clear
+{3 4 lt {(3 is less than 4)} if} stopped clear
+{4 3 lt {(TruePart)} {(FalsePart)} ifelse} stopped clear
+{0 1 1 4 {add} for} stopped clear
+{1 2 6 {} for} stopped clear
+{3 -.5 1 {} for} stopped clear
+{5 1 4 {} for} stopped clear
+{1 0 2 {exit} for} stopped clear
+{4 {(abc)} repeat} stopped clear
+{1 2 3 4 3 {pop} repeat} stopped clear
+{4 {} repeat mark 0 {(won't happen)} repeat} stopped clear
+{-1 {} repeat} stopped clear
+{0 {1 add dup 5 eq {exit} if} loop} stopped clear
+{0 [13 29 3 -8 21] {add} forall} stopped clear
+{0 [] {add} forall (ab) {} forall} stopped clear
+{0 1 dict dup /mon (Monday) put {pop pop 1 add} forall} stopped clear
+{exit} stopped clear
+{{exit} stopped} stopped clear
+{{1 {stop} exec 2} stopped 3} stopped clear
+{{1} stopped} stopped clear
+{{{stop} stopped} stopped} stopped clear
+{{1 0 div} stopped $error /errorname get} stopped clear
+{{nosuchthing} stopped $error /command get $error /newerror get} stopped clear
+{/f {dup 0 gt {1 sub f} if} def 20000 f} stopped clear
+{/f {dup 0 gt {1 sub f 7 pop} if} def 20000 {f} stopped exch pop $error /errorname get} stopped clear
+{errordict /typecheck {pop (caught)} put (a) neg} stopped clear
+{1 quit 2} stopped clear

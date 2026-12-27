@@ -112,6 +112,7 @@ dependencies = [
  "mainsheet-jpx",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
+ "mainsheet-ps-lang",
 ]
 
 [[package]]
@@ -157,6 +158,10 @@ dependencies = [
  "mainsheet-crypt",
  "mainsheet-filters",
 ]
+
+[[package]]
+name = "mainsheet-ps-lang"
+version = "0.1.0"
 
 [[package]]
 name = "mainsheet-raster"

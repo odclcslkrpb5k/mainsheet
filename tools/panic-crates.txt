@@ -8,6 +8,7 @@ not-listed: llvm.trap
 mainsheet-bytes
 mainsheet-filters
 mainsheet-pdf-syntax
+mainsheet-ps-lang
 mainsheet-font
 mainsheet-color
 mainsheet-crypt

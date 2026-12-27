@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Asks Ghostscript, in its isolated container, what the small programs of crates/ps-lang/tests/data/operators.txt leave on
+# the stack, and shows where the list says something else. Not part of the gate: the list is the reference's word, and
+# where the two differ somebody has to judge.
+#   tools/ps-truth
+set -euo pipefail
+cd "$(dirname "$0")/.."
+image="mainsheet-ps-oracle:$(sha256sum <docker/ps-oracle.Dockerfile | cut -c1-16)"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  docker build --quiet --tag "$image" --file docker/ps-oracle.Dockerfile docker >/dev/null
+fi
+docker run --rm --init -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 64 --memory 2g --memory-swap 2g --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,size=64m \
+  --mount "type=bind,source=$PWD/tools/ps-truth.py,target=/ps-truth.py,readonly" \
+  "$image" python3 -I /ps-truth.py <crates/ps-lang/tests/data/operators.txt

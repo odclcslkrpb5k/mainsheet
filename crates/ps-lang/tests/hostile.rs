@@ -1,0 +1,173 @@
+//! Programs that mean harm (docs/plan-postscript.md §9): each ends, in little memory and by a limit that has a name.
+
+use mainsheet_ps_lang::{DOCUMENT_WORK, End, Machine, Progress};
+
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn machine(program: &str, allowance: u64) -> Machine<'_> {
+    Machine::new(program.as_bytes(), allowance).unwrap()
+}
+
+/// Runs `program` in slices, and says how it ended and what is on the stack.
+fn run(program: &str) -> (End, Vec<String>) {
+    let mut machine = self::machine(program, DOCUMENT_WORK);
+    let end = finish(&mut machine, 1 << 24);
+    (end, machine.operands().iter().map(|o| machine.shown(*o)).collect())
+}
+
+#[expect(clippy::panic, reason = "a test helper: a failure is a test failure")]
+fn finish(machine: &mut Machine<'_>, slice: u64) -> End {
+    // The document's allowance in slices: no program gets more.
+    for _ in 0..=DOCUMENT_WORK / slice {
+        if let Progress::End(end) = machine.run(slice) {
+            return end;
+        }
+    }
+    panic!("it goes on past its allowance");
+}
+
+/// What `program` is stopped with.
+fn caught(program: &str) -> String {
+    let (end, stack) = run(&format!(
+        "/yes {{$error /errorname get}} def /no {{(no error)}} def {{{program}}} stopped /yes load /no load ifelse"
+    ));
+    assert_eq!(end, End::Finished, "{program}");
+    stack.last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn what_never_ends_is_ended() {
+    for program in [
+        "{} loop",
+        "{1 pop} loop",
+        "/f {f} def f",
+        "/f /f cvx def f",
+        "{{exit} loop} loop",
+        "0 {1 add dup 1000 mod pop} loop",
+        "{{1 0 div} stopped pop clear} loop",
+        "errordict /undefined {pop nosuch} put nosuch",
+        "{save restore} loop",
+        "{(1 2 add pop) cvx exec} loop",
+        "currentfile 0 (x) /SubFileDecode filter pop {(abc) (b) search pop pop pop pop} loop",
+    ] {
+        // A quarter of a second's allowance does as well as ten minutes'.
+        let end = finish(&mut machine(program, 1 << 28), 1 << 24);
+        assert_eq!(end, End::DocumentWork, "{program}");
+    }
+}
+
+#[test]
+fn what_grows_for_ever_meets_a_limit() {
+    for (program, limit) in [
+        ("{1} loop", "/stackoverflow"),
+        ("{1 dict begin} loop", "/dictstackoverflow"),
+        ("/f {f 1 pop} def f", "/execstackoverflow"),
+        ("{save} loop", "/limitcheck"),
+        ("/a [] def {/a [a] def} loop", "/VMerror"),
+        ("{16000000 string pop} loop", "/VMerror"),
+        ("16777217 string", "/limitcheck"),
+        ("16777217 array", "/limitcheck"),
+        ("2000000000 dict", "/limitcheck"),
+        ("{1 dict pop} loop", "/VMerror"),
+        ("true setglobal {60000 array pop} loop", "/VMerror"),
+        ("/d 1 dict def 0 {d 1 index 0 put 1 add} loop", "/VMerror"),
+        ("/n 0 def {/n n 1 add def n 9 string cvs cvn pop} loop", "/VMerror"),
+        ("/f currentfile def {/f f 0 (x) /SubFileDecode filter def} loop", "/limitcheck"),
+        ("{(a) /ASCIIHexDecode filter pop} loop", "/limitcheck"),
+        // Each holds a table, or a copy of a large string: together they meet a limit of their own.
+        ("{(a) /FlateDecode filter pop} loop", "/VMerror"),
+        ("/s 10000000 string def {s 0 () /SubFileDecode filter pop} loop", "/VMerror"),
+        ("{(a) cvx {} pop exec} pop {/x {x} cvx def} pop mark {mark} loop", "/stackoverflow"),
+    ] {
+        assert_eq!(caught(program), limit, "{program}");
+    }
+}
+
+#[test]
+fn braces_in_braces_have_an_end() {
+    let deep = |n: usize| format!("{}{}", "{".repeat(n), "}".repeat(n));
+    assert_eq!(run(&deep(900)).0, End::Finished);
+    let error = |program: &str| {
+        let end = run(program).0;
+        if let End::Error(error) = end { error.name() } else { "none" }
+    };
+    assert_eq!(error(&deep(1100)), "limitcheck");
+    assert_eq!(error(&"{".repeat(5_000_000)), "limitcheck");
+    assert_eq!(error(&format!("({}", "(".repeat(5_000_000))), "syntaxerror");
+}
+
+/// A structure that is small in memory and endless, or very large, when it is walked.
+#[test]
+fn structures_that_contain_or_share_themselves_are_walked_once() {
+    for program in [
+        "/p {0} def /p load 0 /p load put /p load bind pop",
+        "/a {0} def 60 {/a {a a} dup 0 /a load put dup 1 /a load put def} repeat /a load bind pop",
+        "/a [0] def 24 {/a [a a] def} repeat a ==",
+        "/a [0] def a 0 a put a dup eq pop a a eq pop a ==",
+        "/a [] def 1000000 {/a [a] def} repeat save restore",
+        "/d 2 dict def d /d d put d d eq pop d {pop pop} forall",
+        "save /a [] def 100000 {/a [a] def} repeat restore",
+    ] {
+        assert_eq!(run(program).0, End::Finished, "{program}");
+    }
+}
+
+/// `save` and `restore` give back all that was taken in between, in strings of every size.
+#[test]
+fn memory_comes_back_whatever_its_pieces() {
+    let program = "1 1 23 {2 exch exp cvi /z exch def save 60000000 z idiv 60000 2 copy gt {exch} if pop
+        {z string pop} repeat restore} for 50 {save 16000000 string pop 1000000 array pop restore} repeat (done)";
+    let mut machine = self::machine(program, DOCUMENT_WORK);
+    assert_eq!(finish(&mut machine, 1 << 26), End::Finished);
+    assert!(machine.memory().used() < 1 << 20, "{} bytes are left", machine.memory().used());
+}
+
+/// Writing over the same variable is noted once for each `save`, not each time.
+#[test]
+fn the_journal_does_not_grow_with_every_change() {
+    let program = "/i 0 def /a 100 array def save 3000000 {/i i 1 add def a i 100 mod i put} repeat restore i a 5 get";
+    let (end, stack) = run(program);
+    assert_eq!((end, stack.join(" ")), (End::Finished, "0 null".to_owned()));
+}
+
+#[test]
+fn the_result_does_not_depend_on_the_slices() {
+    let program = "/f {dup 1 gt {dup 1 sub f mul} if} def 10 f 0 1 1 1000 {add} for
+        (abc) 0 (c) /SubFileDecode filter 9 string readstring
+        /n 0 def {/n n 1 add def n 50 le {(4142)} {(>)} ifelse} /ASCIIHexDecode filter 99 string readstring
+        rand usertime 0 ge {save restore} stopped [1 2 3] {} forall";
+    let whole = run(program);
+    assert_eq!(whole.0, End::Finished);
+    for slice in [1, 7, 100, 12_345] {
+        let mut machine = self::machine(program, DOCUMENT_WORK);
+        assert_eq!(finish(&mut machine, slice), End::Finished);
+        let stack: Vec<String> = machine.operands().iter().map(|o| machine.shown(*o)).collect();
+        assert_eq!(stack, whole.1, "in slices of {slice}");
+    }
+}
+
+/// A long needle in a long string costs their lengths, not the product.
+#[test]
+fn a_search_is_paid_by_the_length() {
+    let program = "/s 8000000 string def /n 4000000 string def n 3999999 1 put s n search pop pop";
+    let mut machine = self::machine(program, DOCUMENT_WORK);
+    assert_eq!(finish(&mut machine, 1 << 26), End::Finished);
+    assert!(machine.work() < 1 << 27, "{}", machine.work());
+}
+
+/// What a program finds out about the machine it runs on: nothing, twice the same.
+#[test]
+fn two_runs_are_the_same() {
+    let program = "vmstatus product version realtime usertime rand currentuserparams /MaxOpStack get cachestatus";
+    assert_eq!(run(program), run(program));
+}
+
+#[test]
+fn an_error_ends_a_program_that_does_not_catch_it() {
+    let (end, _) = run("1 2 add nosuch 3");
+    assert!(
+        matches!(end, End::Error(error) if error.name() == "undefined" && error.number() == 18)
+    );
+    // The program's own words stay its own.
+    let (end, _) = run("$error /errorname (Mainsheet needs your password) cvn put stop");
+    assert_eq!(end, End::Finished);
+}

@@ -1,0 +1,271 @@
+% Programs, and what each leaves on the stack, the last operand last: `program ==> stack`. From the PostScript
+% Language Reference, §8.2, whose own examples are among them. `!name` at the end is the error it ends with.
+% tools/ps-truth runs the same through Ghostscript.
+--- stack
+1 2 3 pop ==> 1 2
+1 2 exch ==> 2 1
+(a) dup ==> (a) (a)
+1 2 3 3 copy ==> 1 2 3 1 2 3
+1 2 0 copy ==> 1 2
+(a) (b) (c) (d) 0 index ==> (a) (b) (c) (d) (d)
+(a) (b) (c) (d) 3 index ==> (a) (b) (c) (d) (a)
+(a) (b) (c) 3 -1 roll ==> (b) (c) (a)
+(a) (b) (c) 3 1 roll ==> (c) (a) (b)
+(a) (b) (c) 3 0 roll ==> (a) (b) (c)
+1 2 3 4 5 4 10 roll ==> 1 4 5 2 3
+1 2 3 4 5 4 -9 roll ==> 1 3 4 5 2
+7 0 5 roll ==> 7
+1 2 clear 3 ==> 3
+1 2 count ==> 1 2 2
+1 mark 2 3 counttomark ==> 1 mark 2 3 2
+1 mark 2 mark 3 4 cleartomark ==> 1 mark 2
+pop ==> !stackunderflow
+1 5 copy ==> 1 5 !stackunderflow
+1 -1 copy ==> 1 -1 !rangecheck
+1 2 5 index ==> 1 2 5 !stackunderflow
+1 cleartomark ==> 1 !unmatchedmark
+1 (a) roll ==> 1 (a) !typecheck
+--- arithmetic
+3 4 add ==> 7
+9.9 1.1 add ==> 11.0
+2147483647 1 add ==> 2.14748e+09
+-2147483648 1 sub ==> -2.14748e+09
+65536 65536 mul ==> 4.29497e+09
+7 2 sub 3 mul ==> 15
+3 2 div ==> 1.5
+4 2 div ==> 2.0
+1 0 div ==> 1 0 !undefinedresult
+3 2 idiv -5 2 idiv 4 2 idiv ==> 1 -2 2
+1 0 idiv ==> 1 0 !undefinedresult
+1.0 2 idiv ==> 1.0 2 !typecheck
+5 3 mod 5 2 mod -5 3 mod ==> 2 1 -2
+-2147483648 -1 mod ==> 0
+4.5 abs -3 abs 0 abs ==> 4.5 3 0
+-2147483648 abs ==> 2.14748e+09
+4.5 neg -3 neg ==> -4.5 3
+-2147483648 neg ==> 2.14748e+09
+3.2 ceiling -4.8 ceiling 99 ceiling ==> 4.0 -4.0 99
+3.2 floor -4.8 floor 99 floor ==> 3.0 -5.0 99
+3.2 round 6.5 round -4.8 round -6.5 round 99 round ==> 3.0 7.0 -5.0 -6.0 99
+3.2 truncate -4.8 truncate 99 truncate ==> 3.0 -4.0 99
+4 sqrt 0 sqrt ==> 2.0 0.0
+-1 sqrt ==> -1 !rangecheck
+0 1 atan 1 0 atan -100 0 atan 4 4 atan ==> 0.0 90.0 270.0 45.0
+0 -1 atan ==> 180.0
+0 0 atan ==> 0 0 !undefinedresult
+0 cos 90 cos 180 cos 270 cos 450 cos ==> 1.0 0.0 -1.0 0.0 0.0
+0 sin 90 sin 180 sin -90 sin 30 sin ==> 0.0 1.0 0.0 -1.0 0.5
+9 0.5 exp -9 -1 exp 2 10 exp ==> 3.0 -0.111111 1024.0
+-9 0.5 exp ==> -9 0.5 !undefinedresult
+10 ln 100 ln 1 ln ==> 2.30259 4.60517 0.0
+10 log 100 log ==> 1.0 2.0
+0 log ==> 0 !rangecheck
+1 srand rand rand rand ==> 16807 282475249 1622650073
+7 srand rrand ==> 7
+true 1 add ==> true 1 !typecheck
+1e38 10 mul ==> 1e+38 10 !undefinedresult
+--- compare
+4.0 4 eq (abc) (abc) eq (abc) /abc eq [1 2 3] dup eq [1 2 3] [1 2 3] eq ==> true true true true false
+16777217 16777216 eq 1 true eq null null eq mark mark eq ==> false false true true
+1 2 ne (a) (b) ne ==> true true
+4.2 4 gt (dog) (cat) gt 4 4 gt ==> true true false
+4.2 4 ge (abc) (d) ge (aba) (ab) ge (aba) (aba) ge (aba) () ge (aba) (abab) ge ==> true false true true true false
+4.2 4 lt (a) (b) lt 4 4 le (b) (a) le ==> false true true false
+1 (a) lt ==> 1 (a) !typecheck
+true true and true false and false false and ==> true false false
+99 1 and 52 7 and ==> 1 4
+true false or 17 5 or ==> true 21
+true true xor 7 3 xor 12 3 xor ==> false 4 15
+true not 52 not ==> false -53
+7 3 bitshift 142 -3 bitshift 1 31 bitshift 1 32 bitshift -1 -1 bitshift ==> 56 17 -2147483648 0 2147483647
+true 1 and ==> true 1 !typecheck
+--- control
+3 4 {add} exec ==> 7
+(3 2 add) cvx exec ==> 5
+{3 2 add} ==> {3 2 add}
+3 4 lt {(3 is less than 4)} if ==> (3 is less than 4)
+4 3 lt {(TruePart)} {(FalsePart)} ifelse ==> (FalsePart)
+0 1 1 4 {add} for ==> 10
+1 2 6 {} for ==> 1 3 5
+3 -.5 1 {} for ==> 3.0 2.5 2.0 1.5 1.0
+5 1 4 {} for ==>
+1 0 2 {exit} for ==> 1
+4 {(abc)} repeat ==> (abc) (abc) (abc) (abc)
+1 2 3 4 3 {pop} repeat ==> 1
+4 {} repeat mark 0 {(won't happen)} repeat ==> mark
+-1 {} repeat ==> -1 {} !rangecheck
+0 {1 add dup 5 eq {exit} if} loop ==> 5
+0 [13 29 3 -8 21] {add} forall ==> 58
+0 [] {add} forall (ab) {} forall ==> 0 97 98
+0 1 dict dup /mon (Monday) put {pop pop 1 add} forall ==> 1
+exit ==> !invalidexit
+{exit} stopped ==> true
+{1 {stop} exec 2} stopped 3 ==> 1 true 3
+{1} stopped ==> 1 false
+{{stop} stopped} stopped ==> true false
+{1 0 div} stopped $error /errorname get ==> 1 0 true /undefinedresult
+{nosuchthing} stopped $error /command get $error /newerror get ==> true /nosuchthing true
+/f {dup 0 gt {1 sub f} if} def 20000 f ==> 0
+/f {dup 0 gt {1 sub f 7 pop} if} def 20000 {f} stopped exch pop $error /errorname get ==> true /execstackoverflow
+errordict /typecheck {pop (caught)} put (a) neg ==> (a) (caught)
+1 quit 2 ==> 1
+--- types
+null type (a) type /a type 1 type 1.5 type true type [] type {} type mark type ==> nulltype stringtype nametype integertype realtype booleantype arraytype arraytype marktype
+1 dict type currentfile type /add load type save type ==> dicttype filetype operatortype savetype
+/a cvx {1} cvlit (x) cvx dup xcheck exch pop ==> a [1] true
+/a xcheck {a} 0 get xcheck /add load xcheck ==> false true true
+(3.3E1) cvi -47.8 cvi 520.9 cvi 3 cvi ==> 33 -47 520 3
+1e20 cvi ==> 1e+20 !rangecheck
+(16#FF) cvi (x) cvn (x) cvx cvn ==> 255 /x x
+(25) cvr 7 cvr ==> 25.0 7.0
+123 456 add 20 string cvs ==> (579)
+mark 20 string cvs ==> (--nostringval--)
+/abc 3 string cvs true 5 string cvs ==> (abc) (true)
+12345 3 string cvs ==> 12345 (\x00\x00\x00) !rangecheck
+/temp 12 string def 123 10 temp cvrs ==> (123)
+/temp 12 string def -123 16 temp cvrs ==> (FFFFFF85)
+/temp 12 string def 123.4 16 temp cvrs ==> (7B)
+123.4 10 12 string cvrs ==> (123.4)
+1.0 20 string cvs 100000.0 20 string cvs 1000000.0 20 string cvs ==> (1.0) (100000.0) (1e+06)
+0.0001 20 string cvs 0.00001 20 string cvs 3.14159265 20 string cvs ==> (0.0001) (1e-05) (3.14159)
+[1 2] readonly dup rcheck exch wcheck (a) wcheck ==> true false true
+[1 2] noaccess 0 get ==> [1 2] 0 !invalidaccess
+[1 2] readonly 0 5 put ==> [1 2] 0 5 !invalidaccess
+1 dict readonly dup /a 1 put ==> dict:0 dict:0 /a 1 !invalidaccess
+--- composite
+3 array ==> [null null null]
+-1 array ==> -1 !rangecheck
+[5 4 3] ==> [5 4 3]
+] ==> !unmatchedmark
+[1 2 3 4] length () length (\n) length /foobar length 5 dict length ==> 4 0 1 6 0
+[31 41 59] 0 get [0 (string1) [] {add 2 div}] 2 get length (abc) 1 get () length ==> 31 0 98 0
+[1] 1 get ==> [1] 1 !rangecheck
+/ar [5 17 3 8] def ar 2 (abcd) put ar ==> [5 17 (abcd) 8]
+/d 5 dict def d /abc 123 put d {} forall ==> /abc 123
+/st (abc) def st 0 65 put st ==> (Abc)
+(abc) 0 256 put ==> (abc) 0 256 !rangecheck
+[9 8 7 6 5] 1 3 getinterval (abcde) 1 3 getinterval (abcde) 0 0 getinterval ==> [8 7 6] (bcd) ()
+(abc) 2 2 getinterval ==> (abc) 2 2 !rangecheck
+/ar [5 8 2 7 3] def ar 1 [(a) (b) (c)] putinterval ar ==> [5 (a) (b) (c) 3]
+/s (abcde) def s 1 (xy) putinterval s ==> (axyde)
+/s (abcdef) def s 1 s 0 5 getinterval putinterval s ==> (aabcde)
+(a) (bcd) (ef) 3 array astore ==> [(a) (bcd) (ef)]
+[23 (ab) -6] aload ==> 23 (ab) -6 [23 (ab) -6]
+/a1 [1 2 3] def a1 dup length array copy ==> [1 2 3]
+(abc) 5 string copy ==> (abc)
+1 2 3 3 packedarray dup type exch 0 get ==> packedarraytype 1
+true setpacking {1} type false setpacking ==> packedarraytype
+/x 7 def x /x load ==> 7 7
+/x 1 def 2 dict begin /x 2 def x end x ==> 2 1
+/x 1 def 2 dict begin /x 5 store currentdict /x known end x ==> false 5
+end ==> !dictstackunderflow
+/nono load ==> /nono !undefined
+/d 3 dict def d /a known d /a 1 put d /a known d /a undef d /a known ==> false true false
+/xx where /add where exch pop ==> false true
+/x 1 def /x where {pop (there)} if ==> (there)
+countdictstack 5 dict begin countdictstack exch sub end ==> 1
+<</a 1 (b) 2 3.0 (three)>> dup 3 get exch dup /b get exch length ==> (three) 2 3
+<</a>> ==> mark /a !rangecheck
+{systemdict /add 1 put} stopped 4 1 roll pop pop pop ==> true
+/d 1 dict def 0 1 99 {d exch dup put} for d length d 50 get ==> 100 50
+--- strings
+(abbc) (ab) search ==> (bc) (ab) () true
+(abbc) (bb) search ==> (c) (bb) (a) true
+(abbc) (bc) search ==> () (bc) (ab) true
+(abbc) (B) search ==> (abbc) false
+(aaab) (aab) search ==> () (aab) (a) true
+(ababac) (abac) search ==> () (abac) (ab) true
+(abbc) (ab) anchorsearch (abbc) (bb) anchorsearch ==> (bc) (ab) true (abbc) false
+(15 (St1) {1 2 add}) token ==> ( (St1) {1 2 add}) 15 true
+( (St1) {1 2 add}) token ==> ( {1 2 add}) (St1) true
+( {1 2 add}) token ==> () {1 2 add} true
+(  ) token (% only this) token ==> false false
+({1) token ==> ({1) !syntaxerror
+--- words
+16#FFFE 8#1777 2#1000 36#Z -16#A ==> 65534 1023 8 35 !undefined
+16#FFFFFFFF ==> -1
+-.002 34.5 -3.62 123.6e10 1.0E-5 1E6 -1. 0.0 +17 ==> -0.002 34.5 -3.62 1.236e+12 1e-05 1e+06 -1.0 0.0 17
+/$x@&*! /1e /1.2.3 /- /23A ==> /$x@&*! /1e /1.2.3 /- /23A
+(a\n\t\\\(\)b\101\1012\0533) ==> (a\n\t\\()bAA2+3)
+(line\
+ on) (two
+lines) ==> (line on) (two\nlines)
+(a (nested (b)) c) ==> (a (nested (b)) c)
+<901fa3> <901fa> < 41 4 2 > <> ==> (\x90\x1f\xa3) (\x90\x1f\xa0) (AB) ()
+<~87cURDZ~> ==> (Hello)
+/a{1}def a//true/b ==> 1 true /b
+{//nosuch} ==> !undefined
+[1/a(b)<43>{d}] ==> [1 /a (b) (C) {d}]
+1 % comment ( { [
+2 ==> 1 2
+) ==> !syntaxerror
+} ==> !syntaxerror
+{1 {2 {3}} 4} ==> {1 {2 {3}} 4}
+// ==> !undefined
+/ ==> /
+--- procedures
+{1 2 add} bind ==> {1 2 --add--}
+{1 {add} pop} bind ==> {1 {--add--} --pop--}
+/p {1 add} def /p2 {2 p} bind def p2 ==> 3
+/p {0} def /p load 0 /p load put /p load bind length ==> 1
+/add {sub} def /p {5 3 add} bind def p ==> 2
+--- memory
+/a 1 def save /a 2 def restore a ==> 1
+/a [1 2 3] def save a 0 99 put restore a ==> [1 2 3]
+/s (abc) def save s 0 65 put restore s ==> (Abc)
+/d 1 dict def save d /x 1 put d /y 2 put d /z 3 put restore d length ==> 0
+/d 5 dict def d /a 1 put save d /a undef d /b 2 put restore d /a get d length ==> 1 1
+save (new) exch restore ==> (new) save !invalidrestore
+save dup restore restore ==> save !invalidrestore
+save save exch restore ==> save save !invalidrestore
+save save pop restore ==>
+/a 0 def save /a 1 def save /a 2 def restore a exch restore a ==> 1 0
+true setglobal 1 array false setglobal dup gcheck exch (local) 0 exch ==> true [null] 0 (local)
+true setglobal 1 array false setglobal 0 (local) put ==> [null] 0 (local) !invalidaccess
+true setglobal /g [7] def false setglobal save globaldict /k 5 put restore globaldict /k get ==> 5
+(a) gcheck 5 gcheck currentglobal ==> false true false
+--- files
+currentfile 5 string readstring
+abcde ==> (abcde) true
+currentfile 9 string readline
+one line
+ pop ==> (one line)
+currentfile 2 string readhexstring
+4 1x42 pop ==> (AB)
+currentfile read
+A pop ==> 65
+(abc) /SubFileDecode filter ==> (abc) /SubFileDecode !stackunderflow
+(abc) 0 () /SubFileDecode filter 9 string readstring ==> (abc) false
+(41424>zz) /ASCIIHexDecode filter 9 string readstring ==> (AB@) false
+(87cURDZ~>) /ASCII85Decode filter 9 string readstring ==> (Hello) false
+<02414243FE5A80> /RunLengthDecode filter 9 string readstring ==> (ABCZZZ) false
+<800B6050220C0C8501> /LZWDecode filter 9 string readstring ==> (-----A---) true
+<789CCB48CDC9C95728CF2FCA4901001A0B045D> /FlateDecode filter 20 string readstring ==> (hello world) false
+(a STOP b STOP c) 0 (STOP) /SubFileDecode filter 20 string readstring ==> (a ) false
+(a STOP b STOP c) 1 (STOP) /SubFileDecode filter 20 string readstring ==> (a STOP) false
+(abcdef) 3 () /SubFileDecode filter 20 string readstring ==> (abc) false
+/n 0 def {/n n 1 add def n 3 le {(ab)} {()} ifelse} 0 () /SubFileDecode filter 20 string readstring n ==> (ababab) false 4
+currentfile /ASCIIHexDecode filter 3 string readstring 41 42 43> 7 ==> (ABC) true 7
+currentfile /ASCIIHexDecode filter dup 3 string readstring
+41 42 43> pop exch closefile 7 ==> (ABC) 7
+currentfile 0 (END) /SubFileDecode filter cvx exec 1 2 END 3 ==> 1 2 3
+(1 2 add) cvx exec currentfile type ==> 3 filetype
+(%stdout) (w) file dup (text) writestring status ==> true
+(/etc/passwd) (r) file ==> (/etc/passwd) (r) !undefinedfilename
+(%pipe%id) (r) file ==> (%pipe%id) (r) !undefinedfilename
+(%stdin) (w) file ==> (%stdin) (w) !invalidfileaccess
+(/etc/passwd) run ==> (/etc/passwd) !undefinedfilename
+(x) deletefile ==> (x) !undefinedfilename
+(*) {} 99 string filenameforall (x) status ==> false
+--- resources
+/r1 [1] /Encoding defineresource pop /r1 /Encoding findresource ==> [1]
+/nono /Encoding findresource ==> /nono /Encoding !undefinedresource
+/r1 1 /ProcSet defineresource pop /r1 /ProcSet resourcestatus /r2 /ProcSet resourcestatus ==> 0 0 true false
+/r1 1 /ProcSet defineresource /r1 /ProcSet undefineresource /r1 /ProcSet resourcestatus ==> 1 false
+/ab 1 /ProcSet defineresource pop (a*) {cvn} 9 string /ProcSet resourceforall ==> /ab
+--- machine
+vmstatus ==> 0 1048576 268435456
+languagelevel product ==> 3 (Mainsheet)
+usertime 3000 add {usertime 1 index gt {exit} if} loop pop ==>
+statusdict /setjobtimeout get type ==> arraytype
+statusdict begin 60 setjobtimeout end ==>

@@ -1,0 +1,18 @@
+{(abc) /SubFileDecode filter} stopped clear
+{(abc) 0 () /SubFileDecode filter 9 string readstring} stopped clear
+{(41424>zz) /ASCIIHexDecode filter 9 string readstring} stopped clear
+{(87cURDZ~>) /ASCII85Decode filter 9 string readstring} stopped clear
+{<02414243FE5A80> /RunLengthDecode filter 9 string readstring} stopped clear
+{<800B6050220C0C8501> /LZWDecode filter 9 string readstring} stopped clear
+{<789CCB48CDC9C95728CF2FCA4901001A0B045D> /FlateDecode filter 20 string readstring} stopped clear
+{(a STOP b STOP c) 0 (STOP) /SubFileDecode filter 20 string readstring} stopped clear
+{(a STOP b STOP c) 1 (STOP) /SubFileDecode filter 20 string readstring} stopped clear
+{(abcdef) 3 () /SubFileDecode filter 20 string readstring} stopped clear
+{/n 0 def {/n n 1 add def n 3 le {(ab)} {()} ifelse} 0 () /SubFileDecode filter 20 string readstring n} stopped clear
+{(%stdout) (w) file dup (text) writestring status} stopped clear
+{(/etc/passwd) (r) file} stopped clear
+{(%pipe%id) (r) file} stopped clear
+{(%stdin) (w) file} stopped clear
+{(/etc/passwd) run} stopped clear
+{(x) deletefile} stopped clear
+{(*) {} 99 string filenameforall (x) status} stopped clear

@@ -18,6 +18,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 mainsheet-bytes = { path = "../crates/bytes" }
 mainsheet-filters = { path = "../crates/filters" }
+mainsheet-ps-lang = { path = "../crates/ps-lang" }
 mainsheet-pdf-syntax = { path = "../crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "../crates/pdf-interp" }
 mainsheet-jbig2 = { path = "../crates/jbig2" }
@@ -123,6 +124,13 @@ bench = false
 [[bin]]
 name = "transparency"
 path = "fuzz_targets/transparency.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ps"
+path = "fuzz_targets/ps.rs"
 test = false
 doc = false
 bench = false

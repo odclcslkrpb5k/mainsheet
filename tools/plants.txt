@@ -241,3 +241,7 @@ layer_name_shown_as_written|tests|a_lie_about_the_layers_is_an_error_or_harmless
 switches_forgotten_with_the_helper|keys and mouse (under Xvfb)|after another helper took over
 selection_stops_at_the_edge|keys and mouse (under Xvfb)|a selection held past the edge took
 leap_keeps_what_was_ahead|tests|a_leap_is_gone_back_from_and_made_again
+ps_restore_forgets_a_change|tests|/a \[1 2 3\] def save a 0 99 put restore a
+ps_files_never_given_back|tests|what_never_ends_is_ended
+ps_array_copies_free|tests|array copies: a unit of work costs
+ps_error_tells_the_programs_words|tests|\(/etc/passwd\) \(r\) file
