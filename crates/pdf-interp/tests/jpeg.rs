@@ -13,6 +13,7 @@ static BASELINE: &[u8] = include_bytes!("../../../corpus/raster/jpeg/baseline.jp
 static PROGRESSIVE: &[u8] = include_bytes!("../../../corpus/raster/jpeg/progressive.jpg");
 static GREY: &[u8] = include_bytes!("../../../corpus/raster/jpeg/grey.jpg");
 static RGB: &[u8] = include_bytes!("../../../corpus/raster/jpeg/rgb.jpg");
+static CMYK: &[u8] = include_bytes!("../../../corpus/raster/jpeg/cmyk.jpg");
 static TRUNCATED: &[u8] = include_bytes!("../../../corpus/raster/jpeg/truncated.jpg");
 static MASK: &[u8] = include_bytes!("../../../corpus/raster/jpeg/mask.jpg");
 
@@ -98,6 +99,34 @@ fn an_adobe_marker_decides_the_transform_over_colour_transform() {
     let raw = reference(RGB, Scale::Full, Transform::None);
     let (drawn, expected) = pair(&r, H, &raw, 200, 100);
     assert_eq!(drawn, expected);
+}
+
+#[test]
+fn an_adobe_marker_decides_for_four_colours_and_for_a_transform_too() {
+    // Three components marked as untransformed are RGB by a rule of their own: these two only the marker decides.
+    let marker =
+        |flag: u8| [b"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00", [flag].as_slice()].concat();
+    let shown = |data: &[u8], dict: &str| {
+        let r = page(data, &format!("/ColorSpace {dict}"), W, H, &[], 1);
+        SPOTS.map(|(x, y)| r.pixmap.pixel(x, 792 - H + y).unwrap().0)
+    };
+    let no = "/DecodeParms << /ColorTransform 0 >>";
+    let yes = "/DecodeParms << /ColorTransform 1 >>";
+    let at = CMYK.windows(2).position(|w| w == [0xff, 0xee]).unwrap();
+    assert_eq!(CMYK[at..at + 16], marker(0));
+    let mut transformed = CMYK.to_vec();
+    transformed[at + 15] = 2;
+    let four = shown(CMYK, "/DeviceCMYK");
+    assert_eq!(shown(CMYK, &format!("/DeviceCMYK {yes}")), four);
+    let other = shown(&transformed, "/DeviceCMYK");
+    assert_ne!(other, four);
+    assert_eq!(shown(&transformed, &format!("/DeviceCMYK {no}")), other);
+    // The photo, which is transformed, marked so after its first two bytes.
+    let (start, rest) = BASELINE.split_at(2);
+    let photo = [start, &marker(1), rest].concat();
+    let whole = shown(BASELINE, "/DeviceRGB");
+    assert_eq!(shown(&photo, &format!("/DeviceRGB {no}")), whole);
+    assert_ne!(shown(BASELINE, &format!("/DeviceRGB {no}")), whole);
 }
 
 #[test]

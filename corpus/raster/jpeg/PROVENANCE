@@ -13,3 +13,6 @@ metadata stripped. Made in that repository's build container with libjpeg-turbo 
   restart.jpg      cjpeg -quality 85 -restart 1 small.ppm
   truncated.jpg    the first 60% of baseline.jpg
   mask.jpg         cjpeg -quality 90 -grayscale of paranoid-codecs-bench synthetic 64 64 3
+
+  cmyk.jpg         made here (2026-12-27): 16 x 16 of one colour, C 200, M 60, Y 30, K 20, with Pillow's quality=95 and
+                   subsampling=0; it carries an Adobe marker that says untransformed

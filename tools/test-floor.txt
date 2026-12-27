@@ -31,7 +31,7 @@ mainsheet-pdf-interp::features 31
 mainsheet-pdf-interp::fields 14
 mainsheet-pdf-interp::hostile 19
 mainsheet-pdf-interp::images 46
-mainsheet-pdf-interp::jpeg 16
+mainsheet-pdf-interp::jpeg 17
 mainsheet-pdf-interp::layers 9
 mainsheet-pdf-interp::lazy 2
 mainsheet-pdf-interp::links 8
