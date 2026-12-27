@@ -395,6 +395,10 @@ impl Flate {
         };
         let outcome = loop {
             self.copy(out, room);
+            // What is owed comes before anything else, the end of the block too.
+            if self.left.0 > 0 {
+                break Ok(Some(State::Going));
+            }
             let before = *from;
             // Short of that many bits, the end of the data may still hold a whole code.
             from.fill(PAIR_BITS);

@@ -796,3 +796,7 @@ plant_ps_error_tells_the_programs_words() {
   # A path as a file: the only door there would be.
   sed -i 's/^            _ => return Err(Error::UndefinedFileName\.into()),$/            _ => m.files.sink()?,/' crates/ps-lang/src/ops/file.rs
 }
+plant_ps_flate_forgets_a_copy() {
+  # The end of a block is taken while a part of a reference is still owed.
+  sed -i 's/^            if self\.left\.0 > 0 {$/            if self.left.0 > usize::MAX - 1 {/' crates/ps-lang/src/decode/flate.rs
+}

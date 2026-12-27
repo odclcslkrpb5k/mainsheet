@@ -151,6 +151,33 @@ fn data() -> impl Strategy<Value = Vec<u8>> {
     proptest::collection::vec(piece, 0..12).prop_map(|pieces| pieces.concat())
 }
 
+/// Data that ends just before, at and just behind the end of what a file decodes at a time, 4096 bytes: with a reference,
+/// a run or a group that lies across it.
+#[test]
+fn nothing_is_lost_where_a_chunk_ends() {
+    // The longest reference of Flate is 258 bytes.
+    for length in (4090..4096 + 260).step_by(3).chain([4097, 8191, 8192, 8193]) {
+        let words: Vec<u8> = b"the quick brown fox ".iter().copied().cycle().take(length).collect();
+        for data in [words, vec![7; length]] {
+            let zlib = miniz_oxide::deflate::compress_to_vec_zlib(&data, 8);
+            for (filter, coded) in [
+                ("/FlateDecode", zlib),
+                ("/RunLengthDecode", run_length(&data)),
+                ("/ASCII85Decode", base85(&data)),
+                ("/LZWDecode", lzw(&data, 1)),
+            ] {
+                let program = [
+                    format!("currentfile {filter} filter {} string readstring\n", length + 1)
+                        .as_bytes(),
+                    &coded,
+                ]
+                .concat();
+                assert_eq!(run(&program), [shown(&data), "false".to_owned()], "{filter} {length}");
+            }
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 

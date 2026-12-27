@@ -51,7 +51,7 @@ mainsheet-pdf-syntax::document 46
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
-mainsheet-ps-lang::decode 5
+mainsheet-ps-lang::decode 6
 mainsheet-ps-lang::hostile 10
 mainsheet-ps-lang::meter 1
 mainsheet-ps-lang::operators 2

@@ -245,3 +245,4 @@ ps_restore_forgets_a_change|tests|/a \[1 2 3\] def save a 0 99 put restore a
 ps_files_never_given_back|tests|what_never_ends_is_ended
 ps_array_copies_free|tests|array copies: a unit of work costs
 ps_error_tells_the_programs_words|tests|\(/etc/passwd\) \(r\) file
+ps_flate_forgets_a_copy|tests|nothing_is_lost_where_a_chunk_ends
