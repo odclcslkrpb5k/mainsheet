@@ -288,7 +288,7 @@ dependencies = [
 [[package]]
 name = "paranoid-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=f6bd989081b55307688bafbe95c8401757cffc3c#f6bd989081b55307688bafbe95c8401757cffc3c"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=2303eb57c611d042096607443e89d0047c8a711a#2303eb57c611d042096607443e89d0047c8a711a"
 
 [[package]]
 name = "paranoid-tiff"

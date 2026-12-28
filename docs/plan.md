@@ -305,7 +305,7 @@ access, no lasting effect, and no denial of service beyond the page being poison
   real kernel by the sandbox proof's syscall matrix). It cannot open files, create sockets, map
   memory, exec or clone. The one exception is the kernel's, not ours: `uretprobe` (335) and
   `uprobe` (336) bypass every seccomp filter by design, for uprobe trampolines. Called from
-  anywhere else they have no effect (SIGILL, and -ENXIO), and the matrix pins exactly that. Rule DP-7 (no network) is therefore met
+  anywhere else they have no effect (SIGILL, and -ENXIO or, on newer kernels, -EPROTO), and the matrix pins exactly that. Rule DP-7 (no network) is therefore met
   by construction, and the sandbox proof's `socket` case shows the attempt killed.
 
 **Engineer (a mistake is caught):**

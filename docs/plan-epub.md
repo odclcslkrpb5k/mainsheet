@@ -224,7 +224,7 @@ book. So a book opens at chapter 30 as fast as at its cover.
 
 1. **The standard of CSS 2.1**, for what §6 has in, less its list of differences. The W3C's tests for it are public, each with a picture to compare with.
 2. **The W3C's 209 test books** for EPUB, those that need no script, sound or film.
-3. **Chrome**, offline in a container, with the same fonts, unhinted, no dividing of words. Compared is **where each line begins and ends** and where boxes stand, and, from Chrome's own printing on paper of 6 by 9 inches, the
+3. **Chrome**, offline in a container, with the same fonts, unhinted, no dividing of words. Compared is **where each line begins and ends** and where boxes stand, and, from Chrome's own columns of the size of a page (its printing makes a page smaller when anything is too wide), the
    first and last line of each page. **Prose, tables, floats and `pre` are counted apart**, or easy paragraphs would carry the number. The numbers to reach are set in E0.
 4. MuPDF for pages, as a second opinion only: its CSS is smaller than ours will be.
 5. Books written for the purpose, with places worked out by hand.
