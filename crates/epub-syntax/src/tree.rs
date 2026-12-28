@@ -452,6 +452,11 @@ impl Tree {
         self.nodes.first().and_then(|_| NodeId::of(0).ok())
     }
 
+    /// All nodes in the order of the chapter: each stands before what is in it.
+    pub fn nodes(&self) -> impl Iterator<Item = NodeId> + '_ {
+        (0..self.nodes.len()).filter_map(|at| NodeId::of(at).ok())
+    }
+
     /// What a node is; `None` for one of another tree.
     #[must_use]
     pub fn get(&self, node: NodeId) -> Option<Node<'_>> {

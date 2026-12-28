@@ -12,6 +12,7 @@ default-members = [
     "crates/crypt",
     "crates/css",
     "crates/display",
+    "crates/epub-page",
     "crates/epub-syntax",
     "crates/filters",
     "crates/font",
@@ -57,6 +58,8 @@ paranoid-sandbox = { git = "https://github.com/odclcslkrpb5k/paranoid-sandbox", 
 mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-cmap = { path = "crates/cmap" }
 mainsheet-color = { path = "crates/color" }
+mainsheet-css = { path = "crates/css" }
+mainsheet-epub-syntax = { path = "crates/epub-syntax" }
 mainsheet-crypt = { path = "crates/crypt" }
 mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }

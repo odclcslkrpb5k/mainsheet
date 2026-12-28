@@ -1208,3 +1208,19 @@ plant_css_typewriter_shrinks_twice() {
 plant_css_lengths_without_end() {
   sed -i 's/^    pub const MOST: Self = Self(1_000_000 \* Self::PARTS);$/    pub const MOST: Self = Self(i32::MAX);/' crates/css/src/value.rs
 }
+plant_look_sheets_the_other_way_round() {
+  sed -i 's/for (part, sheet) in last\.into_iter()\.rev() {/for (part, sheet) in last {/' crates/epub-page/src/sheets.rs
+}
+plant_look_sheets_without_end() {
+  sed -i 's/^const MAX_SHEETS: usize = 64;$/const MAX_SHEETS: usize = 1 << 24;/' crates/epub-page/src/sheets.rs
+}
+plant_look_styles_shared_with_strangers() {
+  # Elements by the same rules look alike, whatever they are in.
+  sed -i 's/self\.style((parent, found, said), &sets, meter)?/self.style((parent.min(1), found, said), \&sets, meter)?/' crates/epub-page/src/styled.rs
+}
+plant_look_attributes_shared() {
+  sed -i 's/let is_common = hints\.is_empty();/let is_common = hints.len() < 9;/' crates/epub-page/src/styled.rs
+}
+plant_look_cells_of_the_outer_table() {
+  sed -i 's/^            if name == "table" {$/            if name == "table" \&\& open.len() < 4 {/' crates/epub-page/src/styled.rs
+}

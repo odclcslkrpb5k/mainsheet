@@ -15,6 +15,7 @@ mainsheet-xps-syntax
 mainsheet-zip
 mainsheet-font
 mainsheet-css
+mainsheet-epub-page
 mainsheet-epub-syntax
 mainsheet-cmap
 mainsheet-color

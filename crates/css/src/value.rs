@@ -135,6 +135,14 @@ pub struct Address {
     pub text: Rc<str>,
 }
 
+/// The colour that a text names, if it is one and nothing else.
+#[must_use]
+pub fn colour(text: &str) -> Option<Colour> {
+    let words = words(text).ok()??;
+    let mut words = Words::new(&words, 0);
+    words.colour().filter(|_| words.is_done())
+}
+
 /// The words of a value, one after the other.
 pub(crate) struct Words<'v> {
     rest: &'v [Token<'v>],

@@ -148,6 +148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-epub-page"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-css",
+ "mainsheet-epub-syntax",
+ "miniz_oxide",
+]
+
+[[package]]
 name = "mainsheet-epub-syntax"
 version = "0.1.0"
 dependencies = [

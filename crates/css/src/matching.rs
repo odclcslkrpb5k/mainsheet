@@ -128,7 +128,7 @@ pub struct Rules {
 }
 
 /// A rule that an element fulfils, for itself or for something of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Found {
     /// Which declarations: of two that weigh the same, the higher number counts.
     pub block: u32,

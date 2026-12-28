@@ -54,10 +54,10 @@ pub use selector::Pseudo;
 pub use sheet::{Declaration, Import, Sheet, is_for_page};
 pub use style::{
     Align, BackgroundSize, Base, BorderStyle, CaptionSide, Clear, Content, ContentPart, Decoration,
-    Direction, Display, Family, Float, LineHeight, ListStyle, PageBreak, Position, Quotes, Set,
-    Style, Styler, TextAlign, TextTransform, Turn, WhiteSpace, Wide,
+    Direction, Display, Family, Float, FontSize, FontWeight, LineHeight, ListStyle, PageBreak,
+    Position, Quotes, Set, Style, Styler, TextAlign, TextTransform, Turn, WhiteSpace, Wide,
 };
-pub use value::{Address, Colour, Length, Paint, Px, Size, Unit, Written};
+pub use value::{Address, Colour, Length, Paint, Px, Size, Unit, Written, colour};
 
 use std::fmt;
 
