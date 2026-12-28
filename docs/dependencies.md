@@ -56,7 +56,7 @@ as well, with this project's compiler. Moving the pin is a review of the diff.
 
 | Crate | Pinned commit | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-sandbox` | `bf86acc6` | the viewers, the confined programs, `mainsheet-ask` | The filter, the lockdown, the heap that needs no system call, sealed memory | A second copy in each program that needs one; `libc`, `rustix` and `seccompiler`: more code in the program that must not go wrong |
+| `paranoid-sandbox` | `f6bd9890` | the viewers, the confined programs, `mainsheet-ask` | The filter, the lockdown, the heap that needs no system call, sealed memory | A second copy in each program that needs one; `libc`, `rustix` and `seccompiler`: more code in the program that must not go wrong |
 
 The viewer side has one dependency: the X11 protocol.
 

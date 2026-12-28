@@ -801,7 +801,7 @@ plant_made_page_of_any_kind() {
 }
 plant_program_run_to_its_end_at_once() {
   # Not one page ahead, but all of them: what nobody looks at is made too.
-  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.max(awaited)\.saturating_add(2) });$/        making.want(if all || page < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
+  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.max(awaited)\.saturating_add(2) });$/        making.want(if all || page.max(awaited) < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
 }
 plant_eps_box_not_believed() {
   sed -i 's/^    found\.is_eps = lines\.next()\.is_some_and(/    found.is_eps = lines.next().is_none_or(/' crates/ps-run/src/comments.rs

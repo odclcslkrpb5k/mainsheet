@@ -51,7 +51,7 @@ publish = false
 [workspace.dependencies]
 # The confinement of the programs that read documents: once a crate here, now the family's, and kept by this
 # project's session. Moving it is a review of its diff.
-paranoid-sandbox = { git = "https://github.com/odclcslkrpb5k/paranoid-sandbox", rev = "bf86acc6c9981eaa6cd5fb94e48d313b250562f4" }
+paranoid-sandbox = { git = "https://github.com/odclcslkrpb5k/paranoid-sandbox", rev = "f6bd989081b55307688bafbe95c8401757cffc3c" }
 mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-cmap = { path = "crates/cmap" }
 mainsheet-color = { path = "crates/color" }

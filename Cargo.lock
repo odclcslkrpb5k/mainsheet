@@ -484,7 +484,7 @@ dependencies = [
 [[package]]
 name = "paranoid-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=bf86acc6c9981eaa6cd5fb94e48d313b250562f4#bf86acc6c9981eaa6cd5fb94e48d313b250562f4"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=f6bd989081b55307688bafbe95c8401757cffc3c#f6bd989081b55307688bafbe95c8401757cffc3c"
 
 [[package]]
 name = "paranoid-svg"
