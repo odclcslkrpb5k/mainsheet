@@ -1,0 +1,22 @@
+[package]
+name = "mainsheet-zip"
+description = "Reads zip files that say one thing: every byte accounted for, or refused."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dependencies]
+mainsheet-bytes.workspace = true
+paranoid-inflate.workspace = true
+
+[dev-dependencies]
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

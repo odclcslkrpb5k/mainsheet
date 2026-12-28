@@ -11,6 +11,8 @@ mainsheet-pdf-syntax
 mainsheet-ps-lang
 mainsheet-ps-page
 mainsheet-ps-run
+mainsheet-xps-syntax
+mainsheet-zip
 mainsheet-font
 mainsheet-cmap
 mainsheet-color

@@ -380,6 +380,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-xps-syntax"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+ "miniz_oxide",
+ "paranoid-xml",
+]
+
+[[package]]
+name = "mainsheet-zip"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-bytes",
+ "miniz_oxide",
+ "paranoid-inflate",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

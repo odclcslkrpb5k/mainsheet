@@ -967,3 +967,27 @@ plant_replaced_helper_counts_as_crashed() {
   # Four hungry pages, and every page after them is given up.
   sed -i 's/^            if !std::mem::take(&mut self\.is_replaced) {$/            if !std::mem::take(\&mut self.is_replaced) || self.respawns < u32::MAX {/' crates/viewer/src/document.rs
 }
+plant_zip_leaves_room_between_entries() {
+  # Another file could stand there, which other readers find.
+  perl -0pi -e 's/if !r\.is_at_end\(\) \{(\n +return refused\("something lies between two entries"\))/if r.remaining() > 64 {$1/' crates/zip/src/local.rs
+}
+plant_zip_headers_may_differ() {
+  # One reader shows what the directory names, another what stands beside the data.
+  perl -0pi -e 's/if header\.name != listed\.name (\|\| .*)\n +\{/if header.name < listed.name $1 {/' crates/zip/src/local.rs
+}
+plant_zip_hides_bytes_behind_data() {
+  # Behind the end of what is packed there is room for anything.
+  sed -i 's/^    if once(shorter, meter)?\.1\.is_none() {$/    if once(shorter, meter)?.1.is_none() \&\& data.is_empty() {/' crates/zip/src/lib.rs
+}
+plant_xps_takes_the_first_of_two_starts() {
+  # Two documents in one file: which is shown depends on who opens it.
+  sed -i 's/^            if found\.is_some() {$/            if false {/' crates/xps-syntax/src/package.rs
+}
+plant_xps_property_said_twice() {
+  # Fill as an attribute and as an element: one of them is what the reader does not see.
+  sed -i 's/^            if twice {$/            if twice \&\& self.markup == 0 {/' crates/xps-syntax/src/markup.rs
+}
+plant_xps_leaves_out_what_it_does_not_know() {
+  # What it cannot read is not shown, and nobody is told.
+  sed -i 's/if self\.knows(namespace) || !self\.may_ignore(namespace)? {/if self.knows(namespace) {/' crates/xps-syntax/src/markup.rs
+}

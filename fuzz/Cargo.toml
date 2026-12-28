@@ -28,6 +28,8 @@ mainsheet-jpx = { path = "../crates/jpx" }
 mainsheet-ipc = { path = "../crates/ipc" }
 mainsheet-font = { path = "../crates/font" }
 mainsheet-color = { path = "../crates/color" }
+mainsheet-xps-syntax = { path = "../crates/xps-syntax" }
+mainsheet-zip = { path = "../crates/zip" }
 
 [[bin]]
 name = "reader"
@@ -147,6 +149,20 @@ bench = false
 [[bin]]
 name = "jpx"
 path = "fuzz_targets/jpx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip"
+path = "fuzz_targets/zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xps"
+path = "fuzz_targets/xps.rs"
 test = false
 doc = false
 bench = false

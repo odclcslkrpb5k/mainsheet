@@ -78,7 +78,8 @@ too:
 | Crate | What | Faces the document |
 |---|---|---|
 | `mainsheet-zip` | Finds entries by name and unpacks them, within limits. EPUB will use it too | yes |
-| `mainsheet-xps` | The package, pages, resources, geometry, brushes, text | yes |
+| `mainsheet-xps-syntax` | The package, the markup as a tree checked against the schema, values | yes |
+| `mainsheet-xps-page` | Drawing a page: geometry, brushes, text | yes |
 | `mainsheet-text` | Letters into words and lines, selecting, searching: the part of `reading.rs` and `finding.rs` that is not about PDF | letters and places |
 | `mainsheet-xps-render`; the viewer `mainsheet-xps` | The two programs | the first |
 
@@ -102,7 +103,7 @@ Attacks on zip readers live where the format says a thing twice or leaves room. 
 - **Names** are plain ASCII without control characters, `\`, or an empty, `.` or `..` segment. `%XX` stands only for a byte outside
   ASCII, as the standard has it, and for nothing else; references in the pages are brought to the same form before they are looked
   up. No two names are equal but for capitals, and none is another's beginning (`a` and `a/b`). Entries for folders (71 ordinary files have them) must unpack to nothing, and are no parts.
-- **Extra fields** may differ between the two headers. Allowed are the 64-bit sizes; times and owners, which are not read; and
+- **Extra fields** may differ between the two headers. Allowed are the 64-bit sizes; times and owners (five kinds), which are not read; and
   Microsoft's padding, if it is nothing but zeros (50 ordinary files have it). One of each, and any other refuses the file, above all
   the one that gives an entry a second name.
 - **What is said and not used** is fixed too: disk numbers 0, no flags but for "sizes follow", "UTF-8" and the compression's speed, no
@@ -121,11 +122,11 @@ again as built.
 - A document or page that is listed twice is refused, for a small file could list a thousand million. At most 100,000 pages.
 - `[Content_Types].xml` **is read**, for by it the standard tells what a part is, and whether a font is scrambled. Double entries,
   double relationship names and double resource keys are refused. Where type and first bytes disagree, the part is not used.
-- **The dialect** is that of the start relationship. Every part that is read must be of the same; what is ignored (print tickets,
-  signatures) is not looked at.
+- **The dialect** is that of the start relationship. Every part that is read must be of the same, and of a choice only what is of the
+  same is understood; what is ignored (print tickets, signatures) is not looked at.
 - **Markup compatibility** (`AlternateContent`, `Ignorable`, `MustUnderstand`) is applied in one place, between the XML and
-  everything else, so that no other code sees it. Understood are the names of the two dialects, of their resource keys, and those of
-  the compatibility markup itself.
+  everything else, so that no other code sees it. Understood are the names of the document's own dialect, of its
+  resource keys, and those of the compatibility markup itself.
 
 ### What fails, and how much (D3)
 
@@ -133,7 +134,7 @@ again as built.
 |---|---|---|
 | Opening | A fault in the directory, content types, root relationships, sequence or documents | The file: refused |
 | Reading a page | A fault in its markup or dictionaries, or in the checksum of any part it uses; `MustUnderstand` of something unknown; **any value that cannot be read** | That page: a placeholder, and the others are shown |
-| Reading a page | **Anything said twice**, or not as the standard's schema has it: `Fill` as an attribute and as an element, a dictionary with a source and content of its own, a required attribute missing, an element or a plain attribute the standard does not know. One exception, written down: `Stretch` on a picture, which two of Microsoft's own samples have | The same |
+| Reading a page | **Anything said twice**, or not as the standard's schema has it: `Fill` as an attribute and as an element, a dictionary with a source and content of its own, a required attribute missing, an element or a plain attribute the standard does not know. Two exceptions, written down, both in Microsoft's own samples: `Stretch` on a picture, and a `Resources` element with nothing in it | The same |
 | Drawing a page | **The work or the memory runs out**; a mask or a brush cannot be made | The same. PDF shows such a page as far as it came; here what covers a sentence may come last |
 | Drawing a page | A picture that fills a shape, or a font, is missing, of a kind we lack, or broken inside | A grey box, or empty boxes for letters, and a word in the title |
 
@@ -144,7 +145,7 @@ cannot read, we show what every other viewer hides. In the ordinary files nothin
 
 | | Most | Largest seen in ordinary files |
 |---|---|---|
-| Entries of the zip | 262,144; their names are compared where they lie, not copied | 1,147 |
+| Entries of the zip; letters of a name | 262,144; 1,024. Names are compared where they lie, not copied | 1,147; some 100 |
 | Pages | 100,000 | 299 |
 | Unpacked: one part; a page's markup with its dictionaries | 128 MiB; 32 MiB | 5.5 MB; 3 MB |
 | Elements in each other | 256 | 20 |
@@ -277,6 +278,12 @@ small letters, which Microsoft draws heavier (3), and one row of pixels where a 
 200, 220, 300, 600 and 1200 dpi come out as in MuPDF or libgxps with their stated resolution, and nearly all differ without it.
 paranoid-xml was read and no fault found; -png and -tiff are read at the commit that brings the resolution, which their project has
 promised. A document of small strings did spoil the next page of a PDF; that is mended and released (d5500c0).
+
+**X1 as built (2026-12-28).** `mainsheet-zip` and `mainsheet-xps-syntax`. Each rule of §5 has a file in the tests that breaks it alone.
+Of the 550 files, all 190 ordinary ones open, and one page fails, which says it must be understood and is not (`MustUnderstand`).
+On the others the verdicts are those of the third reviewer's reader, or stricter where it only took notes. In the worst documents
+that were thought of, a unit of work costs 0.1 to 0.9 ns, and no page of 32 MB takes half a second to read. Mutation testing found
+what the first tests did not reach: allowed flags, single values, part types; they do now.
 
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,

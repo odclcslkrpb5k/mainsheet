@@ -119,6 +119,8 @@ dependencies = [
  "mainsheet-ps-lang",
  "mainsheet-ps-page",
  "mainsheet-ps-run",
+ "mainsheet-xps-syntax",
+ "mainsheet-zip",
 ]
 
 [[package]]
@@ -204,6 +206,22 @@ name = "mainsheet-sandbox"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-xps-syntax"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+ "paranoid-xml",
+]
+
+[[package]]
+name = "mainsheet-zip"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-bytes",
+ "paranoid-inflate",
+]
+
+[[package]]
 name = "paranoid-brotli"
 version = "0.1.0"
 source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
@@ -233,6 +251,11 @@ source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3
 
 [[package]]
 name = "paranoid-pixels"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
+
+[[package]]
+name = "paranoid-xml"
 version = "0.1.0"
 source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=25079f94a9bb3c70c3bc21ff2695e0fcd61931b6#25079f94a9bb3c70c3bc21ff2695e0fcd61931b6"
 

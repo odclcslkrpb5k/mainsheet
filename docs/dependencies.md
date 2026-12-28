@@ -41,10 +41,11 @@ THIRD-PARTY-NOTICES.
 |---|---|---|---|---|
 | `paranoid-jpeg` | `25079f94` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
 | `paranoid-pixels` | `25079f94` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
-| `paranoid-inflate` | `25079f94` | `mainsheet-filters`, `mainsheet-pdf-syntax` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
+| `paranoid-inflate` | `25079f94` | `mainsheet-filters`, `mainsheet-pdf-syntax`, `mainsheet-zip` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
 | `paranoid-brotli` | `25079f94` | `mainsheet-filters` | Brotli (RFC 7932), for `/BrotliDecode`, an extension of PDF in preparation, which MuPDF reads and PDFium does not: written here (e4bfb20) and given to the shared codecs (owner, 2026-12-26). It carries the format's dictionary, licence in its repository's notices. | Keeping a second copy here; `google/brotli`, in C |
 | `paranoid-lzw` | `25079f94` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
 | `paranoid-ccitt` | `25079f94` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
+| `paranoid-xml` | `25079f94` | `mainsheet-xps-syntax` | The markup of XPS, and later of EPUB: names, namespaces and values, with every limit before the memory it bounds and all work charged; nothing outside the document is ever read. Its code was read before it was taken (2026-12-28), and no fault found. | `quick-xml` and `roxmltree`: third-party, neither with a meter; the first leaves well-formedness to its user |
 
 The viewer side has one dependency: the X11 protocol.
 
@@ -68,7 +69,7 @@ from the same commit as Mainsheet, so one copy ships. Moving either pin moves bo
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
 | `paranoid-ui`, `-base`, `-image`, `-text`, `-x11` | `1e4f7161` | `mainsheet-ask` only | An entry for a secret, with labels and buttons, on X11. 2.3 MB, on screen 26 to 47 ms after its start (Xvfb, 2026-12-24) | Typing blind, with dots in the title bar; text drawn by the viewer itself (a font reader in the process that holds the framebuffer); GTK (70 to 220 ms, and C) |
-| `paranoid-png`, `-gif`, `-svg`, `-webp`, `-xml`, `-vector`, `-font`, `-unicode` | `25079f94` | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
+| `paranoid-png`, `-gif`, `-svg`, `-webp`, `-xml` (also above), `-vector`, `-font`, `-unicode` | `25079f94` | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
 | `skrifa`, `read-fonts`, `font-types` | =0.50.0, 0.47.0, 0.12.7 | through `paranoid-ui-text` | The desktop's fonts, read by the family that Chrome uses; `unsafe` forbidden in the first two | `mainsheet-font`, which reads no hinted text for a screen and belongs to the other side |
 | `bytemuck`, `yoke`, `zerofrom`, `stable_deref_trait`, `smallvec`, `once_cell`, `foldhash` | as in `Cargo.lock` | through `read-fonts` | Views of a font's tables, small vectors, a map | — |
 | `unicode-segmentation`, `unicode-linebreak` | =1.14.0, =0.1.5 | through `paranoid-ui` | Where a caret may stand and a line may break | — |

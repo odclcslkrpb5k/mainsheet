@@ -1,0 +1,22 @@
+[package]
+name = "mainsheet-xps-syntax"
+description = "The package, the markup and the values of XPS documents, read as the standard's schema has them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dependencies]
+mainsheet-zip.workspace = true
+paranoid-xml.workspace = true
+
+[dev-dependencies]
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

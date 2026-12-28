@@ -74,7 +74,7 @@ done
 #     the tool cannot know of one that is missing.
 while IFS= read -r name; do
   grep -qE "^$name( |\$)" tools/panic-crates.txt || bad "tools/panic-crates.txt: $name is not listed"
-done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render -p mainsheet-ps-run \
+done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render -p mainsheet-ps-run -p mainsheet-xps-syntax \
   --prefix none --format '{p}' | sed -nE 's/^(mainsheet-[^ ]+) v.*/\1/p' | sort -u)
 
 # 4. unsafe: `unsafe_code` is deny, so each exception needs an #[expect]; there are exactly as many
@@ -125,7 +125,7 @@ for dir in "${product_crates[@]}"; do
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
-  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt; do
+  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt paranoid-xml; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
   if [[ " ${askers[*]} " == *" $name "* ]]; then
@@ -147,7 +147,7 @@ done
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf mainsheet-ps) helpers=(mainsheet-pdf-render mainsheet-ps-run)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq)|paranoid-[^ ]+) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq|zip|xps-syntax)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do

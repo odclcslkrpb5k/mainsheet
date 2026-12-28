@@ -16,6 +16,11 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-28, the zip reader and the package and markup of XPS: handle_error, where a list or a text grows: each
+# reserves its room fallibly just before (`push`, `copied`, `owned`, `add_text`, `resolve` for three times the name), so that std's
+# own growth is never reached. Sorts: by names, by numbers and by both, all total orders. `insert`: at the place a search gave.
+# `truncate` in resolve: at lengths the text had before, and it is ASCII. The sum in `count`: of an element's attributes, 23 at most.
+#
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
 # limits far below the runner's own memory. The page writer: handle_error too, for a drawing that goes to the paper in
@@ -1345,3 +1350,33 @@ mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics::{closure#1} -> c
 mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of::{closure#0}::{closure#1} -> alloc::raw_vec::handle_error (through <str as alloc::borrow::ToOwned>::to_owned)
 mainsheet-sandbox: mainsheet_sandbox::sys::give_descriptor -> alloc::alloc::handle_alloc_error (through <std::process::Command as std::os::unix::process::CommandExt>::pre_exec)
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<(&[u8], u32, bool, mainsheet_zip::Entry)>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<core::option::Option<mainsheet_xps_syntax::package::PartId>>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::markup::Level>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::markup::Said>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::package::Part>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::package::PartId>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::attributes -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::name -> <alloc::vec::Vec<_, _>>::insert_mut::assert_failed (through <alloc::vec::Vec>::insert)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::name -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Tree>::add_text -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Package>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Part as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_xps_syntax::package::Part]>::sort_unstable_by<mainsheet_xps_syntax::package::parts::{closure#3}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::PartId as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<mainsheet_xps_syntax::package::PartId as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_network)
+mainsheet-xps-syntax: mainsheet_xps_syntax::markup::copied -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> core::panicking::panic (through <alloc::string::String>::truncate)
+mainsheet-xps-syntax: mainsheet_xps_syntax::names::write_part -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::package::owned -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-xps-syntax: mainsheet_xps_syntax::package::parts -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(&[u8], u32, bool, mainsheet_zip::Entry)]>::sort_unstable_by)
+mainsheet-xps-syntax: mainsheet_xps_syntax::package::sort_and_check -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(alloc::string::String, mainsheet_xps_syntax::package::Kind)]>::sort_unstable_by)
+mainsheet-xps-syntax: mainsheet_xps_syntax::push::<(alloc::string::String, mainsheet_xps_syntax::package::Kind)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::push::<alloc::vec::Vec<(mainsheet_xps_syntax::markup::Span, mainsheet_xps_syntax::markup::NodeId)>> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::push::<mainsheet_xps_syntax::markup::Node> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::push::<mainsheet_xps_syntax::markup::Open> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-zip: <mainsheet_zip::Archive>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
+mainsheet-zip: <mainsheet_zip::Entry as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_zip::Entry]>::sort_unstable_by<mainsheet_zip::names::sort_and_check::{closure#1}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-zip: <mainsheet_zip::directory::Directory>::entries -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-zip: <mainsheet_zip::directory::Listed as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_zip::directory::Listed]>::sort_unstable_by_key<u64, mainsheet_zip::local::check::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-zip: mainsheet_zip::local::check -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
