@@ -63,3 +63,29 @@ fn other_files_are_named_for_what_they_are_not() {
     let both = [b"PK\x03\x04 %PDF-1.7 ".as_slice(), &parts.write()].concat();
     assert_eq!(lines(&both), ["open: refused: this is not an XPS file"]);
 }
+
+#[test]
+fn hungry_pages_do_not_spoil_the_next() {
+    // Canvases in each other, each with an opacity, take a layer of the page's size each, in blocks of four
+    // different sizes; here in a sixteenth of the heap. Then the same with too many for the heap, and a page that needs next to nothing.
+    let hungry = |width: u32, height: u32, depth: usize| {
+        let inner = "<Path Data='M 1,1 H 90 V 90 H 1 z' Fill='#112233'/>";
+        page(&format!(
+            "{}{inner}{}",
+            "<Canvas Opacity='0.9'>".repeat(depth),
+            "</Canvas>".repeat(depth)
+        ))
+        .replace("Width='100' Height='200'", &format!("Width='{width}' Height='{height}'"))
+    };
+    let sizes = [(750, 750), (1000, 625), (375, 1500), (900, 900)];
+    let mut pages: Vec<String> = sizes.iter().map(|(w, h)| hungry(*w, *h, 6)).collect();
+    pages.push(hungry(900, 900, 60));
+    pages.extend(sizes.iter().rev().map(|(w, h)| hungry(*w, *h, 6)));
+    pages.push(hungry(100, 100, 1));
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let small = Spec { arena_mib: 2048 / 16, ..spec() };
+    let found = check(small, &Parts::new(MS, &pages).write(), 96).unwrap();
+    let is_ok = |line: &&String| line.contains(": ok ");
+    assert_eq!(found.iter().filter(is_ok).count(), 9, "{found:#?}");
+    assert!(found.iter().any(|line| line.starts_with("page 5: failed")), "{found:#?}");
+}

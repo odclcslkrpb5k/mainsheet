@@ -1,6 +1,6 @@
 # Hand-written fixtures
 
-Tiny PDFs written by hand for Mainsheet (MIT, like the rest of the repository): plain text with
+Tiny documents written by hand for Mainsheet (MIT, like the rest of the repository): plain text with
 an exact cross-reference table, pure vector content, so both oracles agree on them.
 `tools/oracle-render --self-test` renders them to prove the oracle container works.
 
@@ -12,6 +12,10 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
 - `layers.pdf`: two pages 200 points square; on the first a red and a blue square in one place, of which one at a
   time shows, a note and a locked frame, each a layer, for `tools/window-check` and the helper's tests.
 - `two-page-sizes.pdf`: a Letter page with a stroked frame, then a 300×200 pt green page.
+
+- `page.xps`: one page of 400 by 300 units (300×225 pt) with a filled shape, a stroked one, a gradient and a PNG of 16 by 16
+  pixels; its parts are stored as they are, so it can be read in an editor. For the dispatcher, the first frame and the
+  installer.
 
 The accuracy corpus itself is not committed: `corpus/manifest.tsv` names each file by sha256 and
 `tools/corpus-fetch` downloads it into `.cache/corpus/`.

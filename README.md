@@ -3,7 +3,7 @@
 # Mainsheet
 
 A paranoid, fast, accurate document viewer for Linux (X11), written from scratch in Rust. It reads
-PDF and PostScript (EPS too), with XPS and EPUB to follow.
+PDF, PostScript (EPS too) and XPS, with EPUB to follow.
 
 In priority order, it aims for:
 
@@ -20,6 +20,20 @@ In priority order, it aims for:
 **Pre-alpha: it opens PDFs and shows their vector graphics, text, gradients and images, JPEG,
 JPEG 2000, fax and JBIG2 included, with transparency, and annotations. Encrypted files open, and one that needs a password asks for it.** A page that uses something not drawn says so in the window title. M0–M6 are done. The design is in
 [docs/plan.md](docs/plan.md).
+
+XPS and OpenXPS (2026-12-28), a first release:
+- **One confined program reads and draws it**: no part of the PDF renderer is loaded for an XPS file, and a PDF loads
+  nothing of XPS.
+- **A file that could be read as two different documents is refused**, and a page is drawn whole or not at all: an XPS file
+  is a zip of XML pages, and both leave room to show one reader what another never sees. Only a picture or a font that is
+  missing, broken or of an unknown kind is stood in for by a grey box, and the window's title says so.
+- **54 of the 58 pages that Microsoft published with its own pictures of them come out like those** by a strict measure (MuPDF
+  has 42, libgxps 38). What is left is tiny letters, which Microsoft draws heavier, and a row of pixels in a gradient.
+- Shapes, strokes, letters, gradients, drawings and pictures as brushes, opacity masks; JPEG, PNG and TIFF with their
+  resolutions, profiles and opacity. Not yet: JPEG XR pictures, links, the outline, selecting and searching.
+- **Reviewed before it was released.** An outsider tried to break it twice, the reader of files and the painter; what they found is
+  mended, and among the tests. The published attacks on other readers of XPS are refused or drawn like any other file.
+- **Digital signatures are not checked**, and nothing is said about them.
 
 PostScript and EPS (2026-12-27):
 - **A PostScript file is a program, so it is run**, by a second confined process that can do no more than the first: it
@@ -159,7 +173,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is done; XPS is next |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is done; XPS ([the plan](docs/plan-xps.md)) shows its pages |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;
@@ -173,7 +187,7 @@ lets more pages be judged.
 |---|---|
 | **We write everything except the X11 layer**: parser, decoders, fonts, colour, rasterizer and crypto | By design, every byte of a document passes only through code we hold to our own bar: no `unsafe`, no panics, and lints that check bounds and overflow. Third-party code is limited to the trusted UI side, which never touches document bytes. |
 | **Rust**, current stable | It rules out the memory-safety bugs that most PDF exploits use, and it has no garbage collector or runtime to slow startup. C, C++ and Zig are not memory-safe. Go, Java and .NET add GC pauses and startup cost. Ada/SPARK came a close second. |
-| **One pair of binaries per format** (`mainsheet-pdf`, `mainsheet-ps`, …) behind a `mainsheet` dispatcher script | Each binary loads only what its format needs: showing a PostScript file never loads an HTML engine. The viewer half contains no parser, and the renderer half contains no display code. |
+| **One pair of binaries per format** (`mainsheet-pdf`, `mainsheet-ps`, `mainsheet-xps`) behind a `mainsheet` dispatcher script | Each binary loads only what its format needs: showing a PostScript file never loads an HTML engine. The viewer half contains no parser, and the renderer half contains no display code. |
 | **A renderer helper under a minimal seccomp filter** | Exploits need system calls to do damage, and after setup this process may only read and write its three standard streams and exit. It can't open files, reach the network, map memory or start programs. If it crashes, that page shows a placeholder and the viewer carries on. The plan was the kernel's strict mode, but M0 found the kernel refuses it in any process already under a filter (containers, many desktop launchers), and the custom filter is tighter anyway. |
 | **The helper is a static musl binary** | It starts about 0.35 ms faster than glibc (no dynamic loader) and behaves the same under the filter. |
 | **Features removed on purpose**: JavaScript, XFA forms, launch, submit and import actions, embedded files, 3D and rich media, network access, saving | Most PDF exploits live in these features. Fillable forms are out too: use another viewer for those. |

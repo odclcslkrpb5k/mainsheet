@@ -32,12 +32,15 @@ fi
 record=docs/accuracy/hostile.txt
 laugh_record=docs/accuracy/laugh-off.txt
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/work/.cache/target}
-cargo build --quiet --release --locked -p mainsheet-pdf-probe -p mainsheet-pdf -p mainsheet-ps
-cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run
+cargo build --quiet --release --locked -p mainsheet-pdf-probe -p mainsheet-pdf -p mainsheet-ps -p mainsheet-xps
+cargo build --quiet --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run \
+  -p mainsheet-xps-render
 probe=$CARGO_TARGET_DIR/release/mainsheet-pdf-probe
 viewer=$CARGO_TARGET_DIR/release/mainsheet-pdf
 helper=$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/mainsheet-pdf-render
 ps_viewer=$CARGO_TARGET_DIR/release/mainsheet-ps
+xps_viewer=$CARGO_TARGET_DIR/release/mainsheet-xps
+xps_helper=${helper%/*}/mainsheet-xps-render
 tools/corpus-fetch --hostile --verify >/dev/null
 
 results=$(mktemp)
@@ -56,11 +59,17 @@ is_postscript() {
   [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' ') =~ ^(2521|042521|1b252d31|c5d0d3c6) ]]
 }
 
+# is_xps PATH: whether it takes it for XPS: it is no PDF, and begins as a zip does.
+is_xps() {
+  if head -c 1024 "$1" | grep -aq '%PDF-'; then return 1; fi
+  [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' ') == 504b0304 ]]
+}
+
 # judge NAME CLASS PATH: runs the probe on PATH and appends NAME's outcome to the results.
 judge() {
   local name=$1 class=$2 path=$3 start status=0 line outcome took_ms
-  # A PostScript program has no structure to read: only the viewer judges it.
-  if is_postscript "$path"; then
+  # Only a PDF has a structure to read by itself: of the others the viewer judges.
+  if is_postscript "$path" || is_xps "$path"; then
     laugh "$name" "$class" "$path"
     return
   fi
@@ -94,9 +103,10 @@ judge() {
 
 # laugh NAME CLASS PATH: the shipped viewer and helper on PATH; appends NAME's outcome.
 laugh() {
-  local name=$1 class=$2 path=$3 status=0 report last outcome with=$viewer
+  local name=$1 class=$2 path=$3 status=0 report last outcome with=$viewer own=$helper
   if is_postscript "$path"; then with=$ps_viewer; fi
-  report=$(timeout -s KILL 300 "$with" --check --helper "$helper" -- "$path" 2>/dev/null) || status=$?
+  if is_xps "$path"; then with=$xps_viewer own=$xps_helper; fi
+  report=$(timeout -s KILL 300 "$with" --check --helper "$own" -- "$path" 2>/dev/null) || status=$?
   last=$(tail -n1 <<<"$report")
   if ((status == 137)); then
     outcome="FAIL the viewer hung (300 s)"

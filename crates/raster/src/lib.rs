@@ -36,12 +36,13 @@ mod nib;
 mod num;
 mod outline;
 mod path;
+mod rows;
 mod shade;
 mod stroke;
 
 pub use blend::{Blend, Ink};
 pub use brush::{
-    Along, Brush, Channels, Gradient, Picture, Repeat, Spread, Tiles, Within, paint_with,
+    Along, Brush, Channels, Gradient, Picture, Repeat, Samples, Spread, Tiles, Within, paint_with,
 };
 pub use canvas::{Clip, Group, Pixmap, Rgb};
 pub use geom::{Point, Transform};

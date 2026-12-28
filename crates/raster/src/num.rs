@@ -16,6 +16,18 @@ pub(crate) fn floor_i32(v: f64) -> i32 {
     if f(cut) > v { cut.saturating_sub(1) } else { cut }
 }
 
+/// `v` rounded down, as far as whole numbers of 64 bits go; NaN is 0.
+pub(crate) fn floor(v: f64) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "float-to-int `as` saturates and maps NaN to 0; a whole number cut from a float is one a float holds"
+    )]
+    let cut = v as i64 as f64;
+    if cut > v { cut - 1.0 } else { cut }
+}
+
 /// `v` rounded up to a `u32`, saturating at both ends; NaN is 0.
 pub(crate) fn ceil_u32(v: f64) -> u32 {
     #[expect(

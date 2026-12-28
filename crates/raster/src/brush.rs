@@ -9,8 +9,9 @@ use crate::flatten::fill_edges;
 use crate::geom::{Point, Transform};
 use crate::layer::Area;
 use crate::nib::{Nib, Stretch, nib_edges};
-use crate::num::{f, floor_i32, narrow, unit_to_u8};
+use crate::num::{f, floor, floor_i32, narrow, unit_to_u8};
 use crate::path::{Path, Segment};
+use crate::rows::Rows;
 use crate::{Budget, Clip, Exhausted, FillRule, Ink, Pixmap};
 
 /// What is painted.
@@ -271,6 +272,21 @@ impl Gradient {
         Texel::solid([shown(red), shown(green), shown(blue)], unit_to_u8(narrow(opacity)))
     }
 
+    /// The colour and the opacity of all of it together, for where it is pressed flat (§18.1.3).
+    #[must_use]
+    pub fn average(&self) -> (crate::Rgb, f64) {
+        /// Places looked at from its start to its end.
+        const PLACES: u8 = 64;
+        let mut all = Average::default();
+        for i in 0..PLACES {
+            let colour = self.colour((f64::from(i) + 0.5) / f64::from(PLACES));
+            let [red, green, blue, opacity] = colour;
+            let shown = |v: f64| if self.is_linear { from_linear(v) } else { v };
+            all.add([shown(red), shown(green), shown(blue)], opacity);
+        }
+        all.finish()
+    }
+
     /// The colour of the first stop, or of the last.
     fn end(&self, is_last: bool) -> Channels {
         let stop = if is_last { self.stops.last() } else { self.stops.first() };
@@ -281,6 +297,47 @@ impl Gradient {
         let halvings = u64::from(usize::BITS.saturating_sub(self.stops.len().leading_zeros()));
         let linear = if self.is_linear { LINEAR_COST } else { 0 };
         GRADIENT_COST.saturating_add(halvings.saturating_mul(HALVING_COST)).saturating_add(linear)
+    }
+}
+
+/// The average of colours, each counted as much as it is opaque.
+#[derive(Debug, Default)]
+struct Average {
+    colours: [f64; 3],
+    opacity: f64,
+    count: f64,
+}
+
+impl Average {
+    /// Adds one, all from 0 to 1.
+    fn add(&mut self, colour: [f64; 3], opacity: f64) {
+        for (sum, value) in self.colours.iter_mut().zip(colour) {
+            *sum += value * opacity;
+        }
+        self.opacity += opacity;
+        self.count += 1.0;
+    }
+
+    fn finish(self) -> (crate::Rgb, f64) {
+        if self.opacity <= 0.0 {
+            return (crate::Rgb([0; 3]), 0.0);
+        }
+        let byte = |sum: f64| unit_to_u8(narrow(sum / self.opacity));
+        (crate::Rgb(self.colours.map(byte)), self.opacity / self.count)
+    }
+}
+
+impl Pixmap {
+    /// The colour and the opacity of all of it together.
+    #[must_use]
+    pub fn average(&self) -> (crate::Rgb, f64) {
+        let mut all = Average::default();
+        let opacity = self.opacity();
+        for (i, pixel) in self.data().as_chunks::<3>().0.iter().enumerate() {
+            let opacity = opacity.map_or(u8::MAX, |all| all.get(i).copied().unwrap_or(0));
+            all.add(pixel.map(|v| f64::from(v) / 255.0), f64::from(opacity) / 255.0);
+        }
+        all.finish()
     }
 }
 
@@ -296,33 +353,106 @@ pub enum Repeat {
     Flip { across: bool, down: bool },
 }
 
-/// A picture to paint with: red, green, blue and opacity, the colours multiplied by it.
+/// What the bytes of a pixel of a [`Picture`] are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Samples {
+    Grey,
+    GreyAlpha,
+    Rgb,
+    Rgba,
+}
+
+impl Samples {
+    /// Bytes a pixel.
+    #[must_use]
+    pub fn count(self) -> usize {
+        match self {
+            Self::Grey => 1,
+            Self::GreyAlpha => 2,
+            Self::Rgb => 3,
+            Self::Rgba => 4,
+        }
+    }
+}
+
+/// A picture to paint with. Where it has an opacity, the colours are multiplied by it.
 #[derive(Debug, Clone)]
 pub struct Picture {
     width: u32,
     height: u32,
-    data: Vec<[u8; 4]>,
+    samples: Samples,
+    data: Vec<u8>,
+    /// Itself at half its size, once that was needed.
+    smaller: Option<Box<Self>>,
+}
+
+/// `value` of 255 parts of `opacity`, rounded.
+fn multiplied(value: u8, opacity: u8) -> u8 {
+    let product = u32::from(value).saturating_mul(opacity.into()).saturating_add(127);
+    u8::try_from(product / 255).unwrap_or(u8::MAX)
+}
+
+/// Two rows of pixels of `N` bytes as one of half the length, each pixel the average of four, added to `to`.
+fn halve_rows<const N: usize>(upper: &[u8], lower: &[u8], to: &mut Vec<u8>) {
+    let (upper, lower) = (upper.as_chunks::<N>().0, lower.as_chunks::<N>().0);
+    for (above, below) in upper.chunks(2).zip(lower.chunks(2)) {
+        let mut sums = [0u32; N];
+        let mut count = 0u32;
+        for pixel in above.iter().chain(below) {
+            for (sum, value) in sums.iter_mut().zip(pixel) {
+                *sum = sum.saturating_add(u32::from(*value));
+            }
+            count = count.saturating_add(1);
+        }
+        let half = count / 2;
+        to.extend(sums.map(|sum| {
+            let mean = sum.saturating_add(half).checked_div(count).unwrap_or(0);
+            u8::try_from(mean).unwrap_or(u8::MAX)
+        }));
+    }
 }
 
 impl Picture {
-    /// A picture of these rows; `None` if they are not as many as it has pixels, or it has none.
+    /// A picture of these rows, whose colours are not yet multiplied by their opacity; `None` if they are not as many bytes
+    /// as it should have, or it has no pixels.
     #[must_use]
-    pub fn new(width: u32, height: u32, data: Vec<[u8; 4]>) -> Option<Self> {
+    pub fn new(width: u32, height: u32, samples: Samples, mut data: Vec<u8>) -> Option<Self> {
+        match samples {
+            Samples::Grey | Samples::Rgb => {}
+            Samples::GreyAlpha => {
+                for [grey, opacity] in data.as_chunks_mut::<2>().0 {
+                    *grey = multiplied(*grey, *opacity);
+                }
+            }
+            Samples::Rgba => {
+                for [red, green, blue, opacity] in data.as_chunks_mut::<4>().0 {
+                    for colour in [red, green, blue] {
+                        *colour = multiplied(*colour, *opacity);
+                    }
+                }
+            }
+        }
+        Self::ready(width, height, samples, data)
+    }
+
+    fn ready(width: u32, height: u32, samples: Samples, data: Vec<u8>) -> Option<Self> {
         let count = usize::try_from(width).ok()?.checked_mul(usize::try_from(height).ok()?)?;
-        (count > 0 && count == data.len()).then_some(Self { width, height, data })
+        let is_all = count > 0 && count.checked_mul(samples.count())? == data.len();
+        is_all.then_some(Self { width, height, samples, data, smaller: None })
     }
 
     /// What was painted on a pixmap; `None` if there is no memory for it.
     #[must_use]
     pub fn of(pixmap: &Pixmap) -> Option<Self> {
         let mut data = Vec::new();
-        data.try_reserve_exact(pixmap.data().len() / 3).ok()?;
+        let samples = Samples::Rgba;
+        data.try_reserve_exact((pixmap.data().len() / 3).checked_mul(samples.count())?).ok()?;
         let opacity = pixmap.opacity();
         for (i, &[red, green, blue]) in pixmap.data().as_chunks::<3>().0.iter().enumerate() {
             let opacity = opacity.map_or(u8::MAX, |all| all.get(i).copied().unwrap_or(0));
-            data.push([red, green, blue, opacity]);
+            data.extend([red, green, blue, opacity]);
         }
-        Self::new(pixmap.width(), pixmap.height(), data)
+        Self::ready(pixmap.width(), pixmap.height(), samples, data)
     }
 
     #[must_use]
@@ -330,55 +460,77 @@ impl Picture {
         (self.width, self.height)
     }
 
-    /// The picture at half its size, each pixel the average of four. Of an odd side the last pixel goes past the edge by
-    /// half, so that half a place is half that place exactly.
-    fn halved(&self) -> Option<Self> {
-        let (width, height) = (self.width.div_ceil(2), self.height.div_ceil(2));
-        let mut data = Vec::new();
-        let across = usize::try_from(self.width).ok()?;
-        data.try_reserve_exact(self.data.len().div_ceil(4).saturating_add(across)).ok()?;
-        for rows in self.data.chunks(across.saturating_mul(2)) {
-            let (upper, lower) = rows.split_at_checked(across)?;
-            let lower = if lower.is_empty() { upper } else { lower };
-            for (above, below) in upper.chunks(2).zip(lower.chunks(2)) {
-                let mut sums = [0u32; 4];
-                let mut count = 0u32;
-                for pixel in above.iter().chain(below) {
-                    for (sum, value) in sums.iter_mut().zip(pixel) {
-                        *sum = sum.saturating_add(u32::from(*value));
-                    }
-                    count = count.saturating_add(1);
-                }
-                let half = count / 2;
-                data.push(sums.map(|sum| {
-                    let mean = sum.saturating_add(half).checked_div(count).unwrap_or(0);
-                    u8::try_from(mean).unwrap_or(u8::MAX)
-                }));
-            }
-        }
-        Self::new(width, height, data)
+    /// The bytes it takes, with its smaller copies.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let each = std::iter::successors(Some(self), |picture| picture.smaller.as_deref());
+        each.fold(0, |sum, picture| sum.saturating_add(picture.data.len()))
     }
 
-    fn pixel(&self, x: i32, y: i32) -> [u8; 4] {
-        let at = || {
-            let (x, y) = (usize::try_from(x).ok()?, usize::try_from(y).ok()?);
-            self.data
-                .get(y.checked_mul(usize::try_from(self.width).ok()?)?.checked_add(x)?)
-                .copied()
+    /// The picture at half its size. Of an odd side the last pixel goes past the edge by half, so that half a place is half
+    /// that place exactly.
+    fn halved(&self) -> Option<Self> {
+        let (width, height) = (self.width.div_ceil(2), self.height.div_ceil(2));
+        let count = self.samples.count();
+        let side = |side: u32| usize::try_from(side).ok();
+        let mut data = Vec::new();
+        data.try_reserve_exact(side(width)?.checked_mul(side(height)?)?.checked_mul(count)?)
+            .ok()?;
+        let across = side(self.width)?.checked_mul(count)?;
+        for rows in self.data.chunks(across.saturating_mul(2).max(1)) {
+            let (upper, lower) = rows.split_at_checked(across)?;
+            let lower = if lower.is_empty() { upper } else { lower };
+            match self.samples {
+                Samples::Grey => halve_rows::<1>(upper, lower, &mut data),
+                Samples::GreyAlpha => halve_rows::<2>(upper, lower, &mut data),
+                Samples::Rgb => halve_rows::<3>(upper, lower, &mut data),
+                Samples::Rgba => halve_rows::<4>(upper, lower, &mut data),
+            }
+        }
+        Self::ready(width, height, self.samples, data)
+    }
+
+    pub(crate) fn samples(&self) -> Samples {
+        self.samples
+    }
+
+    /// A row of pixels of `N` bytes, as they are said to be; without any if there is no such row.
+    pub(crate) fn row<const N: usize>(&self, row: u32) -> &[[u8; N]] {
+        let place = || {
+            let width = usize::try_from(self.width).ok()?;
+            let start = usize::try_from(row).ok()?.checked_mul(width)?;
+            self.data.as_chunks::<N>().0.get(start..start.checked_add(width)?)
         };
-        at().unwrap_or_default()
+        place().unwrap_or_default()
+    }
+
+    /// Makes the copies that are missing, down to one halved `times` times or a single pixel.
+    fn prepare(&mut self, times: u32, budget: &mut Budget) -> Result<(), Exhausted> {
+        let mut level = self;
+        for _ in 0..times {
+            if level.size() == (1, 1) {
+                break;
+            }
+            if level.smaller.is_none() {
+                budget.spend_usize(level.data.len().saturating_mul(HALVE_COST))?;
+                level.smaller = Some(Box::new(level.halved().ok_or(Exhausted)?));
+            }
+            let Some(next) = level.smaller.as_deref_mut() else { break };
+            level = next;
+        }
+        Ok(())
     }
 }
 
 /// A picture as a brush: a part of it, the viewbox, fills a place, the viewport, and that is repeated (§13.4).
 #[derive(Debug, Clone)]
 pub struct Tiles<'p> {
+    /// Already made smaller, where that is needed.
     picture: &'p Picture,
-    /// Made smaller, where that is needed.
-    smaller: Option<Picture>,
-    /// Left, top, width and height; the first in pixels of the picture as it is used.
+    /// Left, top, width and height, in pixels of the picture as it is used.
     viewbox: [f64; 4],
-    viewport: [f64; 4],
+    /// Takes the device's space to the picture's, as if the first tile were all; places are of the pixels' middles.
+    to_picture: Transform,
     repeat: Repeat,
     /// The picture is one whole tile, and what is past its edge is its other side; else it ends at its edge.
     is_whole: bool,
@@ -387,15 +539,18 @@ pub struct Tiles<'p> {
 }
 
 /// Units of work for each sample of a picture: four pixels read and mixed.
-const SAMPLE_COST: u64 = 12;
-/// Units of work for each pixel of a picture that is made smaller, all halvings together.
-const HALVE_COST: u64 = 4;
+const SAMPLE_COST: u64 = 35;
+/// Units of work for each byte of a picture that is halved.
+const HALVE_COST: usize = 3;
 /// How many times as fine as the page a drawing may be made, along each side: then each of its pixels counts, and none is
 /// averaged with others first.
 const FINE: f64 = 2.0;
 /// The most that a pixel of the page may take in along each side of what a picture was made smaller to. (More only where
 /// one side is made far smaller than the other.)
 const MAX_SAMPLES: u32 = 8;
+
+/// The pixels that a part of a picture has at least along each side, for it to be halved once more.
+const FEWEST: f64 = 8.0;
 
 impl<'p> Tiles<'p> {
     /// A brush of `picture`, whose `viewbox` is in its own pixels. `to_device` takes the brush's space to the device's: by
@@ -405,125 +560,208 @@ impl<'p> Tiles<'p> {
     /// # Errors
     /// [`Exhausted`] when the budget runs out.
     pub fn new(
-        picture: &'p Picture,
+        picture: &'p mut Picture,
         viewbox: [f64; 4],
         viewport: [f64; 4],
         (repeat, is_whole): (Repeat, bool),
         to_device: &Transform,
         budget: &mut Budget,
     ) -> Result<Self, Exhausted> {
-        let mut tiles =
-            Self { picture, smaller: None, viewbox, viewport, repeat, is_whole, samples: 1 };
-        let Some(back) = to_device.invert() else { return Ok(tiles) };
         let [_, _, width, height] = viewbox;
-        let [_, _, wide, high] = viewport;
+        let [left, top, wide, high] = viewport;
+        // What is pressed flat is not painted: any matrix does.
+        let back = to_device.invert().unwrap_or(Transform::IDENTITY);
         // How far one pixel of the device goes in the picture, along either side of the pixel.
         let (across, down) = (width / wide, height / high);
         let step =
             (back.a * across).hypot(back.b * down).max((back.c * across).hypot(back.d * down));
-        let mut left = step;
         // A drawing that was made twice as fine for its edges' sake is looked at as it is.
         let enough = if is_whole { FINE + 1.0 } else { 2.0 };
-        if left >= enough {
-            budget.spend_usize(picture.data.len())?;
-            budget.spend(
-                u64::try_from(picture.data.len()).unwrap_or(u64::MAX).saturating_mul(HALVE_COST),
-            )?;
-        }
-        while left >= enough {
-            let now = tiles.smaller.as_ref().unwrap_or(picture);
-            if now.size() == (1, 1) {
-                break;
-            }
-            let Some(half) = now.halved() else { return Err(Exhausted) };
-            tiles.smaller = Some(half);
+        // Of a part of a picture some pixels stay, or what lies beside it would be mixed in: the rest is averaged as it is.
+        let (all_x, all_y) = (f64::from(picture.width), f64::from(picture.height));
+        let [box_left, box_top, ..] = viewbox;
+        let is_all = box_left <= 0.0
+            && box_top <= 0.0
+            && box_left + width >= all_x
+            && box_top + height >= all_y;
+        let smallest = if is_all { f64::INFINITY } else { width.min(height) };
+        // (No picture can be halved more often than this: its sides have 32 bits.)
+        let halvings =
+            (0..u32::BITS).zip(std::iter::successors(Some(step), |left| Some(left / 2.0)));
+        let sides = std::iter::successors(Some(smallest), |side| Some(side / 2.0));
+        let may = |((_, left), side): &((u32, f64), f64)| *left >= enough && *side >= FEWEST;
+        let count = halvings.zip(sides).take_while(may).count();
+        picture.prepare(u32::try_from(count).unwrap_or(u32::BITS), budget)?;
+        let to_picture = Transform::IDENTITY;
+        let mut tiles = Self { picture, viewbox, to_picture, repeat, is_whole, samples: 1 };
+        let mut taken = step;
+        for _ in 0..count {
+            let Some(half) = tiles.picture.smaller.as_deref() else { break };
+            tiles.picture = half;
             tiles.viewbox = tiles.viewbox.map(|side| side / 2.0);
-            left /= 2.0;
+            taken /= 2.0;
         }
-        tiles.samples = crate::num::ceil_u32(left - 0.01).clamp(1, MAX_SAMPLES);
+        // Pixels of the picture are counted from the middle of the first.
+        let [box_left, box_top, width, height] = tiles.viewbox;
+        let (across, down) = (width / wide, height / high);
+        let (x, y) = (box_left - left * across - 0.5, box_top - top * down - 0.5);
+        tiles.to_picture = back.then(&Transform::new(across, 0.0, 0.0, down, x, y));
+        tiles.samples = crate::num::ceil_u32(taken - 0.01).clamp(1, MAX_SAMPLES);
         Ok(tiles)
     }
 
-    /// The picture's colour at a place of the brush, multiplied by its opacity, 0 to 255.
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "x and y in the picture, u and v in the tile"
-    )]
-    fn at(&self, p: Point) -> [f32; 4] {
-        let [left, top, wide, high] = self.viewport;
-        let (u, v) = ((p.x - left) / wide, (p.y - top) / high);
-        let (tile_u, tile_v) = (u.floor(), v.floor());
-        let (mut u, mut v) = (u - tile_u, v - tile_v);
-        let is_odd = |tile: f64| (tile / 2.0).fract().abs() > 0.25;
-        match self.repeat {
-            Repeat::None if tile_u != 0.0 || tile_v != 0.0 => return [0.0; 4],
-            Repeat::None | Repeat::Tile => {}
-            Repeat::Flip { across, down } => {
-                if across && is_odd(tile_u) {
-                    u = 1.0 - u;
-                }
-                if down && is_odd(tile_v) {
-                    v = 1.0 - v;
-                }
+    /// The two pixels, counted along the side of the picture that `axis` is, that a place on it lies between, and what part
+    /// of the way it is from the first to the second; `None` where there is no picture.
+    pub(crate) fn between(&self, axis: Axis, at: f64) -> Option<(u32, u32, f32)> {
+        let (begin, side, pixels, flips) = match (axis, self.repeat) {
+            (Axis::Across, repeat) => {
+                let flips = matches!(repeat, Repeat::Flip { across: true, .. });
+                (self.viewbox[0], self.viewbox[2], self.picture.width, flips)
             }
-        }
-        let picture = self.smaller.as_ref().unwrap_or(self.picture);
-        let [x, y, width, height] = self.viewbox;
-        let (x, y) = (x + u * width - 0.5, y + v * height - 0.5);
-        let (sides_x, sides_y) = (f(int(picture.width)), f(int(picture.height)));
+            (Axis::Down, repeat) => {
+                let flips = matches!(repeat, Repeat::Flip { down: true, .. });
+                (self.viewbox[1], self.viewbox[3], self.picture.height, flips)
+            }
+        };
+        let along = at + 0.5 - begin;
+        // In the first tile it is where it is; in another, where that is in the first.
+        let at = if along >= 0.0 && along < side {
+            at
+        } else if self.repeat == Repeat::None {
+            return None;
+        } else {
+            let tile = floor(along / side);
+            let along = along - tile * side;
+            let is_odd = floor(tile / 2.0) * 2.0 < tile;
+            begin - 0.5 + if flips && is_odd { side - along } else { along }
+        };
+        let last = int(pixels).saturating_sub(1);
         // Past its edge by more than a part of a pixel there is no picture.
-        let is_on =
-            (-0.501..sides_x - 0.499).contains(&x) && (-0.501..sides_y - 0.499).contains(&y);
-        if !(self.is_whole || is_on) {
-            return [0.0; 4];
+        if !(self.is_whole || (-0.501..f(last) + 0.501).contains(&at)) {
+            return None;
         }
-        let (column, row) = (floor_i32(x), floor_i32(y));
-        let (part_x, part_y) = (narrow(x - f(column)), narrow(y - f(row)));
-        let wraps = self.is_whole && self.repeat == Repeat::Tile;
-        let kept = |at: i32, side: u32| {
-            if wraps {
-                at.rem_euclid(int(side).max(1))
+        let first = floor_i32(at);
+        let part = narrow(at - f(first));
+        let kept = |at: i32| {
+            let inside = if at >= 0 && at <= last {
+                at
+            } else if self.is_whole && self.repeat == Repeat::Tile {
+                at.rem_euclid(last.saturating_add(1).max(1))
             } else {
-                at.clamp(0, int(side).saturating_sub(1))
+                at.clamp(0, last)
+            };
+            u32::try_from(inside).unwrap_or(0)
+        };
+        Some((kept(first), kept(first.saturating_add(1)), part))
+    }
+
+    /// The picture's colour at a place of its own, multiplied by its opacity, 0 to 255: `N` samples, and those are bytes
+    /// of a pixel.
+    fn at<const N: usize>(&self, x: f64, y: f64) -> Option<[f32; N]> {
+        let (left, right, part_x) = self.between(Axis::Across, x)?;
+        let (above, below, part_y) = self.between(Axis::Down, y)?;
+        let along = |row: u32| {
+            let row = self.picture.row::<N>(row);
+            let [from, to] = [left, right].map(|column| {
+                let column = usize::try_from(column).unwrap_or(usize::MAX);
+                row.get(column).copied().unwrap_or([0; N]).map(f32::from)
+            });
+            mix(from, to, part_x)
+        };
+        Some(mix(along(above), along(below), part_y))
+    }
+
+    /// The colour of a pixel of the device, whose middle is `x`, `y`, from a picture of `N` bytes a pixel, and how much of
+    /// that pixel there was a picture for, 0 to 255.
+    fn averaged<const N: usize>(&self, x: f64, y: f64) -> ([f32; N], f32) {
+        let m = &self.to_picture;
+        if self.samples == 1 {
+            let p = m.apply(Point::new(x, y));
+            return self.at(p.x, p.y).map_or(([0.0; N], 0.0), |found| (found, FULL));
+        }
+        let step = 1.0 / f64::from(self.samples);
+        let first = m.apply(Point::new(x - 0.5 + step / 2.0, y - 0.5 + step / 2.0));
+        let (mut sums, mut count) = ([0.0f32; N], 0.0f32);
+        for j in (0..self.samples).map(f64::from) {
+            for i in (0..self.samples).map(f64::from) {
+                let (right, below) = (i * step, j * step);
+                let x = first.x + m.a * right + m.c * below;
+                let y = first.y + m.b * right + m.d * below;
+                if let Some(found) = self.at::<N>(x, y) {
+                    count += 1.0;
+                    for (sum, value) in sums.iter_mut().zip(found) {
+                        *sum += value;
+                    }
+                }
             }
-        };
-        let pixel = |right: i32, below: i32| {
-            let x = kept(column.saturating_add(right), picture.width);
-            let y = kept(row.saturating_add(below), picture.height);
-            picture.pixel(x, y).map(f32::from)
-        };
-        let mix = |a: [f32; 4], b: [f32; 4], part: f32| {
-            let mut out = a;
-            for (value, to) in out.iter_mut().zip(b) {
-                *value += (to - *value) * part;
-            }
-            out
-        };
-        mix(mix(pixel(0, 0), pixel(1, 0), part_x), mix(pixel(0, 1), pixel(1, 1), part_x), part_y)
+        }
+        let part = narrow(step * step);
+        (sums.map(|sum| sum * part), count * part * FULL)
+    }
+
+    /// How places of the device go to those of the picture, if either side of the one is a side of the other: scale and
+    /// place, across and down.
+    pub(crate) fn upright(&self) -> Option<[(f64, f64); 2]> {
+        let m = &self.to_picture;
+        (m.b.abs() + m.c.abs() <= f64::EPSILON).then_some([(m.a, m.e), (m.d, m.f)])
+    }
+
+    pub(crate) fn picture(&self) -> &Picture {
+        self.picture
+    }
+
+    pub(crate) fn samples(&self) -> u32 {
+        self.samples
     }
 
     /// The colour of a pixel of the device, whose middle is `x`, `y`.
-    fn texel(&self, x: f64, y: f64, back: &Transform) -> Texel {
-        let count = f64::from(self.samples);
-        let mut sums = [0.0f32; 4];
-        for j in 0..self.samples {
-            for i in 0..self.samples {
-                let part = |i: u32| (f64::from(i) + 0.5) / count - 0.5;
-                let found = self.at(back.apply(Point::new(x + part(i), y + part(j))));
-                for (sum, value) in sums.iter_mut().zip(found) {
-                    *sum += value;
-                }
+    fn texel(&self, x: f64, y: f64) -> Texel {
+        let [red, green, blue, opacity] = match self.picture.samples {
+            Samples::Grey => {
+                let ([grey], opacity) = self.averaged::<1>(x, y);
+                [grey, grey, grey, opacity]
             }
-        }
-        let all = narrow(count * count);
-        let [red, green, blue, opacity] = sums.map(|sum| sum / all);
-        if opacity <= 0.0 {
-            return Texel::default();
-        }
-        let whole = |value: f32| unit_to_u8(value / opacity);
-        Texel::solid([whole(red), whole(green), whole(blue)], unit_to_u8(opacity / 255.0))
+            Samples::GreyAlpha => {
+                let ([grey, opacity], _) = self.averaged::<2>(x, y);
+                [grey, grey, grey, opacity]
+            }
+            Samples::Rgb => {
+                let ([red, green, blue], opacity) = self.averaged::<3>(x, y);
+                [red, green, blue, opacity]
+            }
+            Samples::Rgba => self.averaged::<4>(x, y).0,
+        };
+        plain([red, green, blue, opacity])
     }
 }
+
+/// A colour multiplied by its opacity, all of 255, as it is painted: without that.
+pub(crate) fn plain([red, green, blue, opacity]: [f32; 4]) -> Texel {
+    if opacity <= 0.0 {
+        return Texel::default();
+    }
+    let whole = |value: f32| unit_to_u8(value / opacity);
+    Texel::solid([whole(red), whole(green), whole(blue)], unit_to_u8(opacity / FULL))
+}
+
+/// A side of a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Axis {
+    Across,
+    Down,
+}
+
+/// The value a part of the way from each of one to each of another.
+fn mix<const N: usize>(from: [f32; N], to: [f32; N], part: f32) -> [f32; N] {
+    let mut out = from;
+    for (value, to) in out.iter_mut().zip(to) {
+        *value += (to - *value) * part;
+    }
+    out
+}
+
+/// The largest value of a sample.
+pub(crate) const FULL: f32 = 255.0;
 
 /// A side of a picture; none is longer.
 fn int(side: u32) -> i32 {
@@ -585,9 +823,13 @@ pub fn paint_with(
         Brush::Tiles(tiles) => {
             let samples = u64::from(tiles.samples);
             let cost = samples.saturating_mul(samples).saturating_mul(SAMPLE_COST);
+            let visible = clip.bounds().map_or(pixmap.area(), |b| b.intersect(&pixmap.area()));
+            if let Some(mut rows) = Rows::new(tiles, &spans, visible, cost, budget)? {
+                return pixmap.paint_image(&spans, ink, clip, 0, budget, |x, y| rows.texel(x, y));
+            }
             pixmap.paint_image(&spans, ink, clip, cost, budget, |x, y| {
                 let (x, y) = middle(x, y);
-                tiles.texel(x, y, &back)
+                tiles.texel(x, y)
             })
         }
     }

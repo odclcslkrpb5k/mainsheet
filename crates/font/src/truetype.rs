@@ -732,6 +732,21 @@ pub(crate) fn cmap_lookup(table: &[u8], code: u32) -> Option<u16> {
     }
 }
 
+/// How many steps [`cmap_lookup`] takes at most, beyond a few: of the format that may have to be gone through from end to
+/// end, as many as it has segments, and twice.
+pub(crate) fn cmap_steps(table: &[u8]) -> usize {
+    let count = || {
+        let mut r = Reader::new(table);
+        if r.u16_be().ok()? != 4 {
+            return None;
+        }
+        r.skip(4).ok()?;
+        Some(usize::from(r.u16_be().ok()?))
+    };
+    // (It says twice their number.)
+    count().unwrap_or(0).saturating_mul(4)
+}
+
 /// Format 4: segments of codes, each mapped by a delta or through an array of glyphs.
 fn format4(table: &[u8], code: u16) -> Option<u16> {
     let mut r = Reader::new(table);

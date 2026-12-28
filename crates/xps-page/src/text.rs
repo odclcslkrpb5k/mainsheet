@@ -1,14 +1,18 @@
 //! Runs of letters (ECMA-388 §12.1): which glyphs, and where each stands.
 
+use std::rc::Rc;
+
 use crate::Error;
 use crate::fonts::Font;
 use mainsheet_raster::{Budget, Path, Segment, Transform};
-use mainsheet_xps_syntax::values::{self, Glyph};
-use mainsheet_xps_syntax::{Attribute, NodeId, Tree};
+use mainsheet_xps_syntax::values::{self, Glyph, MAX_GLYPHS};
+use mainsheet_xps_syntax::{Attribute, Error as SyntaxError, NodeId, Tree};
 
 /// Units of work for a letter, and for each segment of its outline: found, moved, and put with the others.
 const GLYPH_WORK: usize = 60;
 const SEGMENT_WORK: usize = 12;
+/// The most segments of a run. Some 5,000 letters of an ordinary font have a quarter of it.
+const MAX_SEGMENTS: usize = 1_000_000;
 
 /// How far on each side the strokes of a letter are widened to make it bold, and how much further on the next one
 /// stands, in parts of the em (§12.1.5).
@@ -39,6 +43,13 @@ pub(crate) struct Run<'t> {
     is_leftwards: bool,
     pub(crate) is_bold: bool,
     is_slanted: bool,
+}
+
+/// What a run comes to.
+pub(crate) struct Letters {
+    pub(crate) shape: Path,
+    /// Every glyph was in the font: where one was not, there is a box.
+    pub(crate) is_whole: bool,
 }
 
 /// One glyph of a run, and what is said of it.
@@ -76,12 +87,16 @@ impl<'t> Run<'t> {
     }
 
     /// The glyphs in their order (§12.1.3): those that `Indices` names, and for what it leaves open those of the text's
-    /// characters, by `find`. `None` if the two contradict each other.
+    /// characters, by `find`.
+    ///
+    /// # Errors
+    /// If the two contradict each other: a cluster has more glyphs than there are, or begins within another.
     fn glyphs(
         &self,
-        mut find: impl FnMut(char) -> u16,
+        mut find: impl FnMut(char, &mut Budget) -> Result<u16, Error>,
         budget: &mut Budget,
     ) -> Result<Vec<Placed>, Error> {
+        let refused = |what| Error::Syntax(SyntaxError::Refused(what));
         budget.spend_usize(self.text.len().saturating_add(self.indices.len()))?;
         let mut out: Vec<Placed> = Vec::new();
         let mut text = self.text.chars();
@@ -89,7 +104,13 @@ impl<'t> Run<'t> {
         let mut inside = 0u32;
         let none = Glyph { cluster: None, index: None, advance: None, offset: (0.0, 0.0) };
         let mut place = |said: Glyph, text: &mut std::str::Chars<'_>| {
+            if out.len() >= MAX_GLYPHS {
+                return Err(Error::Syntax(SyntaxError::Limit("the letters of a run")));
+            }
             let character = if inside > 0 {
+                if said.cluster.is_some() {
+                    return Err(refused("a cluster of letters within another"));
+                }
                 None
             } else if let Some((units, glyphs)) = said.cluster {
                 inside = glyphs;
@@ -98,16 +119,29 @@ impl<'t> Run<'t> {
                 text.next()
             };
             inside = inside.saturating_sub(1);
-            let glyph = said.index.unwrap_or_else(|| character.map_or(0, &mut find));
+            let glyph = match (said.index, character) {
+                (Some(glyph), _) => glyph,
+                (None, Some(character)) => find(character, budget)?,
+                (None, None) => 0,
+            };
             out.push(Placed { glyph, said });
+            Ok(inside)
         };
+        let mut left = Ok(0);
         if !self.indices.trim().is_empty() {
             // The value was checked when it was read.
-            values::indices(self.indices, |said| place(said, &mut text));
+            values::indices(self.indices, |said| {
+                if left.is_ok() {
+                    left = place(said, &mut text);
+                }
+            });
+            if left? > 0 {
+                return Err(refused("a cluster of more letters than there are"));
+            }
         }
         // What `Indices` does not reach.
         while !text.as_str().is_empty() {
-            place(none, &mut text);
+            place(none, &mut text)?;
         }
         Ok(out)
     }
@@ -118,8 +152,8 @@ impl<'t> Run<'t> {
         let lean = if self.is_slanted { SLANT_DEGREES.to_radians().tan() } else { 0.0 };
         let size = self.size;
         if self.is_sideways {
-            // Turned a quarter to the left: what was up goes left, what was right goes up. Its right edge leans down.
-            Transform::new(1.0, lean, 0.0, 1.0, 0.0, 0.0)
+            // Its right edge leans down. Then it is turned a quarter to the left: what was up goes left, and what was right up.
+            Transform::new(1.0, -lean, 0.0, 1.0, 0.0, 0.0)
                 .then(&Transform::new(0.0, -size, -size, 0.0, 0.0, 0.0))
         } else {
             Transform::new(1.0, 0.0, lean, 1.0, 0.0, 0.0)
@@ -127,18 +161,15 @@ impl<'t> Run<'t> {
         }
     }
 
-    /// The run as one shape, in the element's own units; and how many bytes its outlines took to keep.
-    pub(crate) fn shape(
-        &self,
-        font: &mut Font,
-        budget: &mut Budget,
-    ) -> Result<(Path, usize), Error> {
-        let glyphs = self.glyphs(|character| font.glyph(character.into()), budget)?;
+    /// The run as one shape, in the element's own units.
+    pub(crate) fn shape(&self, font: &mut Font, budget: &mut Budget) -> Result<Letters, Error> {
+        let glyphs =
+            self.glyphs(|character, budget| font.glyph(character.into(), budget), budget)?;
         let frame = self.frame();
         let forwards = if self.is_leftwards { -1.0 } else { 1.0 };
         let more = if self.is_bold { BOLD_ADVANCE } else { 0.0 };
         let (mut x, y) = self.origin;
-        let (mut shape, mut bytes) = (Path::new(), 0usize);
+        let mut letters = Letters { shape: Path::new(), is_whole: true };
         for Placed { glyph, said } in glyphs {
             let across = font.advance(glyph) + more;
             // The place in the letter that goes to the place on the page.
@@ -151,8 +182,13 @@ impl<'t> Run<'t> {
                 ((0.0, 0.0), across)
             };
             let advance = said.advance.map_or(usual, |hundredths| hundredths / 100.0);
-            let (outline, taken) = font.outline(glyph, budget)?;
-            bytes = bytes.saturating_add(taken);
+            let outline = font.outline(glyph, budget)?.unwrap_or_else(|| {
+                letters.is_whole = false;
+                Rc::new(hollow_box(if across > 0.0 { across } else { BOX_ADVANCE }))
+            });
+            if letters.shape.len().saturating_add(outline.len()) > MAX_SEGMENTS {
+                return Err(Error::Syntax(SyntaxError::Limit("the outlines of a run of letters")));
+            }
             budget.spend_usize(
                 outline.len().saturating_mul(SEGMENT_WORK).saturating_add(GLYPH_WORK),
             )?;
@@ -164,19 +200,20 @@ impl<'t> Run<'t> {
             let at = Transform::new(1.0, 0.0, 0.0, 1.0, -from.0, -from.1)
                 .then(&frame)
                 .then(&Transform::new(1.0, 0.0, 0.0, 1.0, px, py));
-            append(&mut shape, &outline, &at);
+            append(&mut letters.shape, &outline, &at);
             x += forwards * advance * self.size;
         }
-        Ok((shape, bytes))
+        Ok(letters)
     }
 
     /// Boxes in place of the letters, where there is no font; and how wide their lines are.
     pub(crate) fn boxes(&self, budget: &mut Budget) -> Result<(Path, f64), Error> {
-        let glyphs = self.glyphs(|_| 0, budget)?;
+        let glyphs = self.glyphs(|_, _| Ok(0), budget)?;
         let frame = self.frame();
         let forwards = if self.is_leftwards { -1.0 } else { 1.0 };
         let (mut x, y) = self.origin;
         let mut shape = Path::new();
+        budget.spend_usize(glyphs.len().saturating_mul(GLYPH_WORK))?;
         for Placed { said, .. } in glyphs {
             let advance = said.advance.map_or(BOX_ADVANCE, |hundredths| hundredths / 100.0);
             let left = if self.is_leftwards { -advance } else { 0.0 };
@@ -187,6 +224,18 @@ impl<'t> Run<'t> {
         }
         Ok((shape, BOX_LINE * self.size))
     }
+}
+
+/// The frame that stands for a glyph the font has not, in parts of the em: as wide as the letter, but for some room.
+fn hollow_box(advance: f64) -> Path {
+    let mut frame = Path::new();
+    frame.rect(BOX_ROOM, 0.0, (advance - 2.0 * BOX_ROOM).max(BOX_LINE), BOX_HEIGHT);
+    let (wide, high) = (advance - 2.0 * (BOX_ROOM + BOX_LINE), BOX_HEIGHT - 2.0 * BOX_LINE);
+    if wide > 0.0 {
+        // From its right side to the left: it runs the other way round, and so is left out.
+        frame.rect(BOX_ROOM + BOX_LINE + wide, BOX_LINE, -wide, high);
+    }
+    frame
 }
 
 /// Takes as many UTF-16 units of the text; its first character.

@@ -341,3 +341,7 @@ a07b7802d6dd11c14efd0b3084b16182138ea8e5cb80d65969c14fe2aa91814a	204	payloads-a0
 e38d10007a5250ab54cd9a6907d4a5e3d8a8459c144a93b0b8d649d92cf931fb	139	payloads-e38d10007a5250ab.bin	https://raw.githubusercontent.com/swisskyrepo/PayloadsAllTheThings/22a2a5f0a3016efd5ecf83d77512d5db2d01ce0a/Upload%20Insecure%20Files/Picture%20ImageMagick/imagetragik2_centos_id.jpg	ps-exploit Upload Insecure Files/Picture ImageMagick/imagetragik2_centos_id.jpg
 # ghostinthepdf: neex/ghostinthepdf @ e7ff1963b86f262a12f411c79dfdd7f32132021f: CVE-2017-8291
 2529c0984e36e76813f4457bb44dee789e9ceb220073218d1fe79b1707be69f2	603	ghostinthepdf-2529c0984e36e768.bin	https://raw.githubusercontent.com/neex/ghostinthepdf/e7ff1963b86f262a12f411c79dfdd7f32132021f/print_version.ps	ps-exploit print_version.ps
+# singles: attacks on readers of XPS, as their finders published them
+b125e056526758c7f58ffe51753e46a40a21bc386ee4778347210dd246c316dd	2193453	exploit-db-31090.bin	https://gitlab.com/exploit-database/exploitdb-bin-sploits/-/raw/main/bin-sploits/31090.xps	exploit CVE-2014-2013 (MuPDF 1.3): code execution by a colour of many channels
+a506757b288aeb9114b7e0b7c22d4d85e6839f3a107942ad67fd83549c693ebf	165330	libgxps-cve-2018-10733.bin	https://bugzilla.redhat.com/attachment.cgi?id=1431033	crash-repro CVE-2018-10733 (libgxps): over-read of a font
+dd0f529a3befb653406ede8f64d8e2894230091b66ab3118b61e78256f67c80b	562546	libgxps-cve-2018-10767.bin	https://bugzilla.redhat.com/attachment.cgi?id=1431678	crash-repro CVE-2018-10767 (libgxps): over-read of a picture

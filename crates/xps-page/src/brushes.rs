@@ -1,7 +1,10 @@
 //! Brushes that are more than a colour (ECMA-388 §13), as they are written.
 
 use crate::colour::{Tint, tint};
-use mainsheet_raster::{Along, Area, Channels, Gradient, Path, Point, Repeat, Spread, Transform};
+use crate::{Error, READ_WORK};
+use mainsheet_raster::{
+    Along, Area, Budget, Channels, Gradient, Path, Point, Repeat, Segment, Spread, Transform,
+};
 use mainsheet_xps_syntax::values;
 use mainsheet_xps_syntax::{Attribute, NodeId, Tree};
 
@@ -32,8 +35,35 @@ pub(crate) fn is_even(to_device: &Transform, [left, top, wide, high]: [f64; 4]) 
         && [corner.x, corner.y, to_device.a * wide, to_device.d * high].into_iter().all(is_whole)
 }
 
+/// A rectangle as it lies on the device, its sides moved to the nearest edges of pixels; `None` if it stands there turned.
+pub(crate) fn on_pixels(rectangle: &Path, to_device: &Transform) -> Option<Path> {
+    if to_device.b.abs() + to_device.c.abs() > f64::EPSILON {
+        return None;
+    }
+    let mut corners = rectangle.segments().iter().filter_map(|segment| match *segment {
+        Segment::MoveTo(p) | Segment::LineTo(p) => Some(to_device.apply(p)),
+        Segment::CurveTo(..) | Segment::Close => None,
+    });
+    let first = corners.next()?;
+    let opposite = corners.nth(1)?;
+    let (left, top) = (first.x.round(), first.y.round());
+    let mut out = Path::new();
+    out.rect(left, top, opposite.x.round() - left, opposite.y.round() - top);
+    Some(out)
+}
+
+/// Units of work for a stop of a gradient, besides its text: put in its order, and its light worked out.
+const STOP_WORK: usize = 150;
+
 /// A gradient (§13.5 and §13.6), and whether one of its colours is by a profile.
-pub(crate) fn gradient(tree: &Tree, brush: NodeId) -> (Gradient, bool) {
+///
+/// # Errors
+/// [`Error::Exhausted`] when the budget runs out.
+pub(crate) fn gradient(
+    tree: &Tree,
+    brush: NodeId,
+    budget: &mut Budget,
+) -> Result<(Gradient, bool), Error> {
     let get = |attribute| tree.attribute(brush, attribute).unwrap_or_default();
     let point = |attribute| {
         let (x, y) = values::point(get(attribute)).unwrap_or_default();
@@ -58,6 +88,8 @@ pub(crate) fn gradient(tree: &Tree, brush: NodeId) -> (Gradient, bool) {
     let mut by_profile = false;
     // The stops stand in a property, which stands in the brush.
     for (stop, _) in tree.children(brush).flat_map(|(property, _)| tree.children(property)) {
+        let text = tree.weight(stop).saturating_mul(READ_WORK);
+        budget.spend_usize(text.saturating_add(STOP_WORK))?;
         let said = tree.attribute(stop, Attribute::Offset).and_then(values::number);
         let color = tree.attribute(stop, Attribute::Color).and_then(values::color);
         let (Some(place), Some(color)) = (said, color) else { continue };
@@ -67,7 +99,7 @@ pub(crate) fn gradient(tree: &Tree, brush: NodeId) -> (Gradient, bool) {
         stops.push((place, [red, green, blue, opacity]));
     }
     let is_linear = get(Attribute::ColorInterpolationMode).trim() == "ScRgbLinearInterpolation";
-    (Gradient::new(along, spread, &stops, is_linear), by_profile)
+    Ok((Gradient::new(along, spread, &stops, is_linear), by_profile))
 }
 
 /// Which part of a picture or drawing fills which place, and how that is repeated (§13.4).
@@ -79,16 +111,21 @@ pub(crate) struct Tiling {
     pub(crate) repeat: Repeat,
 }
 
+/// The part of a picture that a viewbox says. One without a side shows what lies on that line, or at that point (§18.7.2), and
+/// is given a very small one, in units.
+fn part_of([left, top, width, height]: [f64; 4]) -> [f64; 4] {
+    /// A hundredth of a unit is 1/9600 inch: less than any screen shows, and enough to reckon with.
+    const NEXT_TO_NOTHING: f64 = 0.01;
+    [left, top, width.max(NEXT_TO_NOTHING), height.max(NEXT_TO_NOTHING)]
+}
+
 impl Tiling {
-    /// `None` for one that shows nothing: a part or a place without width or height.
+    /// `None` for one whose place has no width or no height: it has one colour everywhere (§18.7.1).
     pub(crate) fn of(tree: &Tree, brush: NodeId) -> Option<Self> {
         let get = |attribute| tree.attribute(brush, attribute).unwrap_or_default();
-        let (viewbox, viewport) = (
-            values::rectangle(get(Attribute::Viewbox))?,
-            values::rectangle(get(Attribute::Viewport))?,
-        );
-        let ([_, _, width, height], [_, _, wide, high]) = (viewbox, viewport);
-        if [width, height, wide, high].iter().any(|side| *side <= 0.0) {
+        let viewbox = part_of(values::rectangle(get(Attribute::Viewbox))?);
+        let viewport @ [_, _, wide, high] = values::rectangle(get(Attribute::Viewport))?;
+        if wide <= 0.0 || high <= 0.0 {
             return None;
         }
         let repeat = match get(Attribute::TileMode).trim() {
@@ -99,6 +136,23 @@ impl Tiling {
             _ => Repeat::None,
         };
         Some(Self { viewbox, viewport, repeat })
+    }
+
+    /// The part that a brush shows, once, all over `place`; `known` is what it says, if its own place has a size.
+    pub(crate) fn filling(
+        tree: &Tree,
+        brush: NodeId,
+        known: Option<Self>,
+        place: [f64; 4],
+    ) -> Self {
+        let viewbox = known.map_or_else(
+            || {
+                let text = tree.attribute(brush, Attribute::Viewbox).unwrap_or_default();
+                part_of(values::rectangle(text).unwrap_or_default())
+            },
+            |known| known.viewbox,
+        );
+        Self { viewbox, viewport: place, repeat: Repeat::None }
     }
 
     /// Takes the viewbox to a picture of this many pixels.

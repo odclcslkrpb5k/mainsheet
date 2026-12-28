@@ -309,7 +309,7 @@ fn every_type_that_is_read_is_known() {
         ("Image/PNG", Kind::Png),
         ("image/tiff", Kind::Tiff),
         ("image/vnd.ms-photo", Kind::JpegXr),
-        ("application/vnd.iccprofile", Kind::Profile),
+        ("application/vnd.ms-color.iccprofile", Kind::Profile),
         ("image/gif", Kind::Other),
         (&"x".repeat(101), Kind::Other),
         ("", Kind::Other),

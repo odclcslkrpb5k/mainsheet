@@ -106,7 +106,8 @@ done <<<"$uses"
 #    crates built on mainsheet-display may reach, and the family's codecs, which come only from
 #    the paranoid-codecs repository at the commit Cargo.toml pins (docs/dependencies.md). One program
 #    has a GUI toolkit, the one that asks for a password: the toolkit from its own repository at its
-#    pinned commit, codecs of the same commit as ours, and the crates it reads fonts with.
+#    pinned commit, codecs of the same commit as ours, the family's D-Bus client at the commit the
+#    toolkit pins, and the tables by which it breaks text.
 x11_stack=(x11rb x11rb-protocol rustix linux-raw-sys bitflags gethostname)
 codecs_revs=$(sed -nE 's|^paranoid-[a-z0-9-]+ = \{ git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml | sort -u)
 codecs_rev=$(head -n1 <<<"$codecs_revs")
@@ -115,23 +116,25 @@ codecs_rev=$(head -n1 <<<"$codecs_revs")
 codecs_source="(https://github.com/odclcslkrpb5k/paranoid-codecs?rev=$codecs_rev#${codecs_rev:0:8})"
 ui_rev=$(sed -nE 's|^paranoid-ui = \{ git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml)
 [[ -n "$ui_rev" ]] || bad "Cargo.toml: paranoid-ui is not pinned to a full commit"
+# What the toolkit's file dialog mounts drives with: at the commit that the toolkit pins, as Cargo.lock has it.
+dbus_rev=$(sed -nE 's|^source = "git\+https://github.com/odclcslkrpb5k/paranoid-dbus\?rev=([0-9a-f]{40})#\1"$|\1|p' Cargo.lock | sort -u)
+dbus_source="(https://github.com/odclcslkrpb5k/paranoid-dbus?rev=$dbus_rev#${dbus_rev:0:8})"
+[[ "$dbus_rev" =~ ^[0-9a-f]{40}$ ]] || bad "Cargo.lock: paranoid-dbus is not pinned to one full commit"
 ui_source="(https://github.com/odclcslkrpb5k/paranoid-ui?rev=$ui_rev#${ui_rev:0:8})"
 askers=(mainsheet-ask)
-ui_stack=(skrifa read-fonts font-types bytemuck bytemuck_derive yoke yoke-derive zerofrom zerofrom-derive
-  stable_deref_trait smallvec once_cell foldhash unicode-segmentation unicode-linebreak
-  proc-macro2 quote syn synstructure unicode-ident)
+ui_stack=(unicode-segmentation unicode-linebreak)
 cargo fetch --locked --quiet
 for dir in "${product_crates[@]}"; do
   name=$(sed -nE 's/^name = "([^"]+)"/\1/p' "$dir/Cargo.toml" | head -n1)
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
-  for codec in paranoid-jpeg paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt paranoid-xml; do
+  for codec in paranoid-jpeg paranoid-png paranoid-tiff paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt paranoid-xml; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
   if [[ " ${askers[*]} " == *" $name "* ]]; then
     foreign=$(grep -vE '^paranoid-[a-z0-9-]+ v0\.1\.0 \(' <<<"$foreign" || true)
-    strange=$(grep -E '^paranoid-' <<<"$tree" | grep -vF -e "$codecs_source" -e "$ui_source" || true)
+    strange=$(grep -E '^paranoid-' <<<"$tree" | grep -vF -e "$codecs_source" -e "$ui_source" -e "$dbus_source" || true)
     [[ -z "$strange" ]] || bad "$name: not from the pinned commits: $(paste -sd ' ' <<<"$strange")"
     for crate in "${ui_stack[@]}" "${x11_stack[@]}"; do foreign=$(grep -v "^$crate v" <<<"$foreign" || true); done
   fi
@@ -202,6 +205,9 @@ while IFS= read -r crate; do
     package=${crate%% v*} package=${package#paranoid-ui}
     package=${package#-}
     dir=${roots[0]}/crates/${package:-ui}
+  elif [[ "$crate" == "paranoid-dbus "*" $dbus_source" ]]; then
+    roots=("${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/paranoid-dbus-*/"${dbus_rev:0:7}")
+    dir=${roots[0]}/crates/dbus
   else
     dir=$src_root$(sed -E 's/ v/-/' <<<"$crate")
   fi

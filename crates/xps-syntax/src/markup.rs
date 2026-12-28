@@ -139,6 +139,16 @@ impl Tree {
         self.node(id).map(|node| node.part)
     }
 
+    /// How many bytes of text its attributes have, and some for each. They are read again whenever somebody looks at the
+    /// element, and a resource is looked at as often as it is named: this is what to charge for it.
+    #[must_use]
+    pub fn weight(&self, id: NodeId) -> usize {
+        /// What an attribute counts besides its text.
+        const EACH: usize = 8;
+        let own = self.said(id).iter().map(|said| index(said.value.len).saturating_add(EACH));
+        own.fold(EACH, usize::saturating_add)
+    }
+
     /// The elements in this one, in their order, `Owner.Property` ones too.
     pub fn children(&self, id: NodeId) -> impl Iterator<Item = (NodeId, Element)> + '_ {
         let mut next = self.node(id).and_then(|node| node.first);

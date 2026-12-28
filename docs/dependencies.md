@@ -39,13 +39,15 @@ THIRD-PARTY-NOTICES.
 
 | Crate | Pinned commit | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-jpeg` | `25079f94` | `mainsheet-pdf-interp` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
-| `paranoid-pixels` | `25079f94` | through `paranoid-jpeg` | The pixel buffer type the decoder returns. | — |
-| `paranoid-inflate` | `25079f94` | `mainsheet-filters`, `mainsheet-pdf-syntax`, `mainsheet-zip` | Inflate and zlib, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
-| `paranoid-brotli` | `25079f94` | `mainsheet-filters` | Brotli (RFC 7932), for `/BrotliDecode`, an extension of PDF in preparation, which MuPDF reads and PDFium does not: written here (e4bfb20) and given to the shared codecs (owner, 2026-12-26). It carries the format's dictionary, licence in its repository's notices. | Keeping a second copy here; `google/brotli`, in C |
-| `paranoid-lzw` | `25079f94` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
-| `paranoid-ccitt` | `25079f94` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
-| `paranoid-xml` | `25079f94` | `mainsheet-xps-syntax` | The markup of XPS, and later of EPUB: names, namespaces and values, with every limit before the memory it bounds and all work charged; nothing outside the document is ever read. Its code was read before it was taken (2026-12-28), and no fault found. | `quick-xml` and `roxmltree`: third-party, neither with a meter; the first leaves well-formedness to its user |
+| `paranoid-jpeg` | `8258f417` | `mainsheet-pdf-interp`, `mainsheet-xps-page` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
+| `paranoid-pixels` | `8258f417` | `mainsheet-xps-page`, and through the decoders | The pixel buffer type the decoders return. | — |
+| `paranoid-png` | `8258f417` | `mainsheet-xps-page` | The PNG pictures of XPS: sizes refused before memory is taken, work paid for before it is done, its output that of libpng. It tells the picture's resolution, which places it on the page (asked for by Mainsheet). Its code was read before it was taken (2026-12-28), and no fault found. | Writing one here: duplicate work; `png`: third-party, and without a meter |
+| `paranoid-tiff` | `8258f417` | `mainsheet-xps-page` | The TIFF pictures of XPS, with fax, LZW, deflate and JPEG inside: the same rules, and read likewise; no fault found. XPS lets only the first picture of a file count, which `directory.rs` sees to. Ink with an opacity is decoded without it so far (asked for). | As for PNG; `tiff`: third-party, without a meter |
+| `paranoid-inflate` | `8258f417` | `mainsheet-filters`, `mainsheet-pdf-syntax`, `mainsheet-zip` | Inflate, zlib and the checksum of zip, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
+| `paranoid-brotli` | `8258f417` | `mainsheet-filters` | Brotli (RFC 7932), for `/BrotliDecode`, an extension of PDF in preparation, which MuPDF reads and PDFium does not: written here (e4bfb20) and given to the shared codecs (owner, 2026-12-26). It carries the format's dictionary, licence in its repository's notices. | Keeping a second copy here; `google/brotli`, in C |
+| `paranoid-lzw` | `8258f417` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
+| `paranoid-ccitt` | `8258f417` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
+| `paranoid-xml` | `8258f417` | `mainsheet-xps-syntax` | The markup of XPS, and later of EPUB: names, namespaces and values, with every limit before the memory it bounds and all work charged; nothing outside the document is ever read. Its code was read before it was taken (2026-12-28), and no fault found. | `quick-xml` and `roxmltree`: third-party, neither with a meter; the first leaves well-formedness to its user |
 
 The viewer side has one dependency: the X11 protocol.
 
@@ -58,7 +60,7 @@ The viewer side has one dependency: the X11 protocol.
 | `bitflags` | =2.13.2 | through `rustix` | Flag types. Its `unsafe` is only the optional `bytemuck` impls, not enabled. | — |
 | `gethostname` | =1.1.0 | through `x11rb` | The host name for X authority lookup (through rustix on Linux). | — |
 
-**The family's GUI toolkit (owner, 2026-12-24)**, `paranoid-ui`, and what it reads fonts with, are linked by
+**The family's GUI toolkit (owner, 2026-12-24)**, `paranoid-ui`, and what it brings along, are linked by
 `mainsheet-ask` alone: the program that asks for a password, started only when a document needs one. It
 sees the desktop's fonts, the file's name and what is typed, and no byte of the document. The viewers
 link none of it (`tools/check-structure` rules 5 and 5b), so what they can be made to do, and how fast
@@ -68,17 +70,16 @@ from the same commit as Mainsheet, so one copy ships. Moving either pin moves bo
 
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-ui`, `-base`, `-image`, `-text`, `-x11` | `1e4f7161` | `mainsheet-ask` only | An entry for a secret, with labels and buttons, on X11. 2.3 MB, on screen 26 to 47 ms after its start (Xvfb, 2026-12-24) | Typing blind, with dots in the title bar; text drawn by the viewer itself (a font reader in the process that holds the framebuffer); GTK (70 to 220 ms, and C) |
-| `paranoid-png`, `-gif`, `-svg`, `-webp`, `-xml` (also above), `-vector`, `-font`, `-unicode` | `25079f94` | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
-| `skrifa`, `read-fonts`, `font-types` | =0.50.0, 0.47.0, 0.12.7 | through `paranoid-ui-text` | The desktop's fonts, read by the family that Chrome uses; `unsafe` forbidden in the first two | `mainsheet-font`, which reads no hinted text for a screen and belongs to the other side |
-| `bytemuck`, `yoke`, `zerofrom`, `stable_deref_trait`, `smallvec`, `once_cell`, `foldhash` | as in `Cargo.lock` | through `read-fonts` | Views of a font's tables, small vectors, a map | — |
+| `paranoid-ui`, `-base`, `-image`, `-text`, `-x11` | `9396d65d` | `mainsheet-ask` only | An entry for a secret, with labels and buttons, on X11. 2.3 MB, on screen 26 to 47 ms after its start (Xvfb, 2026-12-24) | Typing blind, with dots in the title bar; text drawn by the viewer itself (a font reader in the process that holds the framebuffer); GTK (70 to 220 ms, and C) |
+| `paranoid-png` (also above), `-gif`, `-svg`, `-webp`, `-xml` (also above), `-vector`, `-font`, `-unicode` | `8258f417` | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
+| `paranoid-dbus` | `db629363`, as the toolkit pins it | through `paranoid-ui` | D-Bus, with which the toolkit's file dialog mounts drives. `mainsheet-ask` has no such dialog and never opens a bus; the crate is the family's, and forbids `unsafe` | A toolkit without it: a feature to ask it for |
 | `unicode-segmentation`, `unicode-linebreak` | =1.14.0, =0.1.5 | through `paranoid-ui` | Where a caret may stand and a line may break | — |
 
 ## Crates containing `unsafe`, or running code at build time (reviewed)
 
 Shipped crates only: what `mainsheet-pdf`, `mainsheet-ask` and `mainsheet-pdf-render` link, or run to
 build. Reviewed means that somebody looked at what the `unsafe` or the build script is for and whether it
-is ours to reach; none has been audited line by line. All from `bytemuck` on are in `mainsheet-ask` only.
+is ours to reach; none has been audited line by line.
 `tools/check-structure` rule 5c compares these lists with the crates actually linked, so a new
 one cannot slip in unreviewed.
 
@@ -88,25 +89,10 @@ one cannot slip in unreviewed.
 | `linux-raw-sys` | generated FFI type definitions (unions, raw pointers in structs) |
 | `rustix` | the raw syscall layer itself (inline asm, pointer arguments); reviewed upstream, used by the X socket only |
 | `x11rb` | the libxcb binding, behind `allow-unsafe-code`, which is off |
-| `bytemuck` | reading plain numbers and structs out of bytes, which is what it is for; its traits say which types may be |
-| `bytemuck_derive` | build time only: writes `bytemuck`'s promises for a type, with the checks that go with them |
-| `foldhash` | hashing: unaligned reads within a slice, and a seed kept in a static |
-| `font-types` | says to `bytemuck` that big-endian numbers are plain bytes |
-| `once_cell` | cells filled once, from several threads |
-| `proc-macro2` | build time only: tokens of the compiler's |
-| `smallvec` | a vector that keeps its first items in place |
-| `stable_deref_trait` | promises about pointers that do not move, for `yoke` |
-| `syn` | build time only: a parser of Rust |
-| `synstructure` | build time only: helps `yoke`'s derive |
-| `unicode-ident` | build time only: a table looked up by an index known to be inside |
-| `yoke` | keeps a font's data and what borrows from it together |
-| `yoke-derive` | build time only: writes `yoke`'s promises for a type |
 <!-- reviewed-unsafe: end -->
 
 <!-- reviewed-build: begin -->
 | `rustix` | `build.rs` reads Cargo's target variables to choose the backend; no network, no files beyond its own source |
-| `proc-macro2` | `build.rs` asks the compiler which of its features work, by compiling a probe of its own; writes only to its output folder |
-| `quote` | `build.rs` asks the compiler for its version |
 <!-- reviewed-build: end -->
 
 ## Bundled data (shipped, not code)

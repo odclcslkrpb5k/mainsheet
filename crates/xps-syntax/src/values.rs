@@ -10,7 +10,7 @@ const LARGEST: f64 = 1e12;
 /// The most points of one attribute's figures. The most seen in an ordinary file is 5,002.
 const MAX_POINTS: usize = 100_000;
 /// The most glyphs of one element. The most seen in an ordinary file is 255.
-const MAX_GLYPHS: usize = 5_000;
+pub const MAX_GLYPHS: usize = 5_000;
 /// The highest level of nested text directions (ECMA-388 §12.1; the Unicode algorithm's own bound).
 const MAX_BIDI: u32 = 61;
 

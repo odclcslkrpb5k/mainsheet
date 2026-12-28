@@ -2,10 +2,10 @@
 Type=Application
 Name=Mainsheet
 GenericName=Document Viewer
-Comment=View PDF and PostScript documents, safely and fast
+Comment=View PDF, PostScript and XPS documents, safely and fast
 Exec=@BIN@ -- %f
 TryExec=@BIN@
 Icon=mainsheet
 Terminal=false
 Categories=Office;Viewer;
-MimeType=application/pdf;application/postscript;image/x-eps;
+MimeType=application/pdf;application/postscript;image/x-eps;application/oxps;application/vnd.ms-xpsdocument;

@@ -35,6 +35,10 @@ impl Parts {
             ("fpage", format!("{TYPE}fixedpage+xml")),
             ("dict", format!("{TYPE}resourcedictionary+xml")),
             ("png", "image/png".to_owned()),
+            ("jpg", "image/jpeg".to_owned()),
+            ("tif", "image/tiff".to_owned()),
+            ("wdp", "image/vnd.ms-photo".to_owned()),
+            ("icc", "application/vnd.ms-color.iccprofile".to_owned()),
             ("ttf", "application/vnd.ms-opentype".to_owned()),
             ("odttf", "application/vnd.ms-package.obfuscated-opentype".to_owned()),
         ];

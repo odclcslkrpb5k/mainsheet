@@ -23,7 +23,9 @@ sign() { # key
 }
 tools/release-files "$release"
 # --gated ships only the programs the gate's stamp names: a stamp naming others is refused.
-for program in mainsheet-pdf mainsheet-ps mainsheet-ask mainsheet-pdf-render mainsheet-ps-run; do
+mapfile -t trusted < <(tools/programs trusted)
+mapfile -t confined < <(tools/programs confined)
+for program in "${trusted[@]}" "${confined[@]}"; do
   printf '%s  %s\n' "$(printf %s "$program" | sha256sum | cut -d' ' -f1)" "$program"
 done >"$work/stamp"
 if MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" 2>"$work/said"; then
@@ -31,8 +33,8 @@ if MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" 2>"$wor
 fi
 grep -qF "not the ones the gate built" "$work/said" || { cat "$work/said" >&2; fail "release-files --gated refused, but not for the hashes"; }
 # And a stamp naming the programs built is accepted.
-(cd .cache/target/release && sha256sum mainsheet-pdf mainsheet-ps mainsheet-ask
-  cd ../x86_64-unknown-linux-musl/release && sha256sum mainsheet-pdf-render mainsheet-ps-run) >"$work/stamp"
+(cd .cache/target/release && sha256sum "${trusted[@]}"
+  cd ../x86_64-unknown-linux-musl/release && sha256sum "${confined[@]}") >"$work/stamp"
 MAINSHEET_STAMP=$work/stamp tools/release-files --gated "$work/gated" >/dev/null ||
   fail "release-files --gated refused the programs its stamp names"
 sign "$work/key"
@@ -50,7 +52,7 @@ install() { # expect-success(0/1), what, [the refusal it must give]
 }
 
 install 0 "a good release"
-for program in mainsheet mainsheet-pdf mainsheet-pdf-render mainsheet-ps mainsheet-ps-run mainsheet-ask; do
+for program in mainsheet "${trusted[@]}" "${confined[@]}"; do
   [[ -x $prefix/bin/$program ]] || fail "$program was not installed"
 done
 "$prefix/bin/mainsheet" --version | grep -q '^mainsheet ' || fail "the installed program does not run"
@@ -72,6 +74,9 @@ grep -q 'share/thumbnailers' "$work/said" || fail "no thumbnailer suggestion"
 "$prefix/bin/mainsheet" --render --size 64 --output "$work/thumb-eps.png" -- corpus/fixtures/drawing.eps ||
   fail "the installed programs cannot render a thumbnail of an EPS file"
 [[ $(head -c 4 "$work/thumb-eps.png" | od -An -tx1 | tr -d ' ') == 89504e47 ]] || fail "the EPS thumbnail is not a PNG"
+"$prefix/bin/mainsheet" --render --size 64 --output "$work/thumb-xps.png" -- corpus/fixtures/page.xps ||
+  fail "the installed programs cannot render a thumbnail of an XPS file"
+[[ $(head -c 4 "$work/thumb-xps.png" | od -An -tx1 | tr -d ' ') == 89504e47 ]] || fail "the XPS thumbnail is not a PNG"
 
 cp "$release/mainsheet" "$work/good"
 printf '\n# tampered\n' >>"$release/mainsheet"

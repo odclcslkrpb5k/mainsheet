@@ -63,6 +63,8 @@ else
     done
   done
   if [[ $rest == " 25 21"* || $head == " c5 d0 d3 c6"* ]]; then format='ps'; fi
+  # A zip (PK 03 04) whose first entry is at its beginning: XPS, whose viewer looks inside (docs/plan-xps.md §10).
+  if [[ $head == " 50 4b 03 04"* ]]; then format=xps; fi
 fi
 [[ -n $format ]] || die "$(basename -- "$file") is not a document Mainsheet can show"
 

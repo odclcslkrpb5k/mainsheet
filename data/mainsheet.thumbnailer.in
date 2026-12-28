@@ -1,4 +1,4 @@
 [Thumbnailer Entry]
 TryExec=@BIN@
 Exec=@BIN@ --render --size %s --format png --output %o -- %i
-MimeType=application/pdf;application/postscript;image/x-eps;
+MimeType=application/pdf;application/postscript;image/x-eps;application/oxps;application/vnd.ms-xpsdocument;

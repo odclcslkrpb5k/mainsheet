@@ -416,16 +416,20 @@ fn colours_of_all_three_kinds_are_shown() {
     assert_eq!(of("#336699"), ([0x33, 0x66, 0x99], false));
     // Half of the light is 188 on sRGB's scale; what is more than white is white.
     assert_eq!(of("sc#0.5,2,-1"), ([188, 255, 0], false));
-    // By a profile: three channels are RGB, four CMYK.
+    // By a profile: three channels are RGB, four CMYK, which PDFium's table (mainsheet-color) turns into this green.
     assert_eq!(of("ContextColor /p.icc 1,1,0.2,0"), ([255, 51, 0], true));
-    assert_eq!(of("ContextColor /p.icc 1,0.2,0,1,0.5"), ([102, 128, 0], true));
+    assert_eq!(of("ContextColor /p.icc 1,0.2,0,1,0.5"), ([120, 130, 11], true));
 }
 
 #[test]
 fn a_page_that_takes_too_much_is_not_drawn() {
     let dashes =
-        "<Path Stroke='#000000' StrokeDashArray='1 1' StrokeThickness='0.2' Data='M 0,0 L 1e9,0'/>";
-    assert_eq!(draw_at(dashes, 96.0, WHOLE).err(), Some(Error::Exhausted));
+        "<Path Stroke='#000000' StrokeDashArray='1 1' StrokeThickness='0.2' Data='M 0,9 H 100'/>"
+            .repeat(100);
+    let data = Parts::new(MS, &[&page(&dashes)]).write();
+    let within = |work| Document::open(&data).unwrap().render_within(0, 96.0, WHOLE, work);
+    assert_eq!(within(1 << 16).err(), Some(Error::Exhausted));
+    assert!(within(1 << 24).is_ok());
     assert!(matches!(
         draw_at("<Path Fill='red'/>", 96.0, WHOLE),
         Err(Error::Syntax(SyntaxError::Refused(_)))

@@ -168,10 +168,10 @@ Or build from source: see https://github.com/$repo#development"
     say "To make it the default viewer:"
     say "  xdg-mime default mainsheet.desktop $types"
   fi
-  # Suggested, never done: a thumbnailer is run by file managers on every PDF they list, so
+  # Suggested, never done: a thumbnailer is run by file managers on every document they list, so
   # turning it on is the user's decision too.
   if [[ -f $prefix/share/mainsheet/mainsheet.thumbnailer ]]; then
-    say "To let file managers make PDF thumbnails with Mainsheet's confined renderer:"
+    say "To let file managers make thumbnails with Mainsheet's confined renderer:"
     say "  mkdir -p ~/.local/share/thumbnailers && cp $prefix/share/mainsheet/mainsheet.thumbnailer ~/.local/share/thumbnailers/"
   fi
 }

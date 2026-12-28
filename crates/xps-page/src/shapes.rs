@@ -1,6 +1,7 @@
 //! Geometry (ECMA-388 §11): the figures of a path or a clip, to fill and to stroke.
 
-use mainsheet_raster::{FillRule, Path, Point, Transform};
+use crate::{Error, READ_WORK};
+use mainsheet_raster::{Budget, FillRule, Path, Point, Transform};
 use mainsheet_xps_syntax::values::{self, Step};
 use mainsheet_xps_syntax::{Attribute, Element, NodeId, Tree, Value};
 
@@ -19,6 +20,9 @@ pub(crate) struct Shape {
     pub(crate) rule: FillRule,
     pub(crate) strokes: Vec<Part>,
 }
+
+/// Units of work for each segment of a path: copied, for the filling and for the strokes, and moved.
+const SEGMENT_WORK: usize = 40;
 
 /// The most pieces of a cubic curve that an arc becomes: one for each quarter of a turn.
 const QUARTERS: f64 = 4.0;
@@ -120,35 +124,43 @@ impl Shape {
     }
 
     /// Figures in their short form, which are filled and stroked throughout.
-    fn figures(&mut self, text: &str) {
+    fn figures(&mut self, text: &str, budget: &mut Budget) -> Result<(), Error> {
+        budget.spend_usize(text.len().saturating_mul(READ_WORK))?;
         let mut path = Path::new();
         // The value was checked when it was read.
         if let Some(Some(said)) = values::figures(text, |step| add(&mut path, step)) {
             self.rule = rule(said);
         }
+        budget.spend_usize(path.len().saturating_mul(SEGMENT_WORK))?;
         self.strokes.push(Part { path: path.clone(), starts: true, ends: true });
         self.fill = path;
+        Ok(())
     }
 
-    /// The shape that a value of `Data` or `Clip` gives.
-    pub(crate) fn of(tree: &Tree, value: Value<'_>) -> Self {
+    /// The shape that a value of `Data` or `Clip` gives. All of it is paid for each time, for a resource may be used by
+    /// everything on a page.
+    ///
+    /// # Errors
+    /// [`Error::Exhausted`] when the budget runs out.
+    pub(crate) fn of(tree: &Tree, value: Value<'_>, budget: &mut Budget) -> Result<Self, Error> {
         let mut shape = Self::new();
         match value {
-            Value::Text(text) => shape.figures(text),
+            Value::Text(text) => shape.figures(text, budget)?,
             Value::Node(geometry) => {
                 if let Some(text) = tree.attribute(geometry, Attribute::Figures) {
-                    shape.figures(text);
+                    shape.figures(text, budget)?;
                 }
                 for (figure, element) in tree.children(geometry) {
+                    budget.spend_usize(tree.weight(figure).saturating_mul(READ_WORK))?;
                     if element == Element::PathFigure {
-                        shape.figure(tree, figure);
+                        shape.figure(tree, figure, budget)?;
                     }
                 }
                 if let Some(said) = tree.attribute(geometry, Attribute::FillRule) {
                     let is_even = said.trim() == "EvenOdd";
                     shape.rule = if is_even { FillRule::EvenOdd } else { FillRule::NonZero };
                 }
-                if let Some(matrix) = transform(tree, geometry, Attribute::Transform) {
+                if let Some(matrix) = transform(tree, geometry, Attribute::Transform, budget)? {
                     shape.fill = moved(&shape.fill, &matrix);
                     for part in &mut shape.strokes {
                         part.path = moved(&part.path, &matrix);
@@ -156,11 +168,11 @@ impl Shape {
                 }
             }
         }
-        shape
+        Ok(shape)
     }
 
     /// A figure that is written out, of which parts may not be stroked.
-    fn figure(&mut self, tree: &Tree, figure: NodeId) {
+    fn figure(&mut self, tree: &Tree, figure: NodeId, budget: &mut Budget) -> Result<(), Error> {
         let says = |node: NodeId, attribute: Attribute, usual: bool| {
             tree.attribute(node, attribute).map_or(usual, |text| text.trim() == "true")
         };
@@ -177,6 +189,7 @@ impl Shape {
         let mut starts = true;
         let mut is_first = true;
         for (segment, element) in tree.children(figure) {
+            budget.spend_usize(tree.weight(segment).saturating_mul(READ_WORK))?;
             let is_stroked = says(segment, Attribute::IsStroked, true);
             if is_first {
                 starts = is_stroked;
@@ -194,10 +207,13 @@ impl Shape {
         if is_closed {
             whole.close();
         }
+        budget.spend_usize(whole.len().saturating_mul(SEGMENT_WORK))?;
         if says(figure, Attribute::IsFilled, true) {
             append(&mut self.fill, &whole);
         }
-        self.strokes_of(&whole, parts, (starts, is_on), is_closed);
+        // (`is_first` still: it has no segments, and is a point.)
+        self.strokes_of(&whole, parts, (starts, is_on), (is_closed, is_first));
+        Ok(())
     }
 
     /// The parts to stroke of a figure: `starts` and `is_on` say whether its first and last segment are.
@@ -206,14 +222,14 @@ impl Shape {
         whole: &Path,
         mut parts: Vec<Path>,
         (starts, is_on): (bool, bool),
-        is_closed: bool,
+        (is_closed, is_point): (bool, bool),
     ) {
         let count = parts.len();
         let is_whole = count == 1 && starts && is_on;
-        if is_whole || (count == 0 && whole.len() <= 2) {
-            // (With no segments at all it is a point, which a closed figure marks and an open one with caps.)
+        if is_whole || is_point {
+            // (A point: a closed figure marks it, and an open one with its caps.)
             let mut path = whole.clone();
-            if count == 0 && !is_closed {
+            if is_point && !is_closed {
                 path.line_to(path.current().unwrap_or_default());
             }
             self.strokes.push(Part { path, starts: true, ends: true });
@@ -353,12 +369,20 @@ fn steps(
 }
 
 /// The matrix that an attribute, or an element in its place, gives; `None` if nothing is said.
-#[expect(clippy::many_single_char_names, reason = "the matrix entries' names in ECMA-388")]
-pub(crate) fn transform(tree: &Tree, node: NodeId, attribute: Attribute) -> Option<Transform> {
-    let text = match tree.value(node, attribute)? {
-        Value::Text(text) => text,
-        Value::Node(matrix) => tree.attribute(matrix, Attribute::Matrix)?,
+///
+/// # Errors
+/// [`Error::Exhausted`] when the budget runs out.
+pub(crate) fn transform(
+    tree: &Tree,
+    node: NodeId,
+    attribute: Attribute,
+    budget: &mut Budget,
+) -> Result<Option<Transform>, Error> {
+    let text = match tree.value(node, attribute) {
+        None => return Ok(None),
+        Some(Value::Text(text)) => text,
+        Some(Value::Node(matrix)) => tree.attribute(matrix, Attribute::Matrix).unwrap_or_default(),
     };
-    let [a, b, c, d, e, f] = values::matrix(text)?;
-    Some(Transform::new(a, b, c, d, e, f))
+    budget.spend_usize(text.len().saturating_mul(READ_WORK))?;
+    Ok(values::matrix(text).map(|[a, b, c, d, e, f]| Transform::new(a, b, c, d, e, f)))
 }

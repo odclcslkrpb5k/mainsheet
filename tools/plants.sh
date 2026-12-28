@@ -976,8 +976,8 @@ plant_zip_headers_may_differ() {
   perl -0pi -e 's/if header\.name != listed\.name (\|\| .*)\n +\{/if header.name < listed.name $1 {/' crates/zip/src/local.rs
 }
 plant_zip_hides_bytes_behind_data() {
-  # Behind the end of what is packed there is room for anything.
-  sed -i 's/^    if once(shorter, meter)?\.1\.is_none() {$/    if once(shorter, meter)?.1.is_none() \&\& data.is_empty() {/' crates/zip/src/lib.rs
+  # Bytes behind the packed data of an entry are passed over, where another reader may see something.
+  sed -i 's/None if used != entry\.packed\.len() => {/None if used > entry.packed.len() => {/' crates/zip/src/lib.rs
 }
 plant_xps_takes_the_first_of_two_starts() {
   # Two documents in one file: which is shown depends on who opens it.
@@ -1030,4 +1030,62 @@ plant_xps_font_takes_any_map() {
 plant_xps_shows_half_a_page() {
   # A page that takes too much is shown as far as it came: what covers a sentence may come last.
   sed -i 's/^    painter\.content(page\.root, to_device, \&Clip::none())?;$/    painter.content(page.root, to_device, \&Clip::none()).unwrap_or_default();/' crates/xps-page/src/paint.rs
+}
+plant_picture_of_another_kind_is_taken() {
+  # A picture is what its bytes say, whatever the package says: two readers could see two.
+  sed -i 's/if kind == Kind::Jpeg \&\& data\.starts_with(JPEG) {/if data.starts_with(JPEG) {/' crates/xps-page/src/pictures.rs
+  sed -i 's/} else if kind == Kind::Png \&\& data\.starts_with(PNG) {/} else if data.starts_with(PNG) {/' crates/xps-page/src/pictures.rs
+}
+plant_picture_past_the_first_directory() {
+  # Of a TIFF file whose first picture says that it is a small copy, the next is shown.
+  sed -i 's/^        \*next = \[0; 4\];$/        *next = u32::from_le_bytes(*next).to_le_bytes();/' crates/xps-page/src/directory.rs
+}
+plant_picture_stays_small() {
+  # A photo first seen small is not decoded again when it is seen large.
+  sed -i 's/Some(Some(image)) => !image\.is_too_small(units),/Some(Some(image)) => image.is_too_small(units) || !image.is_too_small(units),/' crates/xps-page/src/pictures.rs
+}
+plant_picture_takes_the_profile_within() {
+  # The profile beside a picture does not go before the one within.
+  sed -i 's/if let (false, Some(profile)) = (is_done, decoded\.profile\.take()) {/if let (_, Some(profile)) = (is_done, decoded.profile.take()) {/' crates/xps-page/src/pictures.rs
+}
+plant_picture_decoding_is_free() {
+  # What decoding a PNG took is not charged.
+  sed -i '/let image = paranoid_png::decode_metered/{n;s/budget\.spend(work)?;/budget.spend(work.min(1))?;/}' crates/xps-page/src/pictures.rs
+}
+plant_picture_rows_begin_a_pixel_late() {
+  # Pictures that stand upright are laid on the page half a pixel off.
+  sed -i 's/let within = scale \* (f(at) + (i + 0\.5) \* step) + place;/let within = scale * (f(at) + (i + 1.0) * step) + place;/' crates/raster/src/rows.rs
+}
+plant_xps_broken_glyph_vanishes() {
+  # A glyph that the font has not is drawn as a box, and nobody is told.
+  sed -i 's/letters\.is_whole = false;/letters.is_whole = true;/' crates/xps-page/src/text.rs
+}
+plant_xps_geometry_is_free() {
+  # The points of a shape are not paid for when a resource is used again.
+  sed -i 's/budget\.spend_usize(tree\.weight(segment)\.saturating_mul(READ_WORK))?;/budget.spend_usize(READ_WORK)?;/' crates/xps-page/src/shapes.rs
+  sed -i 's/budget\.spend_usize(whole\.len()\.saturating_mul(SEGMENT_WORK))?;/budget.spend_usize(SEGMENT_WORK)?;/' crates/xps-page/src/shapes.rs
+}
+plant_xps_layers_without_bound() {
+  # What is painted apart may take any memory.
+  sed -i 's/^const MOST_LAYERS: u64 = 512 << 20;/const MOST_LAYERS: u64 = 512 << 40;/' crates/xps-page/src/paint.rs
+}
+plant_xps_cluster_goes_on() {
+  # A cluster may have more glyphs than are named.
+  sed -i 's/if left? > 0 {/if left? > u32::MAX - 1 {/' crates/xps-page/src/text.rs
+}
+plant_nib_reach_is_short() {
+  # A stroke is taken to reach no further than its miters, though the corners of one cut off lie further out.
+  sed -i 's/self\.limit()\.hypot(1\.0)\.max(REACH)/self.limit().hypot(0.0).max(REACH)/' crates/raster/src/nib.rs
+}
+plant_xps_tiles_have_seams() {
+  # Tiles drawn one by one have soft edges, through which the page shows.
+  sed -i 's/Some(tile) if tiling\.repeat != Repeat::None => (tile, Transform::IDENTITY),/Some(tile) if tiling.repeat == Repeat::None => (tile, Transform::IDENTITY),/' crates/xps-page/src/paint.rs
+}
+plant_xps_sideways_leans_up() {
+  # Slanted letters on their side lean the other way.
+  sed -i 's/Transform::new(1\.0, -lean, 0\.0, 1\.0, 0\.0, 0\.0)/Transform::new(1.0, lean, 0.0, 1.0, 0.0, 0.0)/' crates/xps-page/src/text.rs
+}
+plant_picture_part_bleeds() {
+  # A part of a picture is made smaller together with what lies beside it.
+  sed -i 's/^const FEWEST: f64 = 8\.0;/const FEWEST: f64 = 0.0;/' crates/raster/src/brush.rs
 }

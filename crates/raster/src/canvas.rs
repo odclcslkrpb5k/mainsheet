@@ -657,6 +657,19 @@ impl Clip {
         }
     }
 
+    /// How many pixels it knows one by one, a byte each; 0 for a rectangle.
+    #[must_use]
+    pub fn mask_pixels(&self) -> u64 {
+        match &self.shape {
+            None | Some(Shape::Rect(_)) => 0,
+            Some(Shape::Mask(mask)) => {
+                let side = |from: i32, to: i32| u64::from(from.abs_diff(to));
+                let b = mask.bounds;
+                side(b.x0, b.x1).saturating_mul(side(b.y0, b.y1))
+            }
+        }
+    }
+
     /// Whether nothing at all can show through this clip.
     #[must_use]
     pub fn is_empty(&self) -> bool {

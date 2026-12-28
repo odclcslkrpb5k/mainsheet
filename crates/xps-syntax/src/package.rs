@@ -71,7 +71,7 @@ impl Kind {
             b"image/png" => Self::Png,
             b"image/tiff" => Self::Tiff,
             b"image/vnd.ms-photo" => Self::JpegXr,
-            b"application/vnd.iccprofile" => Self::Profile,
+            b"application/vnd.ms-color.iccprofile" => Self::Profile,
             _ => Self::Other,
         }
     }

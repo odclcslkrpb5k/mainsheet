@@ -6,7 +6,7 @@ use mainsheet_bytes::Reader;
 
 use crate::encoding::Base;
 use crate::truetype::{
-    Span, VERSION_1, VERSION_TRUE, cmap_lookup, directory, i16_at, slice, version,
+    Span, VERSION_1, VERSION_TRUE, cmap_lookup, cmap_steps, directory, i16_at, slice, version,
 };
 use crate::{Error, Fuel, Op, Outline, Point, cff, truetype};
 
@@ -39,6 +39,10 @@ pub struct Face<D> {
     outlines: Outlines<D>,
     units_per_em: f64,
     map: Option<(Codes, Span)>,
+    /// The characters of Mac OS Roman in their order, each with its code; empty for a font whose map has others.
+    roman: Vec<(u32, u8)>,
+    /// What looking a character up costs at most, in steps.
+    steps: usize,
     /// `hhea`, `hmtx`, `vhea`, `vmtx`, `OS/2` and `VORG`: empty where the font has none.
     header: Span,
     across: Span,
@@ -99,10 +103,18 @@ impl<D: AsRef<[u8]> + Clone> Face<D> {
                 unsigned(bytes, table(b"head"), 18).filter(|&units| units > 0).unwrap_or(1000)
             }
         };
+        let map = best_map(bytes, table(b"cmap"));
+        let roman = match map {
+            Some((Codes::MacRoman, _)) => roman(),
+            Some(_) | None => Vec::new(),
+        };
+        let steps = map.and_then(|(_, span)| slice(bytes, span).ok()).map_or(0, cmap_steps);
         Ok(Self {
             outlines,
             units_per_em: f64::from(units_per_em),
-            map: best_map(bytes, table(b"cmap")),
+            map,
+            roman,
+            steps,
             header: table(b"hhea"),
             across: table(b"hmtx"),
             vertical_header: table(b"vhea"),
@@ -133,6 +145,14 @@ impl<D: AsRef<[u8]> + Clone> Face<D> {
         self.look_up(character).filter(|&glyph| glyph < self.glyph_count()).unwrap_or(0)
     }
 
+    /// What [`Face::glyph`] costs, in units of about a nanosecond.
+    #[must_use]
+    pub fn look_up_work(&self) -> usize {
+        /// Whatever the map is like: found in halves, twice for a symbol font.
+        const LEAST: usize = 100;
+        self.steps.saturating_add(LEAST)
+    }
+
     fn look_up(&self, character: u32) -> Option<u16> {
         let (codes, span) = self.map?;
         let table = slice(self.data.as_ref(), span).ok()?;
@@ -148,11 +168,9 @@ impl<D: AsRef<[u8]> + Clone> Face<D> {
                 )
             }),
             Codes::MacRoman => {
-                let code = (0..=u8::MAX).find(|&code| {
-                    let name = Base::MacRoman.glyph(code);
-                    name.and_then(crate::encoding::unicode) == Some(character)
-                })?;
-                find(code.into())
+                let at = self.roman.partition_point(|known| known.0 < character);
+                let (_, code) = self.roman.get(at).filter(|known| known.0 == character)?;
+                find((*code).into())
             }
         }
     }
@@ -282,6 +300,18 @@ fn rank(platform: u16, encoding: u16) -> Option<(u8, Codes)> {
         (1, 0) => Some((1, Codes::MacRoman)),
         _ => None,
     }
+}
+
+/// The characters of Mac OS Roman, in their order; of two codes for one, the first.
+fn roman() -> Vec<(u32, u8)> {
+    let mut all: Vec<(u32, u8)> = (0..=u8::MAX)
+        .filter_map(|code| {
+            let name = Base::MacRoman.glyph(code)?;
+            Some((crate::encoding::unicode(name)?, code))
+        })
+        .collect();
+    all.sort_unstable();
+    all
 }
 
 fn best_map(data: &[u8], cmap: Span) -> Option<(Codes, Span)> {

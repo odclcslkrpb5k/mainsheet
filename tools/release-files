@@ -28,7 +28,9 @@ mkdir -p "$dir"
 target_dir=.cache/target
 version=${MAINSHEET_VERSION:-$(git rev-parse --short=12 HEAD 2>/dev/null || printf unknown)}
 # The viewers and the program that asks; and the ones that are confined, which are static.
-trusted=(mainsheet-pdf mainsheet-ps mainsheet-ask) confined=(mainsheet-pdf-render mainsheet-ps-run)
+mapfile -t trusted < <(tools/programs trusted)
+mapfile -t confined < <(tools/programs confined)
+((${#trusted[@]} && ${#confined[@]})) || { printf 'release-files: no list of programs\n' >&2; exit 1; }
 trusted_dir=${MAINSHEET_BUILT:-$target_dir/release}
 confined_dir=${MAINSHEET_BUILT:-$target_dir/x86_64-unknown-linux-musl/release}
 for program in "${trusted[@]/#/$trusted_dir/}" "${confined[@]/#/$confined_dir/}"; do

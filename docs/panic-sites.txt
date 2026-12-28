@@ -27,6 +27,11 @@
 # code that PDF uses, reviewed below, over shared bytes; the BTreeMaps are std's, as before. Lists that grow by what was charged are
 # left out, as for the other crates that draw.
 #
+# Reviewed 2026-12-28, the pictures of XPS and the toolkit's new pin: PNG and TIFF come through paranoid-codecs, whose rules are these;
+# where a length is known only from the file, memory is taken fallibly after the limits. `rem_euclid` in Tiles::between: by a side of at
+# least 1. `round` and `sort_unstable`: of floats that are finite, and of pairs of integers. Rows: lists as long as a row of the device,
+# and as the samples of a pixel.
+#
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
 # limits far below the runner's own memory. The page writer: handle_error too, for a drawing that goes to the paper in
@@ -256,6 +261,8 @@ mainsheet-color: <mainsheet_color::function::Function>::build_at::<mainsheet_col
 mainsheet-color: <mainsheet_color::function::Proc>::parse -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-color: <mainsheet_color::function::Sampled>::eval -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::next)
 mainsheet-color: <mainsheet_color::icc::Profile>::parse -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-color: <mainsheet_color::icc::Quick>::new -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-color: <mainsheet_color::icc::Quick>::new -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-color: <mainsheet_color::icc::Tags>::curve -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-color: <mainsheet_color::icc::Tags>::curve -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity)
 mainsheet-color: <mainsheet_color::icc::Tags>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -325,6 +332,8 @@ mainsheet-font: mainsheet_font::cff::read_fd_select -> alloc::raw_vec::handle_er
 mainsheet-font: mainsheet_font::cff::read_fd_select -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
 mainsheet-font: mainsheet_font::cff::real -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
 mainsheet-font: mainsheet_font::cff::real -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-font: mainsheet_font::opentype::roman -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-font: mainsheet_font::opentype::roman -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, u8)]>::sort_unstable)
 mainsheet-font: mainsheet_font::truetype::contour_ops -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: mainsheet_font::truetype::directory -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-font: mainsheet_font::truetype::read_cmaps -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -1327,8 +1336,8 @@ mainsheet-ps-run: <mainsheet_ps_run::Run>::new -> alloc::alloc::handle_alloc_err
 mainsheet-ps-run: <mainsheet_ps_run::comments::Found>::note -> alloc::raw_vec::handle_error (through <core::str::iter::SplitWhitespace as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-raster: <[mainsheet_raster::outline::Edge] as core::ops::index::IndexMut<core::ops::range::RangeFrom<usize>>>::index_mut -> core::slice::index::slice_index_fail (through <core::ops::range::RangeFrom as core::slice::index::SliceIndex>::index_mut)
 mainsheet-raster: <[mainsheet_raster::outline::Edge]>::split_at_mut -> core::panicking::panic_fmt
-mainsheet-raster: <mainsheet_raster::brush::Picture>::halved -> core::panicking::panic_fmt (through <[[u8; 4]]>::chunks)
-mainsheet-raster: <mainsheet_raster::brush::Tiles>::at::{closure#1} -> core::panicking::panic_fmt (through <i32 as core::cmp::Ord>::clamp)
+mainsheet-raster: <mainsheet_raster::brush::Tiles>::between::{closure#0} -> core::panicking::panic_fmt (through <i32 as core::cmp::Ord>::clamp)
+mainsheet-raster: <mainsheet_raster::canvas::Pixmap>::average -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
 mainsheet-raster: <mainsheet_raster::coverage::Cell as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_raster::coverage::Cell]>::sort_unstable_by_key<i64, <mainsheet_raster::coverage::Rasterizer>::sweep::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
 mainsheet-raster: <mainsheet_raster::outline::Edge as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<<[mainsheet_raster::outline::Edge]>::sort_by<mainsheet_raster::outline::intersection::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general_with_scratch)
 mainsheet-raster: <mainsheet_raster::outline::Outlines as mainsheet_raster::stroke::Pieces>::piece -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::for_each)
@@ -1381,7 +1390,14 @@ mainsheet-xps-page: <mainsheet_xps_page::fonts::Fonts>::get -> core::option::unw
 mainsheet-xps-page: <mainsheet_xps_page::fonts::Fonts>::get -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-xps-page: <mainsheet_xps_page::fonts::Fonts>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-xps-page: <mainsheet_xps_page::fonts::Fonts>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::remove)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
+mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-xps-page: <mainsheet_xps_page::shapes::Shape>::strokes_of -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
+mainsheet-xps-page: mainsheet_xps_page::pictures::png::{closure#1} -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-xps-render: mainsheet_xps_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<(&[u8], u32, bool, mainsheet_zip::Entry)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<core::option::Option<mainsheet_xps_syntax::package::PartId>>>::grow_one -> alloc::raw_vec::handle_error

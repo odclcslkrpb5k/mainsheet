@@ -25,8 +25,10 @@ const KEY: usize = 16;
 #[derive(Debug)]
 pub(crate) struct Font {
     face: Face<Rc<[u8]>>,
-    /// In parts of the em, y upwards.
-    outlines: BTreeMap<u16, Rc<Path>>,
+    /// In parts of the em, y upwards. `None` for a glyph that is broken, or that the font has not.
+    outlines: BTreeMap<u16, Option<Rc<Path>>>,
+    /// Bytes the outlines took since that was asked last.
+    taken: usize,
 }
 
 #[derive(Debug, Default)]
@@ -111,7 +113,7 @@ fn read(
     }
     let bytes = data.len();
     let face = Face::parse(Rc::<[u8]>::from(data), number).ok();
-    Ok(face.map(|face| (Font { face, outlines: BTreeMap::new() }, bytes)))
+    Ok(face.map(|face| (Font { face, outlines: BTreeMap::new(), taken: 0 }, bytes)))
 }
 
 /// Does `work` with fuel from the budget.
@@ -123,8 +125,14 @@ fn fuelled<T>(budget: &mut Budget, work: impl FnOnce(&mut Fuel) -> T) -> Result<
 }
 
 impl Font {
-    pub(crate) fn glyph(&self, character: u32) -> u16 {
-        self.face.glyph(character)
+    pub(crate) fn glyph(&self, character: u32, budget: &mut Budget) -> Result<u16, Error> {
+        budget.spend_usize(self.face.look_up_work())?;
+        Ok(self.face.glyph(character))
+    }
+
+    /// The bytes its outlines took since this was asked last: for [`Fonts::grew`].
+    pub(crate) fn taken(&mut self) -> usize {
+        std::mem::take(&mut self.taken)
     }
 
     /// In parts of the em.
@@ -136,18 +144,26 @@ impl Font {
         fuelled(budget, |fuel| self.face.sideways(glyph, fuel))?.map_err(|_e| Error::Exhausted)
     }
 
-    /// The outline of a glyph, in parts of the em, and how many bytes were taken to keep it. One that is broken is empty.
+    /// The outline of a glyph, in parts of the em; `None` for one that is broken or not there.
     pub(crate) fn outline(
         &mut self,
         glyph: u16,
         budget: &mut Budget,
-    ) -> Result<(Rc<Path>, usize), Error> {
+    ) -> Result<Option<Rc<Path>>, Error> {
         if let Some(known) = self.outlines.get(&glyph) {
-            return Ok((Rc::clone(known), 0));
+            return Ok(known.clone());
+        }
+        // (Between two runs the kept ones are counted; within one they have this bound.)
+        if self.taken > KEPT {
+            return Err(Error::Syntax(SyntaxError::Limit("the outlines of a run of letters")));
         }
         let outline = match fuelled(budget, |fuel| self.face.outline(glyph, fuel))? {
+            Ok(outline) => outline,
             Err(mainsheet_font::Error::Exhausted) => return Err(Error::Exhausted),
-            outline => outline.unwrap_or_default(),
+            Err(_) => {
+                self.outlines.insert(glyph, None);
+                return Ok(None);
+            }
         };
         let point = |p: FontPoint| Point::new(p.x, p.y);
         let mut path = Path::new();
@@ -168,7 +184,8 @@ impl Font {
         let scale = 1.0 / self.face.units_per_em();
         let path = Rc::new(moved(&path, &Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0)));
         let bytes = path.len().saturating_mul(SEGMENT_BYTES);
-        self.outlines.insert(glyph, Rc::clone(&path));
-        Ok((path, bytes))
+        self.taken = self.taken.saturating_add(bytes);
+        self.outlines.insert(glyph, Some(Rc::clone(&path)));
+        Ok(Some(path))
     }
 }

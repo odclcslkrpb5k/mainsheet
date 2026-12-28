@@ -13,6 +13,8 @@ named-in: tests > *.rs
 # Cargo writes these; how much of them changes is not the plant's doing.
 uncounted: Cargo.lock
 # A plant changes one place, or as many as are given here: with fewer, part of its bug is gone.
+places: picture_of_another_kind_is_taken > 2
+places: xps_geometry_is_free > 2
 places: advisory_in_dev_dependency > 2
 places: bytes_read_free > 2
 places: crate_without_workspace_lints > 2
@@ -307,3 +309,17 @@ xps_clip_grows_to_whole_pixels|tests|a_clip_has_the_edge_of_a_shape
 xps_overlap_is_darker|tests|what_is_one_thing_is_as_opaque_as_one
 xps_font_takes_any_map|tests|the_map_that_counts_is_the_standards_and_no_other
 xps_shows_half_a_page|tests|a_page_that_takes_too_much_is_not_drawn
+picture_of_another_kind_is_taken|tests|a_picture_that_cannot_be_shown_is_a_grey_box_and_is_named
+picture_past_the_first_directory|tests|of_a_tiff_only_the_first_directory_counts
+picture_stays_small|tests|a_photo_first_seen_small_is_sharp_when_it_is_seen_large
+picture_takes_the_profile_within|tests|colours_go_by_the_profile_beside_a_picture_and_then_by_the_one_within
+picture_decoding_is_free|tests|decoding_is_paid_for
+picture_rows_begin_a_pixel_late|tests|a_picture_is_the_same_painted_whole_or_pixel_by_pixel
+xps_broken_glyph_vanishes|tests|a_glyph_the_font_has_not_is_a_box_and_is_named
+xps_geometry_is_free|tests|what_is_used_again_is_paid_again
+xps_layers_without_bound|tests|what_is_painted_apart_has_a_share_of_the_memory
+xps_cluster_goes_on|tests|runs_of_letters_have_a_bound
+nib_reach_is_short|tests|a_mask_does_not_cut_a_stroke_off
+xps_tiles_have_seams|tests|tiles_drawn_one_by_one_leave_no_seams
+xps_sideways_leans_up|tests|letters_on_their_side_lean_down_at_their_right_edge
+picture_part_bleeds|tests|what_lies_beside_a_part_of_a_picture_does_not_show

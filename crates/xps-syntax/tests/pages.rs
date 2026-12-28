@@ -631,7 +631,7 @@ fn what_may_be_ignored_is_where_it_says_so() {
     assert_eq!(rule(&own), "an element that is not known");
 }
 
-/// The fuzz target's seeds: each a page, with a dictionary behind a zero byte.
+/// The fuzz target's seeds: each a page, with a dictionary behind a zero byte; but for those that are pictures, and say so.
 #[test]
 #[expect(clippy::disallowed_methods, reason = "a test reads its committed seeds")]
 fn the_seeds_are_right_pages() {
@@ -639,6 +639,9 @@ fn the_seeds_are_right_pages() {
     let mut count = 0;
     for seed in std::fs::read_dir(dir).unwrap() {
         let path = seed.unwrap().path();
+        if path.file_name().unwrap().to_str().unwrap().starts_with("picture-") {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).unwrap();
         let (markup, dictionary) = text.split_once('\0').unwrap_or((&text, ""));
         let mut parts = Parts::new(MS, &[markup]);

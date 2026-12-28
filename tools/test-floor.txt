@@ -62,7 +62,7 @@ mainsheet-ps-lang::pages 13
 mainsheet-ps-page::page 16
 mainsheet-ps-run::end_to_end 6
 mainsheet-ps-run::run 4
-mainsheet-raster::brush 13
+mainsheet-raster::brush 16
 mainsheet-raster::nib 11
 mainsheet-raster::outline 5
 mainsheet-raster::raster 55
@@ -71,8 +71,11 @@ mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4
 mainsheet-viewer::view 30
+mainsheet-xps-page::attacks 8
 mainsheet-xps-page::draw 16
-mainsheet-xps-render::end_to_end 2
+mainsheet-xps-page::pictures 8
+mainsheet-xps-page::review 10
+mainsheet-xps-render::end_to_end 3
 mainsheet-xps-syntax::hostile 12
 mainsheet-xps-syntax::packages 10
 mainsheet-xps-syntax::pages 14

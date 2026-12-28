@@ -40,7 +40,7 @@ text_files() {
 # and no NUL; so are the fuzz seeds, which are arbitrary bytes.
 hidden_characters() {
   rust-checks hidden-chars --binary '*.ttf' --binary '*.otf' --binary '*.cff' --binary '*.pfb' --binary '*.jpg' --binary '*.jbig2' --binary '*.bmp' --binary '*.jp2' --binary '*.jpf' --binary '*.rgba' --binary '*.rgb' \
-    --binary '*.la' --binary '*.cmyk' --binary fonts/cmaps/cmaps.bin ':!*.pdf' ':!fuzz/seeds'
+    --binary '*.la' --binary '*.xps' --binary '*.cmyk' --binary fonts/cmaps/cmaps.bin ':!*.pdf' ':!fuzz/seeds'
 }
 
 # SH-12: no shaped secrets in what would be pushed: cloud and GitHub tokens, Slack and OpenAI-style
@@ -127,8 +127,9 @@ fuzz_checks() {
 release_build() {
   cargo build --release --locked --workspace --exclude mainsheet-lint-canary
   # The confined programs ship as static musl (docs/plan.md §7).
-  cargo build --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run \
-    -p mainsheet-xps-render
+  local confined
+  mapfile -t confined < <(tools/programs confined)
+  cargo build --release --locked --target x86_64-unknown-linux-musl "${confined[@]/#/--package=}"
 }
 
 committable_tree() {
@@ -169,8 +170,10 @@ if [[ -n "$tree" && "$(committable_tree || true)" == "$tree" ]]; then
   mkdir -p .cache/gate
   # The stamp holds the hashes of the programs this run built, so a release or install of this
   # tree ships exactly them (tools/release-files --gated).
-  (cd "$CARGO_TARGET_DIR/release" && sha256sum mainsheet-pdf mainsheet-ps mainsheet-ask
-    cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum mainsheet-pdf-render mainsheet-ps-run) \
+  mapfile -t trusted < <(tools/programs trusted)
+  mapfile -t confined < <(tools/programs confined)
+  (cd "$CARGO_TARGET_DIR/release" && sha256sum "${trusted[@]}"
+    cd "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release" && sha256sum "${confined[@]}") \
     >".cache/gate/$tree"
   printf 'stamped tree %s\n' "$tree"
 fi

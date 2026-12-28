@@ -16,7 +16,8 @@ printf 'args:%s\n' "$*"
 printf 'stdin:%s\n' "$(sha256sum | cut -d' ' -f1)"
 VIEWER
 sed 's/args:/ps-args:/' "$work/bin/mainsheet-pdf" >"$work/bin/mainsheet-ps"
-chmod +x "$work/bin/mainsheet-pdf" "$work/bin/mainsheet-ps"
+sed 's/args:/xps-args:/' "$work/bin/mainsheet-pdf" >"$work/bin/mainsheet-xps"
+chmod +x "$work/bin/mainsheet-pdf" "$work/bin/mainsheet-ps" "$work/bin/mainsheet-xps"
 run() { "$work/bin/mainsheet" "$@" 2>&1; }
 # Whether the dispatcher handed FILE to the viewer. The output is captured whole before it is
 # matched: `grep -q` on a pipe would stop reading early and fail the run with SIGPIPE.
@@ -73,8 +74,28 @@ printf '%%!PS\n%%PDF-1.4\n' >"$work/docs/both"
 out=$(run "$work/docs/both") || true
 grep -q '^args:' <<<"$out" || fail "a file with both marks did not go to the PDF viewer"
 
-printf 'PK\x03\x04 not a pdf\n' >"$work/docs/zip.pdf"
-out=$(run "$work/docs/zip.pdf") && fail "a zip was accepted: $out"
+# A zip goes to the viewer for XPS, whatever its name says; one that begins otherwise, or says it is a PDF, does not.
+# The dispatcher and that viewer have to judge alike.
+xps_viewer=.cache/target/release/mainsheet-xps
+xps_helper=.cache/target/x86_64-unknown-linux-musl/release/mainsheet-xps-render
+[[ -x $xps_viewer && -x $xps_helper ]] || fail "build the release first (the gate's release build step)"
+judged_zip() { # expected (xps or no), what printf makes the file of
+  local out got=no viewer=no
+  # shellcheck disable=SC2059 # the format is the test's own
+  printf "$2" >"$work/docs/judged.pdf"
+  out=$(run "$work/docs/judged.pdf") || true
+  if grep -q '^xps-args:' <<<"$out"; then got=xps; fi
+  [[ $got == "$1" ]] || fail "the dispatcher took this for $got, not $1: $2"
+  out=$("$xps_viewer" --helper "$xps_helper" --check "$work/docs/judged.pdf")
+  if [[ $out != *'not this format'* ]]; then viewer=xps; fi
+  [[ $viewer == "$1" ]] || fail "the viewer took this for $viewer, not $1: $2: $out"
+}
+judged_zip xps 'PK\x03\x04 not a pdf\n'
+judged_zip no 'PK\x03'
+judged_zip no ' PK\x03\x04'
+judged_zip no 'PK\x05\x06'
+judged_zip no 'PK\x03\x04%%PDF-1.4\n'
+out=$(run "$work/docs/straddle") && fail "what is no document was accepted: $out"
 grep -q 'is not a document Mainsheet can show' <<<"$out" || fail "wrong refusal: $out"
 
 cp "$work/docs/plain.pdf" "$work/docs/-rf.pdf"

@@ -3,11 +3,12 @@
 //! each have a cap of their own; a miter that is too long is cut off, and not made a bevel; a figure may have parts
 //! that are not stroked.
 
-use crate::coverage::Rasterizer;
+use crate::coverage::{PixelBox, Rasterizer};
 use crate::flatten::{Polyline, Space, TOLERANCE, polylines};
 use crate::geom::{Point, Transform};
+use crate::num::f;
 use crate::path::Path;
-use crate::stroke::{DASH_COST, Join, Pen, circle};
+use crate::stroke::{Join, Pen, circle};
 use crate::{Budget, Exhausted};
 
 /// How a line or a dash ends.
@@ -62,7 +63,35 @@ impl Nib {
     /// How far from its path a stroke can reach, in device pixels.
     pub(crate) fn reach(&self, ctm: &Transform) -> f64 {
         let (stretch, _) = ctm.singular_values();
-        self.width / 2.0 * stretch * self.limit().max(REACH) + REACH_PIXELS
+        // A miter that is cut off has its corners beside the line, and those lie further out.
+        self.width / 2.0 * stretch * self.limit().hypot(1.0).max(REACH) + REACH_PIXELS
+    }
+
+    /// Whether its dashes are too fine for the device to be drawn one by one, and which part of the line they cover.
+    fn too_fine(&self, ctm: &Transform) -> Option<f64> {
+        let (stretch, _) = ctm.singular_values();
+        let pattern = Pattern::of(self).filter(|pattern| pattern.period * stretch < FINEST)?;
+        // Caps make each dash longer by the width of the line, but for flat ones; triangles, whose tips meet, by half of it.
+        let capped = match self.dash_end {
+            End::Flat => 0.0,
+            End::Triangle => self.width / 2.0,
+            End::Round | End::Square => self.width,
+        };
+        let dashes = pattern.lengths.as_chunks::<2>().0.iter();
+        let covered: f64 = dashes
+            .map(|[dash, gap]| {
+                // One without length is drawn if it has caps, and not else.
+                (dash + capped).min(dash + gap)
+            })
+            .sum();
+        Some((covered / pattern.period).clamp(0.0, 1.0))
+    }
+
+    /// How opaque a line drawn with it is, 0 to 1: less than all only if its dashes are too fine to be seen, for then the line
+    /// is drawn without gaps and must be as much fainter as there is of them.
+    #[must_use]
+    pub fn opacity(&self, ctm: &Transform) -> f64 {
+        self.too_fine(ctm).unwrap_or(1.0)
     }
 }
 
@@ -81,12 +110,18 @@ const SMOOTH: f64 = 0.9;
 /// A piece shorter than this many pixels has no direction to speak of: what is left when a figure returns to its start in
 /// sums of decimals.
 const SHORTEST: f64 = 1e-3;
-/// A pattern that repeats in less than this many pixels cannot be seen, and is drawn as a line without gaps, as in PDF.
+/// A pattern that repeats in less than this many pixels cannot be seen, and is drawn as a line without gaps that is as much
+/// fainter ([`Nib::opacity`]).
 const FINEST: f64 = 0.1;
 /// How far beyond the visible box a curve is still cut into lines, in half widths: a square's corner reaches √2.
 const REACH: f64 = 1.5;
 /// And in pixels on top, for soft edges.
 const REACH_PIXELS: f64 = 2.0;
+
+/// Units of work for each point of a round cap, besides what an edge that shows costs.
+const CIRCLE_WORK: usize = 24;
+/// Units of work for a dash and for a gap, whichever ends it, besides what its edges cost.
+const PIECE_WORK: u64 = 60;
 
 /// A place on a line, and how the line turns there.
 #[derive(Clone, Copy)]
@@ -113,6 +148,7 @@ pub(crate) fn nib_edges(
         return Ok(());
     }
     let half = nib.width / 2.0;
+    let raster_box = raster.visible();
     let space = Space {
         to_out: Transform::IDENTITY,
         out_to_device: *ctm,
@@ -124,7 +160,8 @@ pub(crate) fn nib_edges(
     let pattern = Pattern::of(nib).filter(|pattern| pattern.period * stretch >= FINEST);
     let circle = circle(half * stretch, budget)?;
     let pen = Pen { pieces: raster, ctm: *ctm, half, circle, miter_limit: nib.limit() };
-    let mut line = Line { pen, nib, shortest: SHORTEST / stretch };
+    let window = Window::of(raster_box, space.margin);
+    let mut line = Line { pen, nib, shortest: SHORTEST / stretch, window };
     for part in stretches {
         for polyline in &polylines(part.path, &space, budget)? {
             line.draw(polyline, *part, pattern.as_ref(), budget)?;
@@ -162,6 +199,12 @@ impl Pattern {
         Some(Self { lengths: pairs.to_vec(), period, first: 0, left })
     }
 
+    /// The length of all the periods that fit in `length` with one to spare; 0 if none do.
+    fn whole(&self, length: f64) -> f64 {
+        let count = crate::num::floor(length / self.period) - 1.0;
+        if count > 0.0 { count * self.period } else { 0.0 }
+    }
+
     fn after(&self, index: usize) -> (usize, f64) {
         let next = index.saturating_add(1).checked_rem(self.lengths.len()).unwrap_or(0);
         (next, self.lengths.get(next).copied().unwrap_or(0.0))
@@ -178,6 +221,43 @@ struct Line<'r, 'n> {
     pen: Pen<'r, Rasterizer>,
     nib: &'n Nib,
     shortest: f64,
+    window: Window,
+}
+
+/// What of the device can show something of a line.
+#[derive(Clone, Copy)]
+struct Window {
+    least: Point,
+    most: Point,
+}
+
+impl Window {
+    fn of(visible: PixelBox, margin: f64) -> Self {
+        let corner = |x: i32, y: i32, margin: f64| Point::new(f(x) + margin, f(y) + margin);
+        Self {
+            least: corner(visible.x0, visible.y0, -margin),
+            most: corner(visible.x1, visible.y1, margin),
+        }
+    }
+
+    /// Which part of the way from `a` to `b` lies within, from 0 to 1; `None` if nothing does.
+    fn part(&self, a: Point, b: Point) -> Option<(f64, f64)> {
+        let (mut from, mut to) = (0.0f64, 1.0f64);
+        for (a, b, least, most) in
+            [(a.x, b.x, self.least.x, self.most.x), (a.y, b.y, self.least.y, self.most.y)]
+        {
+            let way = b - a;
+            if way == 0.0 {
+                if a < least || a > most {
+                    return None;
+                }
+                continue;
+            }
+            let (p, q) = ((least - a) / way, (most - a) / way);
+            (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
+        }
+        (from <= to).then_some((from, to))
+    }
 }
 
 impl Line<'_, '_> {
@@ -285,9 +365,16 @@ impl Line<'_, '_> {
             before = Some(along);
             let length = (b.at - a.at).length();
             let mut done = 0.0;
+            // Whole periods that cannot be seen are passed over: none of the pattern's places changes by that.
+            let (seen, seen_to) =
+                match self.window.part(self.pen.ctm.apply(a.at), self.pen.ctm.apply(b.at)) {
+                    Some((from, to)) => (from * length, to * length),
+                    None => (length, length),
+                };
+            done += pattern.whole(seen - done);
             // Every dash and gap that ends within this side.
             while length - done > left {
-                budget.spend(DASH_COST)?;
+                budget.spend(PIECE_WORK)?;
                 let from = a.at + along * done;
                 done += left;
                 let to = a.at + along * done;
@@ -298,6 +385,9 @@ impl Line<'_, '_> {
                     self.cap(to, along * -1.0, dash_end, budget)?;
                 }
                 (index, left) = pattern.after(index);
+                if done > seen_to {
+                    done += pattern.whole(length - done);
+                }
             }
             if is_dash(index) {
                 self.pen.segment(a.at + along * done, b.at, budget)?;
@@ -391,7 +481,11 @@ impl Line<'_, '_> {
         let (across, out) = (outward.perp() * self.pen.half, outward * self.pen.half);
         match end {
             End::Flat => Ok(()),
-            End::Round => self.pen.disc(at, budget),
+            End::Round => {
+                // Its points are worked out, and gone through again as edges.
+                budget.spend_usize(self.pen.circle.len().saturating_mul(CIRCLE_WORK))?;
+                self.pen.disc(at, budget)
+            }
             End::Square => self
                 .pen
                 .polygon(&[at + across, at + across + out, at - across + out, at - across], budget),

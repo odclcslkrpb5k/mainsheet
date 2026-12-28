@@ -1,5 +1,6 @@
 //! Colours (ECMA-388 §15): to what a screen shows, sRGB in bytes, and an opacity.
 
+use mainsheet_color::cmyk_to_rgb;
 use mainsheet_raster::Rgb;
 use mainsheet_xps_syntax::values::Color;
 
@@ -46,13 +47,8 @@ pub(crate) fn tint(written: &Color<'_>) -> (Tint, bool) {
             (Tint { colour, opacity: opacity.clamp(0.0, 1.0) }, false)
         }
         Color::Profile { opacity, channels: [a, b, c, d, ..], count, .. } => {
-            let channels = if count <= 3 {
-                [a, b, c]
-            } else {
-                let black = d.clamp(0.0, 1.0);
-                [a, b, c].map(|ink| (1.0 - ink.clamp(0.0, 1.0)) * (1.0 - black))
-            };
-            let colour = Rgb(channels.map(byte));
+            let colour =
+                if count <= 3 { Rgb([a, b, c].map(byte)) } else { Rgb(cmyk_to_rgb(a, b, c, d)) };
             (Tint { colour, opacity: opacity.clamp(0.0, 1.0) }, true)
         }
     }

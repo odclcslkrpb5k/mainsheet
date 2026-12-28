@@ -1,5 +1,5 @@
 //! XPS packages: the input is the markup of a page and of a dictionary it may use, in a package that is right; or,
-//! if it begins as a zip file does, a whole package. Its pages are read and drawn, small. Never a panic, and never more
+//! if it begins as a zip file does, a whole package; or, if it begins as a picture does, that picture on a page. Its pages are read and drawn, small. Never a panic, and never more
 //! work than allowed.
 #![no_main]
 
@@ -16,7 +16,9 @@ const TYPES: &str = "<Types xmlns='http://schemas.openxmlformats.org/package/200
     <Default Extension='b' ContentType='application/vnd.ms-package.xps-fixeddocument+xml'/>\
     <Default Extension='c' ContentType='application/vnd.ms-package.xps-fixedpage+xml'/>\
     <Default Extension='d' ContentType='application/vnd.ms-package.xps-resourcedictionary+xml'/>\
-    <Default Extension='f' ContentType='application/vnd.ms-opentype'/></Types>";
+    <Default Extension='f' ContentType='application/vnd.ms-opentype'/>\
+    <Default Extension='j' ContentType='image/jpeg'/><Default Extension='p' ContentType='image/png'/>\
+    <Default Extension='t' ContentType='image/tiff'/></Types>";
 /// A font for its letters: `a.f`.
 const FONT: &[u8] = include_bytes!("../../fonts/liberation/LiberationSans-Regular.ttf");
 /// where the document starts,
@@ -28,6 +30,11 @@ const SEQUENCE: &str = "<FixedDocumentSequence xmlns='http://schemas.microsoft.c
 /// and its one page.
 const DOCUMENT: &str = "<FixedDocument xmlns='http://schemas.microsoft.com/xps/2005/06'>\
     <PageContent Source='a.c'/></FixedDocument>";
+
+/// A page painted with a picture: the whole of it, turned, and much smaller; `@` stands for its name.
+const PAINTED: &str = "<FixedPage xmlns='http://schemas.microsoft.com/xps/2005/06' xml:lang='und' Width='100' Height='200'>\
+    <Path Data='M 0,0 H 50 V 50 H 0 z'><Path.Fill><ImageBrush ImageSource='@' TileMode='FlipXY' Viewbox='0,0,16,16' Viewport='0,0,20,20' ViewboxUnits='Absolute' ViewportUnits='Absolute'/></Path.Fill></Path>\
+    <Path Data='M 0,0 H 50 V 50 H 0 z'><Path.Fill><ImageBrush ImageSource='@' TileMode='Tile' Viewbox='1,1,64,64' Viewport='0,0,4,4' Transform='1,1,-1,1,0,0' ViewboxUnits='Absolute' ViewportUnits='Absolute'/></Path.Fill></Path></FixedPage>";
 
 fn crc32(data: &[u8]) -> u32 {
     !data.iter().fold(u32::MAX, |c, &b| {
@@ -82,6 +89,20 @@ fn read(data: &[u8]) {
 fuzz_target!(|data: &[u8]| {
     if data.starts_with(b"PK") {
         return read(data);
+    }
+    let kinds: [(&[u8], &str); 4] =
+        [(b"\xFF\xD8", "a.j"), (b"\x89PNG", "a.p"), (b"II*\0", "a.t"), (b"MM\0*", "a.t")];
+    if let Some((_, name)) = kinds.iter().find(|(begins, _)| data.starts_with(begins)) {
+        let page = PAINTED.replace('@', name);
+        let parts: [(&str, &[u8]); 6] = [
+            ("[Content_Types].xml", TYPES.as_bytes()),
+            ("_rels/.rels", RELATIONSHIPS.as_bytes()),
+            ("a.a", SEQUENCE.as_bytes()),
+            ("a.b", DOCUMENT.as_bytes()),
+            ("a.c", page.as_bytes()),
+            (name, data),
+        ];
+        return read(&zip(&parts));
     }
     // A page, and behind a zero byte a dictionary.
     let at = data.iter().position(|&b| b == 0).unwrap_or(data.len());

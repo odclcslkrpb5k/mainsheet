@@ -293,10 +293,30 @@ that were thought of, a unit of work costs 0.1 to 0.9 ns, and no page of 32 MB t
 what the first tests did not reach: allowed flags, single values, part types; they do now.
 
 **X2 and most of X3 as built (2026-12-28).** `mainsheet-xps-page`, `mainsheet-xps-render` and the viewer `mainsheet-xps`; in the
-painter the strokes of §18.6, brushes, exact clips. Not yet: pictures, which wait for the codecs' next pin and are grey boxes; the
-dispatcher, the desktop entry, a release. Of 227 pages of ordinary files that need no picture 216 come out as MuPDF or libgxps draw
+painter the strokes of §18.6, brushes, exact clips. Of 227 pages of ordinary files that need no picture 216 come out as MuPDF or libgxps draw
 them, and the other 11 were looked at one by one: hinted letters, which Mainsheet never has, and edges. The first real files taught what
 no test file did: an Office document has a thousand masks on a page, each no larger than what it covers.
+
+**The rest of X3 as built (2026-12-28).** Pictures: JPEG, PNG and TIFF, which must be what the package says they are; resolution by EXIF,
+then JFIF, `pHYs` or TIFF's tags; the profile beside a picture before the one within, if it is of the kind we read (matrix and curves), else
+the colours as they are and a word in the title; ink by the table PDF uses. A JPEG is decoded no larger than it is shown. Pictures have an
+allowance of work apart, 2^31 units, for one ordinary page has 21 megapixels of small ones. Those that stand upright are painted a row at
+a time, at 40 ns a pixel instead of 250. **54 of Microsoft's 58 pages are like Microsoft's**, the same as the throwaway reader's; of 357
+pages of ordinary files 313 are like MuPDF or libgxps. A file of 96 pictures in every format, each beside a screenshot of how it should
+look, has three that differ: TIFFs of ink with an opacity (2), whose opacity our decoder does not give yet, and one of Huffman data that its
+author calls special. MuPDF puts a grey profile on samples already multiplied by their opacity, and is wrong on the same file.
+
+**The second outsider's review (2026-12-28), before the first release**, with a harness and the task to break its promises: 18 findings, 17
+proved by running. All are mended but one, which the standard asks for (M11.2: what a matrix presses flat is left out). The weightiest: glyphs that
+a font has not vanished without a word; brushes pressed flat painted nothing, where §18.7.1 wants the colour of all of them; a resource of
+many points used often was read again each time for free (5.5 s from 10 KB), and is now paid for by the length of its text wherever it is
+looked at; a cluster of four thousand million letters ended the helper; layers had no share of the memory, and have now. **One of them made
+a real document right**: a Microsoft paper has a brush whose part of the picture has no size, for which MuPDF paints a figure's label black
+and libgxps leaves the figure out. The worst page that was made now ends after 3 seconds, and none takes more than 600 MB.
+
+**Published attacks.** Three files that others published against readers of XPS (a working exploit of MuPDF 1.3, two crashes of libgxps) are in
+the hostile set, and eight families are written again from their descriptions as tests, up to those of December 2026. All are refused, or
+drawn as if nothing were the matter.
 
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,

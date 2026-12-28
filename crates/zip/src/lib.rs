@@ -20,7 +20,6 @@
 //! [`Archive::open`] checks all that without unpacking anything; [`Archive::read`] unpacks an entry
 //! and checks its size and checksum. All work is charged to the caller's meter before it is done.
 
-mod crc;
 mod directory;
 mod local;
 mod names;
@@ -210,7 +209,7 @@ impl<'a> Archive<'a> {
                 inflate(entry, meter)?
             }
         };
-        if crc::crc32(&data) != entry.crc {
+        if paranoid_inflate::crc32(&[&data]) != entry.crc {
             return Err(Error::Damaged("its checksum is another"));
         }
         Ok(data)
@@ -224,29 +223,31 @@ const BYTE_WORK: u64 = 4;
 /// Units for each byte of packed data.
 const PACKED_WORK: u64 = 4;
 
+/// The most bytes that one packed byte can come to: a match of 258 bytes takes two bits at least (RFC 1951).
+const MOST_RATIO: usize = 1032;
+
 fn inflate(entry: &Entry<'_>, meter: &mut Meter) -> Result<Vec<u8>, Error> {
-    let once = |input: &[u8], meter: &mut Meter| {
-        let mut used = 0;
-        let out = paranoid_inflate::inflate_metered(input, entry.size, meter.left(), &mut used);
-        // Never more than was left.
-        meter.spend(used.min(meter.left()))?;
-        match out.problem {
-            Some(paranoid_inflate::Error::WorkLimit) => Err(Error::WorkLimit),
-            Some(paranoid_inflate::Error::AllocationFailed) => Err(Error::OutOfMemory),
-            problem => Ok((out.data, problem)),
-        }
+    let how = paranoid_inflate::Raw {
+        limit: entry.size,
+        // A size that these bytes cannot come to is a lie: no memory is taken for it.
+        reserve: entry.size.min(entry.packed.len().saturating_mul(MOST_RATIO)),
+        max_work: meter.left(),
     };
-    let (data, problem) = once(entry.packed, meter)?;
-    if problem.is_some() || data.len() != entry.size {
-        return Err(Error::Damaged("its packed data"));
+    let mut work = 0;
+    let (out, used) = paranoid_inflate::inflate_used(entry.packed, how, &mut work);
+    // Never more than was left.
+    meter.spend(work.min(meter.left()))?;
+    match out.problem {
+        None if out.data.len() != entry.size => Err(Error::Damaged("its packed data")),
+        // The packed data ends where the entry does.
+        None if used != entry.packed.len() => {
+            Err(Error::Damaged("something lies behind its packed data"))
+        }
+        None => Ok(out.data),
+        Some(paranoid_inflate::Error::WorkLimit) => Err(Error::WorkLimit),
+        Some(paranoid_inflate::Error::AllocationFailed) => Err(Error::OutOfMemory),
+        Some(_) => Err(Error::Damaged("its packed data")),
     }
-    // Whether the packed data ends where the entry does: without its last byte it must be cut short. (Asked of
-    // paranoid-codecs, 2026-12-28: to be told where the data ended.)
-    let shorter = entry.packed.split_last().map_or(&[][..], |(_, rest)| rest);
-    if once(shorter, meter)?.1.is_none() {
-        return Err(Error::Damaged("something lies behind its packed data"));
-    }
-    Ok(data)
 }
 
 /// Whether packed data ends with the last of these bytes, and unpacks to no more than so many.

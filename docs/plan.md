@@ -103,6 +103,10 @@ the installer prints the command.
 | `mainsheet-ps-run` | The confined program that runs a PostScript document, page by page | yes |
 | `mainsheet-ps` | The PostScript viewer: the shared viewer, that program, and the PDF render helper | — |
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
+| `mainsheet-zip` | Zip files with one meaning only (`plan-xps.md` §5) | yes |
+| `mainsheet-xps-syntax` | The package of an XPS document, its markup checked against the schema, values | yes |
+| `mainsheet-xps-page` | Draws the pages of XPS | yes |
+| `mainsheet-xps`, `mainsheet-xps-render` | The two XPS binaries | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 
 **Images (M5).** `mainsheet-pdf-interp` reads an image's samples, decode array, colour space

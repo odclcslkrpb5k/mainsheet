@@ -76,13 +76,16 @@ mainsheet-zip = { path = "crates/zip" }
 # The family's GUI toolkit (owner, 2026-12-24), for the program that asks for a password and nothing
 # else: it brings a font reader and image decoders, which stay out of the viewers (docs/dependencies.md).
 # It takes its codecs from the same commit as ours.
-paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "1e4f716134334d1303a7974880def1008ceb9035" }
-paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
-paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
-paranoid-brotli = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
-paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
-paranoid-ccitt = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
-paranoid-xml = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "25079f94a9bb3c70c3bc21ff2695e0fcd61931b6" }
+paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "9396d65d913a5cea33aeddd77f9606a0a4f808e9" }
+paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-png = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-tiff = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-pixels = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-brotli = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-ccitt = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
+paranoid-xml = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "8258f4171a09babaa50c18f72eb9f79a8a22bcb1" }
 # The one run-time third-party crate: X11 for the display crate only (docs/dependencies.md).
 x11rb = { version = "=0.14.0", default-features = false, features = ["shm", "render"] }
 # Tests only: property tests for every parser (TS-16).

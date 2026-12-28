@@ -190,18 +190,7 @@ impl Profile {
             }
         };
         let linear = solve(SRGB_TO_D50, xyz);
-        linear.map(|c| {
-            let encoded = srgb_oetf(c.clamp(0.0, 1.0));
-            let scaled = (encoded * 255.0).round();
-            #[expect(
-                clippy::as_conversions,
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a rounded value within 0..=255"
-            )]
-            let byte = scaled as u8;
-            byte
-        })
+        linear.map(srgb_byte)
     }
 
     /// A colour's components (0 to 1) to sRGB bytes, as `PDFium` gives a fill colour to lcms2:
@@ -222,6 +211,75 @@ impl Profile {
         }
         self.to_srgb(&device)
     }
+}
+
+/// Steps of linear light in [`Quick`]'s table: 2^14, so that one is at most a fifth of a level, in the darkest colours.
+const LIGHT_STEPS: usize = 1 << 14;
+
+/// A [`Profile`] worked out for whole pictures: each byte's share of the three linear lights, and each light's byte. Its
+/// colours are those of [`Profile::to_srgb`] or one level from them.
+#[derive(Debug, Clone)]
+pub struct Quick {
+    /// For each channel and byte, how much red, green and blue light it gives, in steps.
+    shares: Box<[[[f32; 3]; 256]; 3]>,
+    bytes: Vec<u8>,
+}
+
+impl Quick {
+    /// `None` for a grey profile, for which a table of 256 greys does.
+    #[must_use]
+    pub fn new(profile: &Profile) -> Option<Self> {
+        let Model::Rgb { colorants, curves } = &profile.0 else { return None };
+        let mut shares = Box::new([[[0.0; 3]; 256]; 3]);
+        for ((share, colorant), curve) in shares.iter_mut().zip(colorants).zip(&**curves) {
+            for (value, share) in (0u8..=u8::MAX).zip(share) {
+                let light = curve.apply(f32::from(value) / 255.0);
+                *share =
+                    solve(SRGB_TO_D50, colorant.map(|part| part * light)).map(|part| part * STEPS);
+            }
+        }
+        let steps = u16::try_from(LIGHT_STEPS).unwrap_or(u16::MAX);
+        let bytes = (0..=steps).map(|step| srgb_byte(f32::from(step) / STEPS)).collect();
+        Some(Self { shares, bytes })
+    }
+
+    #[must_use]
+    pub fn to_srgb(&self, device: [u8; 3]) -> [u8; 3] {
+        // Half a step, so that cutting off rounds.
+        let mut light = [0.5f32; 3];
+        for (share, value) in self.shares.iter().zip(device) {
+            let share = share.get(usize::from(value)).copied().unwrap_or_default();
+            for (sum, part) in light.iter_mut().zip(share) {
+                *sum += part;
+            }
+        }
+        light.map(|light| {
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "0 to the number of steps, as just seen to; a number that is none becomes 0"
+            )]
+            let step = light.clamp(0.0, STEPS) as usize;
+            self.bytes.get(step).copied().unwrap_or(u8::MAX)
+        })
+    }
+}
+
+/// [`LIGHT_STEPS`] as a float.
+const STEPS: f32 = 16_384.0;
+
+/// Linear light, 0 to 1, as a byte of sRGB.
+fn srgb_byte(light: f32) -> u8 {
+    let scaled = (srgb_oetf(light.clamp(0.0, 1.0)) * 255.0).round();
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a rounded value within 0..=255"
+    )]
+    let byte = scaled as u8;
+    byte
 }
 
 /// The sRGB transfer curve, linear to encoded (IEC 61966-2-1).

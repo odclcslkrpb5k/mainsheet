@@ -332,6 +332,9 @@ payloads-7aec1be297b16f48.bin	ps-exploit	open: failed: there is no page to show:
 payloads-a07b7802d6dd11c1.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
 payloads-e38d10007a5250ab.bin	ps-exploit	open: failed: there is no page to show: the program stopped at an error: undefined
 ghostinthepdf-2529c0984e36e768.bin	ps-exploit	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
+exploit-db-31090.bin	exploit	summary: 0 ok, 1 failed, 0 poisoned, 0 not checked, 0 respawns
+libgxps-cve-2018-10733.bin	crash-repro	summary: 0 ok, 1 failed, 0 poisoned, 0 not checked, 0 respawns
+libgxps-cve-2018-10767.bin	crash-repro	open: refused: the file could be read as another document too, and is not shown
 mb-03121ce6f07e608a.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-03535f35b4fe2880.zip	malware:-	summary: 1 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns
 mb-06328e27d906ef06.zip	malware:-	summary: 2 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The programs that a release has besides the dispatcher (bin/mainsheet), one a line: the one list, for the gate's stamp,
+# tools/release-files and tools/test-install.
+#
+#   tools/programs trusted    those that face the user: the viewers, and the one that asks for a password
+#   tools/programs confined   those that face the document; built as static musl (docs/plan.md §7)
+set -euo pipefail
+case ${1:-} in
+  trusted) printf '%s\n' mainsheet-pdf mainsheet-ps mainsheet-xps mainsheet-ask ;;
+  confined) printf '%s\n' mainsheet-pdf-render mainsheet-ps-run mainsheet-xps-render ;;
+  *) printf 'usage: tools/programs trusted|confined\n' >&2; exit 2 ;;
+esac

@@ -24,6 +24,13 @@ sources=(
   "ghostinthepdf|neex/ghostinthepdf|e7ff1963b86f262a12f411c79dfdd7f32132021f|*.ps|ps-exploit|CVE-2017-8291"
 )
 
+# Files that their finders put somewhere else: URL|name|class and note.
+singles=(
+  "https://gitlab.com/exploit-database/exploitdb-bin-sploits/-/raw/main/bin-sploits/31090.xps|exploit-db-31090|exploit CVE-2014-2013 (MuPDF 1.3): code execution by a colour of many channels"
+  "https://bugzilla.redhat.com/attachment.cgi?id=1431033|libgxps-cve-2018-10733|crash-repro CVE-2018-10733 (libgxps): over-read of a font"
+  "https://bugzilla.redhat.com/attachment.cgi?id=1431678|libgxps-cve-2018-10767|crash-repro CVE-2018-10767 (libgxps): over-read of a picture"
+)
+
 {
   printf '# Known-hostile documents (docs/plan.md, verification): written by tools/hostile-manifest,\n'
   printf '# fetched by tools/corpus-fetch --hostile into .cache/hostile/, judged by tools/hostile-check.\n'
@@ -61,6 +68,12 @@ for entry in "${sources[@]}"; do
     url="https://raw.githubusercontent.com/$repo/$commit/$(jq -rn --arg p "$path" '$p | @uri' | sed 's/%2F/\//g')"
     printf '%s\t%s\t%s-%s.bin\t%s\t%s %s\n' "$sum" "$size" "$name" "${sum:0:16}" "$url" "$kind" "$path"
   done | LC_ALL=C sort -t$'\t' -k3,3 -u >>"$out.new"
+done
+printf '# singles: attacks on readers of XPS, as their finders published them\n' >>"$out.new"
+for entry in "${singles[@]}"; do
+  IFS='|' read -r url name kind <<<"$entry"
+  curl -fsSL --proto '=https' --tlsv1.2 --max-time 300 -o "$src/$name" "$url"
+  printf '%s\t%s\t%s.bin\t%s\t%s\n' "$(sha256sum <"$src/$name" | cut -c1-64)" "$(stat -c %s "$src/$name")" "$name" "$url" "$kind" >>"$out.new"
 done
 mv "$out.new" "$out"
 printf 'hostile-manifest: %s documents in %s\n' "$(grep -vc '^#' "$out")" "$out"

@@ -4,7 +4,7 @@
 
 use mainsheet_raster::{
     Along, Brush, Budget, Channels, Clip, Exhausted, FillRule, Gradient, Ink, Path, Picture,
-    Pixmap, Point, Repeat, Rgb, Spread, Tiles, Transform, Within, paint_with,
+    Pixmap, Point, Repeat, Rgb, Samples, Spread, Tiles, Transform, Within, paint_with,
 };
 
 const RED: Channels = [1.0, 0.0, 0.0, 1.0];
@@ -185,16 +185,17 @@ fn a_line_without_length_is_past_its_end() {
 
 /// Four pixels in a row: black, grey of a third, grey of two thirds, white.
 fn four() -> Picture {
-    Picture::new(4, 1, [0, 85, 170, 255].map(|v| [v, v, v, 255]).to_vec()).unwrap()
+    Picture::new(4, 1, Samples::Grey, vec![0, 85, 170, 255]).unwrap()
 }
 
 /// The greys of a strip painted with the four pixels, each as large as one of the strip's.
 fn tiled(width: u32, moved: f64, scale: f64, repeat: (Repeat, bool)) -> Vec<u8> {
-    let picture = four();
+    let mut picture = four();
     let to_device = Transform::new(scale, 0.0, 0.0, 1.0, moved, 0.0);
     let whole = [0.0, 0.0, 4.0, 1.0];
     let tiles =
-        Tiles::new(&picture, whole, whole, repeat, &to_device, &mut Budget::new(1 << 20)).unwrap();
+        Tiles::new(&mut picture, whole, whole, repeat, &to_device, &mut Budget::new(1 << 20))
+            .unwrap();
     let pixmap = strip(width, Brush::Tiles(&tiles), &to_device);
     row(&pixmap, 0).iter().map(|c| *c.first().unwrap()).collect()
 }
@@ -227,34 +228,40 @@ fn between_pixels_a_picture_is_smooth() {
 #[test]
 fn made_smaller_a_picture_is_averaged() {
     // A chessboard whose fields are pixels, at a sixteenth of its size: grey everywhere, whatever pixel is looked at.
-    let data = (0..64 * 64)
-        .map(|i| if (i / 64 + i % 64) % 2 == 0 { [255; 4] } else { [0, 0, 0, 255] })
-        .collect();
-    let picture = Picture::new(64, 64, data).unwrap();
+    let data = (0..64 * 64).map(|i| if (i / 64 + i % 64) % 2 == 0 { 255 } else { 0 }).collect();
+    let mut picture = Picture::new(64, 64, Samples::Grey, data).unwrap();
     let to_device = Transform::new(1.0 / 16.0, 0.0, 0.0, 1.0 / 16.0, 0.0, 0.0);
     let whole = [0.0, 0.0, 64.0, 64.0];
     let mut budget = Budget::new(1 << 20);
     let tiles =
-        Tiles::new(&picture, whole, whole, (Repeat::None, false), &to_device, &mut budget).unwrap();
+        Tiles::new(&mut picture, whole, whole, (Repeat::None, false), &to_device, &mut budget)
+            .unwrap();
     let pixmap = strip(4, Brush::Tiles(&tiles), &to_device);
     assert_eq!(row(&pixmap, 0), [[128; 3]; 4]);
     // Every pixel of it was looked at, and that was charged.
     assert!(budget.remaining() < (1 << 20) - 64 * 64, "{}", budget.remaining());
     let few = Tiles::new(
-        &picture,
+        &mut picture,
         whole,
         whole,
         (Repeat::None, false),
         &to_device,
         &mut Budget::new(4000),
     );
+    // The smaller copies are kept, so that the second time costs no more than a look.
+    assert!(few.is_ok());
+    assert_eq!(picture.bytes(), 64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4);
+    let mut picture = Picture::new(64, 64, Samples::Grey, vec![0; 64 * 64]).unwrap();
+    let mut budget = Budget::new(4000);
+    let how = (Repeat::None, false);
+    let few = Tiles::new(&mut picture, whole, whole, how, &to_device, &mut budget);
     assert_eq!(few.err(), Some(Exhausted));
     // An odd side: three black and two white, at a fifth, are two fifths of white. The last one is half a pair.
-    let five = Picture::new(5, 1, [0, 0, 0, 255, 255].map(|v| [v, v, v, 255]).to_vec()).unwrap();
+    let mut five = Picture::new(5, 1, Samples::Grey, vec![0, 0, 0, 255, 255]).unwrap();
     let to_device = Transform::new(0.2, 0.0, 0.0, 1.0, 0.0, 0.0);
     let whole = [0.0, 0.0, 5.0, 1.0];
     let tiles = Tiles::new(
-        &five,
+        &mut five,
         whole,
         whole,
         (Repeat::Tile, true),
@@ -268,12 +275,12 @@ fn made_smaller_a_picture_is_averaged() {
 
 #[test]
 fn a_part_of_a_picture_may_be_all_or_more() {
-    let picture = four();
-    let with = |viewbox: [f64; 4]| {
+    let mut picture = four();
+    let mut with = |viewbox: [f64; 4]| {
         let viewport = [0.0, 0.0, 4.0, 1.0];
         let how = (Repeat::Tile, false);
         let tiles = Tiles::new(
-            &picture,
+            &mut picture,
             viewbox,
             viewport,
             how,
@@ -295,11 +302,11 @@ fn a_part_of_a_picture_may_be_all_or_more() {
 #[test]
 fn what_is_not_there_does_not_colour_its_neighbours() {
     // Red, and beside it nothing at all, whose colour is written as black: between them fainter red, and not darker.
-    let picture = Picture::new(2, 1, vec![[255, 0, 0, 255], [0; 4]]).unwrap();
+    let mut picture = Picture::new(2, 1, Samples::Rgba, vec![255, 0, 0, 255, 0, 0, 0, 0]).unwrap();
     let whole = [0.0, 0.0, 2.0, 1.0];
     let to_device = Transform::new(1.0, 0.0, 0.0, 1.0, -0.5, 0.0);
     let tiles = Tiles::new(
-        &picture,
+        &mut picture,
         whole,
         whole,
         (Repeat::None, false),
@@ -314,10 +321,39 @@ fn what_is_not_there_does_not_colour_its_neighbours() {
 }
 
 #[test]
+fn every_kind_of_samples_shows_the_same() {
+    // Two pixels, each kind in its own bytes: a grey, and one half of it through which the paper is seen.
+    let shown = |samples, data: &[u8]| {
+        let mut picture = Picture::new(2, 1, samples, data.to_vec()).unwrap();
+        let whole = [0.0, 0.0, 2.0, 1.0];
+        let how = (Repeat::None, false);
+        // As it is, and at half its size.
+        [1.0, 0.5].map(|scale| {
+            let to_device = Transform::new(scale, 0.0, 0.0, 1.0, 0.0, 0.0);
+            let mut budget = Budget::new(1 << 20);
+            let tiles =
+                Tiles::new(&mut picture, whole, whole, how, &to_device, &mut budget).unwrap();
+            row(&strip(2, Brush::Tiles(&tiles), &to_device), 0)
+        })
+    };
+    let grey = |v: u8| [v; 3];
+    let whole = [vec![grey(100), grey(200)], vec![grey(150), grey(255)]];
+    assert_eq!(shown(Samples::Grey, &[100, 200]), whole);
+    assert_eq!(shown(Samples::Rgb, &[100, 100, 100, 200, 200, 200]), whole);
+    assert_eq!(shown(Samples::GreyAlpha, &[100, 255, 200, 255]), whole);
+    assert_eq!(shown(Samples::Rgba, &[100, 100, 100, 255, 200, 200, 200, 255]), whole);
+    // 51 of 255 is a fifth: a fifth of black over white.
+    let [first, _] = shown(Samples::GreyAlpha, &[100, 255, 0, 51]);
+    assert_eq!(first, [grey(100), grey(204)]);
+    let [first, _] = shown(Samples::Rgba, &[100, 100, 100, 255, 0, 0, 0, 51]);
+    assert_eq!(first, [grey(100), grey(204)]);
+}
+
+#[test]
 fn pictures_have_as_many_pixels_as_they_say() {
-    assert!(Picture::new(2, 2, vec![[0; 4]; 3]).is_none());
-    assert!(Picture::new(0, 0, vec![]).is_none());
-    assert!(Picture::new(u32::MAX, u32::MAX, vec![[0; 4]]).is_none());
+    assert!(Picture::new(2, 2, Samples::Rgb, vec![0; 11]).is_none());
+    assert!(Picture::new(0, 0, Samples::Grey, vec![]).is_none());
+    assert!(Picture::new(u32::MAX, u32::MAX, Samples::Rgba, vec![0; 4]).is_none());
     let mut layer = Pixmap::transparent(2, 1).unwrap();
     let within = [Brush::Plain(Rgb([10, 20, 30]))];
     let mut half = Path::new();
@@ -341,4 +377,78 @@ fn a_brush_pressed_flat_paints_nothing() {
     let mut budget = Budget::new(20_000);
     let result = paint(&mut pixmap, Brush::Gradient(&gradient), &Transform::IDENTITY, &mut budget);
     assert_eq!(result, Err(Exhausted));
+}
+
+#[test]
+fn a_picture_is_the_same_painted_whole_or_pixel_by_pixel() {
+    // What is painted in one go is made a row at a time, and what is one pixel by itself.
+    const SIDE: u32 = 24;
+    let data = |count: u32| -> Vec<u8> {
+        (0..SIDE * SIDE * count).map(|i| u8::try_from(i * 7919 / 13 % 256).unwrap()).collect()
+    };
+    let all = f64::from(SIDE);
+    let (as_it_is, larger, smaller) = (
+        Transform::new(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        Transform::new(1.7, 0.0, 0.0, 2.3, 3.4, -5.2),
+        Transform::new(0.6, 0.0, 0.0, 0.4, 2.2, 1.9),
+    );
+    let mirrored = Transform::new(-0.9, 0.0, 0.0, 1.1, 20.0, 0.5);
+    let far_smaller = Transform::new(0.2, 0.0, 0.0, 0.7, 0.3, 0.3);
+    let both = Repeat::Flip { across: true, down: true };
+    for (samples, count) in
+        [(Samples::Grey, 1), (Samples::GreyAlpha, 2), (Samples::Rgb, 3), (Samples::Rgba, 4)]
+    {
+        for to_device in [as_it_is, larger, smaller, mirrored, far_smaller] {
+            for (repeat, viewbox) in [
+                (Repeat::None, [0.0, 0.0, all, all]),
+                (Repeat::Tile, [3.0, 2.0, 11.0, 13.0]),
+                (both, [-4.0, 5.0, all, 30.0]),
+            ] {
+                let mut picture = Picture::new(SIDE, SIDE, samples, data(count)).unwrap();
+                let viewport = [1.0, 2.0, 15.0, 17.0];
+                let how = (repeat, false);
+                let mut budget = Budget::new(1 << 30);
+                let tiles =
+                    Tiles::new(&mut picture, viewbox, viewport, how, &to_device, &mut budget)
+                        .unwrap();
+                let mut paint = |pixmap: &mut Pixmap, [x, y, wide, high]: [f64; 4]| {
+                    let mut path = Path::new();
+                    path.rect(x, y, wide, high);
+                    let ctm = Transform::IDENTITY;
+                    let within = Within::Fill { path: &path, ctm: &ctm, rule: FillRule::NonZero };
+                    let brush = (Brush::Tiles(&tiles), &to_device);
+                    paint_with(pixmap, &within, brush, Ink::PLAIN, &Clip::none(), &mut budget)
+                        .unwrap();
+                };
+                let mut whole = Pixmap::new(SIDE, SIDE, Rgb::WHITE).unwrap();
+                paint(&mut whole, [0.0, 0.0, all, all]);
+                let mut single = Pixmap::new(SIDE, SIDE, Rgb::WHITE).unwrap();
+                for y in 0..SIDE {
+                    for x in 0..SIDE {
+                        paint(&mut single, [x.into(), y.into(), 1.0, 1.0]);
+                    }
+                }
+                let near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 1;
+                assert!(
+                    whole.data().iter().zip(single.data()).all(near),
+                    "{samples:?} {to_device:?} {repeat:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn what_lies_beside_a_part_of_a_picture_does_not_show() {
+    // The left half is black, the right half white; of the left half a tile is made much smaller than a pixel.
+    let data = (0..64 * 64).map(|i| if i % 64 < 32 { 0 } else { 255 }).collect();
+    let mut picture = Picture::new(64, 64, Samples::Grey, data).unwrap();
+    let (part, place) = ([0.0, 0.0, 32.0, 32.0], [0.0, 0.0, 0.25, 0.25]);
+    let how = (Repeat::Tile, false);
+    let mut budget = Budget::new(1 << 20);
+    let tiles =
+        Tiles::new(&mut picture, part, place, how, &Transform::IDENTITY, &mut budget).unwrap();
+    let [darkest, ..] =
+        *row(&strip(3, Brush::Tiles(&tiles), &Transform::IDENTITY), 0).get(1).unwrap();
+    assert!(darkest < 20, "{darkest}");
 }

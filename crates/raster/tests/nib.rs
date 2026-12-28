@@ -240,16 +240,19 @@ fn curves_are_joined_smoothly() {
 #[test]
 fn work_is_bounded() {
     let long = path(&[Some((-1e9, 50.0)), Some((1e9, 50.0))]);
-    let parts = [Stretch { path: &long, starts: true, ends: true }];
+    let across = path(&[Some((0.0, 50.0)), Some((100.0, 50.0))]);
     let mut pixmap = Pixmap::new(SIZE, SIZE, Rgb::WHITE).unwrap();
-    let mut with = |dashes: Vec<f64>| {
+    let mut with = |line: &Path, count: usize, dashes: Vec<f64>| {
+        let parts = vec![Stretch { path: line, starts: true, ends: true }; count];
         let nib = Nib { dashes, ..nib(1.0) };
         let within = Within::Stroke { parts: &parts, ctm: &Transform::IDENTITY, nib: &nib };
         paint(&mut pixmap, &within, &mut Budget::new(1 << 20))
     };
-    assert_eq!(with(vec![0.1, 0.1]), Err(Exhausted));
+    assert_eq!(with(&across, 1000, vec![0.1, 0.1]), Err(Exhausted));
+    // Dashes that are not on the page are not gone through, however many they are.
+    assert_eq!(with(&long, 1, vec![0.1, 0.1]), Ok(()));
     // Too fine to see: a line without gaps, at once.
-    assert_eq!(with(vec![0.01, 0.01]), Ok(()));
+    assert_eq!(with(&across, 1000, vec![0.01, 0.01]), Ok(()));
 }
 
 #[test]

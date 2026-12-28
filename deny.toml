@@ -64,4 +64,6 @@ unknown-git = "deny"
 allow-git = [
     "https://github.com/odclcslkrpb5k/paranoid-codecs",
     "https://github.com/odclcslkrpb5k/paranoid-ui",
+    # Through paranoid-ui, whose file dialog mounts drives with it.
+    "https://github.com/odclcslkrpb5k/paranoid-dbus",
 ]

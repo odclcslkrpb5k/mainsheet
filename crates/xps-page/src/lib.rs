@@ -20,8 +20,10 @@
 
 mod brushes;
 mod colour;
+mod directory;
 mod fonts;
 mod paint;
+mod pictures;
 mod shapes;
 mod text;
 
@@ -31,6 +33,7 @@ use std::fmt;
 use fonts::Fonts;
 use mainsheet_raster::{Budget, Pixmap, Transform};
 use mainsheet_xps_syntax::{Attribute, Meter, Package, Page, values};
+use pictures::Pictures;
 
 pub use mainsheet_xps_syntax::{Error as SyntaxError, ZipError};
 
@@ -42,10 +45,15 @@ const POINTS_PER_INCH: f64 = 72.0;
 /// Work allowed for opening a document, in units of about a nanosecond. The largest file of the corpus takes 40 million.
 const OPEN_WORK: u64 = 1 << 32;
 /// Work allowed for reading a page: its markup, whose limit is 32 MB, takes a third of it at most.
-const READ_WORK: u64 = 1 << 31;
+const PAGE_WORK: u64 = 1 << 31;
+/// Units of work for each byte of a value that is read from its text, whenever it is.
+pub(crate) const READ_WORK: usize = 8;
 /// Work allowed for drawing a page, and more for each of its pixels, as for PDF (docs/plan.md §5).
 pub const DRAW_WORK: u64 = 1 << 29;
 const PIXEL_WORK: u64 = 64;
+/// Work allowed for decoding the pictures of a page. One of the corpus has 21 megapixels of small ones, which are counted as
+/// a quarter of this.
+const PICTURE_WORK: u64 = 1 << 31;
 
 /// Why a page is not drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +114,7 @@ pub struct Features {
     pub image: bool,
     /// The same for one in JPEG XR, which is known and not read.
     pub jpeg_xr: bool,
-    /// A colour by a profile, which is taken by the number of its channels.
+    /// A colour or a picture by a profile that is not used: it is taken by the number of its channels.
     pub special_colour: bool,
 }
 
@@ -135,6 +143,7 @@ pub struct Document<'a> {
     /// The page read last: its size is asked for, and then its picture.
     read: RefCell<Option<(usize, Page)>>,
     fonts: RefCell<Fonts>,
+    pictures: RefCell<Pictures>,
 }
 
 impl<'a> Document<'a> {
@@ -144,7 +153,12 @@ impl<'a> Document<'a> {
     /// Whatever is wrong with the file as a whole.
     pub fn open(data: &'a [u8]) -> Result<Self, SyntaxError> {
         let package = Package::open(data, &mut Meter::new(OPEN_WORK))?;
-        Ok(Self { package, read: RefCell::new(None), fonts: RefCell::default() })
+        Ok(Self {
+            package,
+            read: RefCell::new(None),
+            fonts: RefCell::default(),
+            pictures: RefCell::default(),
+        })
     }
 
     #[must_use]
@@ -178,7 +192,7 @@ impl<'a> Document<'a> {
     /// Any [`Error`]: the page is read for it.
     pub fn size(&self, number: usize) -> Result<(f64, f64), Error> {
         let points = POINTS_PER_INCH / UNITS_PER_INCH;
-        self.with_page(number, &mut Meter::new(READ_WORK), |page, _| {
+        self.with_page(number, &mut Meter::new(PAGE_WORK), |page, _| {
             size_of(page).map(|(width, height)| (width * points, height * points))
         })
     }
@@ -207,14 +221,21 @@ impl<'a> Document<'a> {
         }
         let pixels = u64::from(viewport.width).saturating_mul(viewport.height.into());
         let allowed = work.saturating_add(pixels.saturating_mul(PIXEL_WORK));
-        let mut meter = Meter::new(READ_WORK);
+        let mut meter = Meter::new(PAGE_WORK);
         let scale = dpi / UNITS_PER_INCH;
         let to_device =
             Transform::new(scale, 0.0, 0.0, scale, -f64::from(viewport.x), -f64::from(viewport.y));
         self.with_page(number, &mut meter, |page, meter| {
             let mut fonts = self.fonts.try_borrow_mut().map_err(|_e| Error::OutOfMemory)?;
+            let mut pictures = self.pictures.try_borrow_mut().map_err(|_e| Error::OutOfMemory)?;
             let budget = Budget::new(allowed);
-            let source = paint::Source { package: &self.package, page, fonts: &mut fonts };
+            let source = paint::Source {
+                package: &self.package,
+                page,
+                fonts: &mut fonts,
+                pictures: &mut pictures,
+                decoding: Budget::new(PICTURE_WORK.min(allowed.saturating_mul(4))),
+            };
             let mut rendered = paint::page(source, &to_device, viewport, budget)?;
             rendered.work = rendered.work.saturating_add(meter.used());
             Ok(rendered)
