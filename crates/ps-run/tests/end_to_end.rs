@@ -10,6 +10,7 @@ use mainsheet_viewer::{Deadlines, Spec, check, find, render_png, select};
 fn spec() -> Spec {
     let runner = PathBuf::from(env!("CARGO_BIN_EXE_mainsheet-ps-run"));
     Spec {
+        format: "PostScript",
         program: runner.with_file_name("mainsheet-pdf-render"),
         runner: Some(runner),
         arena_mib: 256,

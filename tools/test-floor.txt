@@ -16,6 +16,7 @@ mainsheet-filters::memory 1
 mainsheet-font::cff 31
 mainsheet-font::encoding 2
 mainsheet-font::fuel 2
+mainsheet-font::opentype 7
 mainsheet-font::truetype 30
 mainsheet-font::type1 23
 mainsheet-ipc::frames 14
@@ -61,6 +62,8 @@ mainsheet-ps-lang::pages 13
 mainsheet-ps-page::page 16
 mainsheet-ps-run::end_to_end 6
 mainsheet-ps-run::run 4
+mainsheet-raster::brush 13
+mainsheet-raster::nib 11
 mainsheet-raster::outline 5
 mainsheet-raster::raster 55
 mainsheet-red-helper::supervision 18
@@ -68,6 +71,8 @@ mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4
 mainsheet-viewer::view 30
+mainsheet-xps-page::draw 16
+mainsheet-xps-render::end_to_end 2
 mainsheet-xps-syntax::hostile 12
 mainsheet-xps-syntax::packages 10
 mainsheet-xps-syntax::pages 14

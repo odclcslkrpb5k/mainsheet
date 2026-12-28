@@ -24,7 +24,7 @@ mod package;
 mod schema;
 pub mod values;
 
-pub use mainsheet_zip::Meter;
+pub use mainsheet_zip::{Error as ZipError, Meter};
 pub use markup::{NodeId, Tree, Value};
 pub use names::resolve;
 pub use package::{Kind, Package, Page, PartId};

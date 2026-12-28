@@ -25,12 +25,14 @@
 //! - a point that is not finite drops the path it belongs to.
 
 mod blend;
+mod brush;
 mod canvas;
 mod coverage;
 mod flatten;
 mod geom;
 mod image;
 mod layer;
+mod nib;
 mod num;
 mod outline;
 mod path;
@@ -38,10 +40,14 @@ mod shade;
 mod stroke;
 
 pub use blend::{Blend, Ink};
+pub use brush::{
+    Along, Brush, Channels, Gradient, Picture, Repeat, Spread, Tiles, Within, paint_with,
+};
 pub use canvas::{Clip, Group, Pixmap, Rgb};
 pub use geom::{Point, Transform};
 pub use image::{Image, PlacedImage, clip_to_image, draw_image, gridfit, visible_unit};
 pub use layer::{Area, clip_to_mask, paint_group, paint_layer, place_layer, visible_area};
+pub use nib::{End, Nib, Stretch};
 pub use outline::{contains, flattened, intersection, stroked};
 pub use path::{Path, Segment};
 pub use shade::{Inside, Mesh, Vertex, paint_shaded};
@@ -186,13 +192,35 @@ impl Clip {
         let spans = raster.sweep(rule, budget)?;
         self.intersect_spans(width, height, &spans, budget)
     }
+
+    /// This clip narrowed by the inside of `path`, whose edge covers pixels in part whatever its form, as the edge
+    /// of a shape that is painted does. ([`Clip::intersect_path`] is PDF's, and grows rectangles to whole pixels.)
+    ///
+    /// # Errors
+    /// [`Exhausted`] when the budget runs out.
+    pub fn intersect_shape(
+        &self,
+        (width, height): (u32, u32),
+        path: &Path,
+        ctm: &Transform,
+        rule: FillRule,
+        budget: &mut Budget,
+    ) -> Result<Self, Exhausted> {
+        budget.spend(1)?;
+        if let Some(area) = whole_pixels(path, ctm, width, height) {
+            return self.intersect_box(width, height, area, budget);
+        }
+        let mut raster = Rasterizer::new(width, height, self.bounds());
+        flatten::fill_edges(path, ctm, &mut raster, budget)?;
+        let spans = raster.sweep(rule, budget)?;
+        self.intersect_spans(width, height, &spans, budget)
+    }
 }
 
-/// The whole pixels `path` touches, if it is one rectangle whose sides stay parallel to the
-/// device's axes under `ctm` (as `re` gives under any page rotation), however many points its
-/// sides are written with: see [`Ring`]. Its edges are taken in
-/// single precision, as `PDFium` has them, so that a rounding error does not touch a pixel more.
-pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
+/// The sides of `path` in device pixels, left, right, top and bottom, if it is one rectangle whose sides stay parallel
+/// to the device's axes under `ctm` (as `re` gives under any page rotation), however many points its
+/// sides are written with: see [`Ring`].
+fn device_sides(path: &Path, ctm: &Transform) -> Option<[f64; 4]> {
     if !path.is_finite() {
         return None;
     }
@@ -210,13 +238,37 @@ pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
     if !alternating || !corners.iter().all(|p| p.is_finite()) {
         return None;
     }
-    let side = |[a, b, c, d]: [f64; 4]| {
-        let (lo, hi) = (a.min(b).min(c).min(d), a.max(b).max(c).max(d));
-        let single = |v: f64| f64::from(num::narrow(v));
+    let side = |[a, b, c, d]: [f64; 4]| (a.min(b).min(c).min(d), a.max(b).max(c).max(d));
+    let ((x0, x1), (y0, y1)) = (side(corners.map(|p| p.x)), side(corners.map(|p| p.y)));
+    Some([x0, x1, y0, y1])
+}
+
+/// The whole pixels `path` touches, if it is one rectangle ([`device_sides`]). Its edges are taken in
+/// single precision, as `PDFium` has them, so that a rounding error does not touch a pixel more.
+pub(crate) fn device_rect(path: &Path, ctm: &Transform) -> Option<PixelBox> {
+    let [x0, x1, y0, y1] = device_sides(path, ctm)?;
+    let single = |v: f64| f64::from(num::narrow(v));
+    let side = |lo: f64, hi: f64| {
         // A rectangle of no width touches nothing.
         if lo < hi { (floor_i32(single(lo)), floor_i32(single(hi).ceil())) } else { (0, 0) }
     };
-    let ((x0, x1), (y0, y1)) = (side(corners.map(|p| p.x)), side(corners.map(|p| p.y)));
+    let ((x0, x1), (y0, y1)) = (side(x0, x1), side(y0, y1));
+    Some(PixelBox { x0, y0, x1, y1 })
+}
+
+/// How far from a whole pixel an edge may lie and still be taken for one: no channel's value can tell.
+const NO_PART: f64 = 1.0 / 512.0;
+
+/// The pixels of a device of this size that `path` covers, if it is a rectangle that covers none in part.
+fn whole_pixels(path: &Path, ctm: &Transform, width: u32, height: u32) -> Option<PixelBox> {
+    let [x0, x1, y0, y1] = device_sides(path, ctm)?;
+    // Beyond the device nothing shows, and edges there need not be whole.
+    let whole = |v: f64, most: u32| {
+        let v = v.clamp(0.0, f64::from(most));
+        ((v - v.round()).abs() <= NO_PART).then(|| floor_i32(v.round()))
+    };
+    let (x0, x1) = (whole(x0, width)?, whole(x1, width)?);
+    let (y0, y1) = (whole(y0, height)?, whole(y1, height)?);
     Some(PixelBox { x0, y0, x1, y1 })
 }
 

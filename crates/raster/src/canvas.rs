@@ -359,6 +359,11 @@ impl Pixmap {
         self.height
     }
 
+    /// Each pixel's opacity, if this pixmap keeps it.
+    pub(crate) fn opacity(&self) -> Option<&[u8]> {
+        self.opacity.as_deref()
+    }
+
     /// The pixels, RGB, row by row.
     #[must_use]
     pub fn data(&self) -> &[u8] {

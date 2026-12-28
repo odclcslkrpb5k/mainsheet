@@ -243,12 +243,15 @@ pub enum Failure {
     OutOfMemory,
     /// The request itself was malformed (a resolution of 0, say).
     BadRequest,
+    /// The page is not as its format has it, or would take more work than a page may: of a format whose pages are drawn
+    /// whole or not at all.
+    Unreadable,
 }
 
 /// Why the document could not be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The bytes do not start like the format, within the first KiB.
+    /// The bytes are of another format, by their beginning or by what a file of its kind has to hold.
     NotThisFormat,
     /// No document structure could be found, even by repair.
     Unreadable,
@@ -258,6 +261,8 @@ pub enum Refusal {
     Locked,
     /// It is encrypted in a way the helper does not know.
     UnknownEncryption,
+    /// It says two things, or breaks a rule by which others could read it as another document.
+    Ambiguous,
 }
 
 /// A place in the document: a page, and how many thousandths of a point down it as shown.
@@ -346,7 +351,7 @@ pub enum Reply {
 /// What a page may use that is not drawn yet, by bit number in [`Reply::Rendered`]'s
 /// `features`. The helper maps the interpreter's names onto these; a test there checks that
 /// every name the interpreter has appears here.
-pub const FEATURES: [&str; 9] = [
+pub const FEATURES: [&str; 11] = [
     "text",
     "image",
     "inline-image",
@@ -356,6 +361,8 @@ pub const FEATURES: [&str; 9] = [
     "exhausted",
     "font-substituted",
     "font-missing",
+    "jpeg-xr",
+    "image-missing",
 ];
 
 /// The bit for feature `name`, if it is one of [`FEATURES`].
@@ -598,6 +605,7 @@ impl Failure {
             Self::TooLarge => 2,
             Self::OutOfMemory => 3,
             Self::BadRequest => 4,
+            Self::Unreadable => 5,
         }
     }
 
@@ -607,6 +615,7 @@ impl Failure {
             2 => Ok(Self::TooLarge),
             3 => Ok(Self::OutOfMemory),
             4 => Ok(Self::BadRequest),
+            5 => Ok(Self::Unreadable),
             _ => Err(Error::BadField),
         }
     }
@@ -620,6 +629,7 @@ impl Refusal {
             Self::NoPages => 3,
             Self::Locked => 4,
             Self::UnknownEncryption => 5,
+            Self::Ambiguous => 6,
         }
     }
 
@@ -630,6 +640,7 @@ impl Refusal {
             3 => Ok(Self::NoPages),
             4 => Ok(Self::Locked),
             5 => Ok(Self::UnknownEncryption),
+            6 => Ok(Self::Ambiguous),
             _ => Err(Error::BadField),
         }
     }

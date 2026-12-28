@@ -124,6 +124,9 @@ pub(crate) fn run(
         Outcome::Failed(Failure::OutOfMemory) => {
             Err("not enough memory to render the page".to_owned())
         }
+        Outcome::Failed(Failure::Unreadable) => {
+            Err("the page is not as its format has it, or takes too much work".to_owned())
+        }
         Outcome::Failed(why) => Err(format!("the page could not be rendered ({why:?})")),
         Outcome::NotYet => Err("the page was not made".to_owned()),
         Outcome::Poisoned(why) => Err(format!("the page could not be rendered: {why}")),

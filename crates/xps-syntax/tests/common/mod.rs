@@ -35,6 +35,8 @@ impl Parts {
             ("fpage", format!("{TYPE}fixedpage+xml")),
             ("dict", format!("{TYPE}resourcedictionary+xml")),
             ("png", "image/png".to_owned()),
+            ("ttf", "application/vnd.ms-opentype".to_owned()),
+            ("odttf", "application/vnd.ms-package.obfuscated-opentype".to_owned()),
         ];
         let kinds: Vec<_> = kinds
             .iter()

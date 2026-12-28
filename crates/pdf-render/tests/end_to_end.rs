@@ -8,6 +8,7 @@ use mainsheet_viewer::{Deadlines, Spec, check, render_png};
 
 fn spec() -> Spec {
     Spec {
+        format: "PDF",
         runner: None,
         program: env!("CARGO_BIN_EXE_mainsheet-pdf-render").into(),
         arena_mib: 256,
@@ -98,15 +99,15 @@ fn several_pages_each_with_what_it_uses() {
     );
 }
 
-/// A dictionary of 75,000 strings of 400 letters, which a page looks into; and a picture of nine million dots, in hexadecimal
+/// A dictionary of 40,000 strings of 400 letters, which a page looks into; and a picture of four million dots, in hexadecimal
 /// digits, for these files are text.
 fn strings_and_a_picture(first: usize) -> (String, [String; 2]) {
-    let strings = format!("[{}]", format!("({})", "\\141".repeat(400)).repeat(75_000));
-    let dots = miniz_oxide::deflate::compress_to_vec_zlib(&vec![200u8; 3500 * 2500], 6);
+    let strings = format!("[{}]", format!("({})", "\\141".repeat(400)).repeat(40_000));
+    let dots = miniz_oxide::deflate::compress_to_vec_zlib(&vec![200u8; 2500 * 1750], 6);
     let digit = |d: u8| char::from_digit(d.into(), 16).unwrap_or('0');
     let digits: String = dots.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]).collect();
     let picture = format!(
-        "<< /Subtype /Image /Width 3500 /Height 2500 /BitsPerComponent 8 /ColorSpace /DeviceGray \
+        "<< /Subtype /Image /Width 2500 /Height 1750 /BitsPerComponent 8 /ColorSpace /DeviceGray \
          /Filter [/ASCIIHexDecode /FlateDecode] /Length {} >>\nstream\n{digits}>\nendstream",
         digits.len() + 1
     );
@@ -123,7 +124,7 @@ fn one_page_does_not_spoil_the_next() {
     let picture = "q 200 0 0 200 0 0 cm /I Do Q";
     let pages = [strings, picture].repeat(5);
     let (resources, extra) = strings_and_a_picture(3 + 2 * pages.len());
-    let small = Spec { arena_mib: 64, ..spec() };
+    let small = Spec { arena_mib: 32, ..spec() };
     let lines = check(small, &pdf(&pages, &resources, &extra), 72).unwrap();
     for (number, line) in lines[1..=pages.len()].iter().enumerate() {
         assert_eq!(*line, format!("page {}: ok 200x200", number + 1), "{lines:?}");

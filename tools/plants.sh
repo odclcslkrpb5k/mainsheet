@@ -720,7 +720,7 @@ plant_empty_text_clip_shows_all() {
   sed -i 's/if t\.render >= 4 \&\& !string\.is_empty()/if t.render >= 8 \&\& !string.is_empty()/' crates/pdf-interp/src/interp/text.rs
 }
 plant_first_of_a_collection_unread() {
-  sed -i 's/^        if version == COLLECTION {$/        if version == COLLECTION \&\& bytes.is_empty() {/' crates/font/src/truetype.rs
+  sed -i 's/^    if version == COLLECTION {$/    if version == COLLECTION \&\& bytes.is_empty() {/' crates/font/src/truetype.rs
 }
 plant_field_text_unpaid() {
   # The same for a long text as for a short one.
@@ -1002,4 +1002,32 @@ plant_xps_inner_dictionary_leaks() {
 plant_xps_namespaces_of_any_length() {
   # Comparing long names took 300 times what was charged.
   sed -i 's/if namespace\.len() > MAX_NAMESPACE {/if namespace.len() > MAX_NAMESPACE * 1000 {/' crates/xps-syntax/src/markup.rs
+}
+plant_nib_miter_is_dropped() {
+  # A miter that is too long becomes a bevel, as in PDF.
+  sed -i 's|let on = half \* (limit - cos_half) / sin_half;|let on = 0.0 * half * (limit - cos_half) / sin_half;|' crates/raster/src/nib.rs
+}
+plant_nib_has_a_least_width() {
+  # Hairlines are drawn a pixel wide, five times too heavy.
+  sed -i 's|let half = nib\.width / 2\.0;|let half = nib.width.max(1.0 / stretch) / 2.0;|' crates/raster/src/nib.rs
+}
+plant_gradient_takes_the_larger_circle() {
+  # Where circles overlap the largest is taken, as two other readers do.
+  sed -i 's|let below = across + inside\.max(0\.0)\.sqrt();|let below = across - inside.max(0.0).sqrt();|' crates/raster/src/brush.rs
+}
+plant_xps_clip_grows_to_whole_pixels() {
+  # The edge of a clip is PDF's, and not that of the shape.
+  sed -i 's|if let Some(area) = whole_pixels(path, ctm, width, height) {|if let Some(area) = device_rect(path, ctm).or(whole_pixels(path, ctm, width, height)) {|' crates/raster/src/lib.rs
+}
+plant_xps_overlap_is_darker() {
+  # Fill and stroke of a half opaque path are laid on the page one after the other.
+  sed -i 's/!(has(Attribute::Fill) \&\& has(Attribute::Stroke))/!(has(Attribute::Fill) \&\& has(Attribute::StrokeDashCap))/' crates/xps-page/src/paint.rs
+}
+plant_xps_font_takes_any_map() {
+  # The last map that a font lists says which glyph a letter is.
+  sed -i 's/best\.is_none_or(|(known, \.\.)| rank > known)/best.is_none_or(|(known, ..)| rank > 0 || rank > known)/' crates/font/src/opentype.rs
+}
+plant_xps_shows_half_a_page() {
+  # A page that takes too much is shown as far as it came: what covers a sentence may come last.
+  sed -i 's/^    painter\.content(page\.root, to_device, \&Clip::none())?;$/    painter.content(page.root, to_device, \&Clip::none()).unwrap_or_default();/' crates/xps-page/src/paint.rs
 }

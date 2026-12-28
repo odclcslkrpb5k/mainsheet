@@ -41,6 +41,8 @@ const FALLBACK_PAGE: (f64, f64) = (612.0, 792.0);
 pub enum OpenError {
     /// The helper ran as it should and refused the document.
     Refused(Refusal),
+    /// It is no document of the format of this name.
+    Another(&'static str),
     /// The helper failed while opening it.
     Fault(Fault),
     /// The viewer could not set up (memory files).
@@ -53,10 +55,19 @@ pub enum OpenError {
     NoPages(String),
 }
 
+/// The article before the name of a format, as it is spoken: "an XPS file", "a PDF file".
+pub(crate) fn article(format: &str) -> &'static str {
+    if format.starts_with('X') { "an" } else { "a" }
+}
+
 impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(Refusal::NotThisFormat) => f.write_str("this is not a PDF file"),
+            Self::Refused(Refusal::NotThisFormat) => f.write_str("this is another kind of file"),
+            Self::Another(format) => write!(f, "this is not {} {format} file", article(format)),
+            Self::Refused(Refusal::Ambiguous) => {
+                f.write_str("the file could be read as another document too, and is not shown")
+            }
             Self::Refused(Refusal::Unreadable) => f.write_str("the file is damaged beyond repair"),
             Self::Refused(Refusal::NoPages) => f.write_str("the document has no pages"),
             Self::Refused(Refusal::Locked) => f.write_str("the document needs a password"),
@@ -271,6 +282,9 @@ impl Pending {
                 Ok(Started::Refused(why)) => why,
                 Err(fault) => return Err(OpenError::Fault(fault)),
             };
+            if why == Refusal::NotThisFormat {
+                return Err(OpenError::Another(spec.format));
+            }
             let (Refusal::Locked, Some(ask)) = (why, ask.as_mut()) else {
                 return Err(OpenError::Refused(why));
             };

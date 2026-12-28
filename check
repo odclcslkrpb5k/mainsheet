@@ -127,7 +127,8 @@ fuzz_checks() {
 release_build() {
   cargo build --release --locked --workspace --exclude mainsheet-lint-canary
   # The confined programs ship as static musl (docs/plan.md §7).
-  cargo build --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run
+  cargo build --release --locked --target x86_64-unknown-linux-musl -p mainsheet-pdf-render -p mainsheet-ps-run \
+    -p mainsheet-xps-render
 }
 
 committable_tree() {

@@ -13,6 +13,8 @@ use crate::process::Process;
 /// What to start.
 #[derive(Debug, Clone)]
 pub struct Spec {
+    /// The name of the format: "PDF".
+    pub format: &'static str,
     /// The helper program.
     pub program: PathBuf,
     /// The program that runs a document and makes the pages for the helper, for a format that needs one.

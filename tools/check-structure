@@ -74,17 +74,18 @@ done
 #     the tool cannot know of one that is missing.
 while IFS= read -r name; do
   grep -qE "^$name( |\$)" tools/panic-crates.txt || bad "tools/panic-crates.txt: $name is not listed"
-done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render -p mainsheet-ps-run -p mainsheet-xps-syntax \
+done < <(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p mainsheet-pdf-render -p mainsheet-ps-run -p mainsheet-xps-render \
   --prefix none --format '{p}' | sed -nE 's/^(mainsheet-[^ ]+) v.*/\1/p' | sort -u)
 
 # 4. unsafe: `unsafe_code` is deny, so each exception needs an #[expect]; there are exactly as many
 #    as listed here, all in these files, and no unsafe code anywhere else (docs/plan.md §4).
 # The proof's one `unsafe` is its call of sys::close_inherited, whose contract only main can vouch for.
 unsafe_allowed=(crates/sandbox/src/sys.rs crates/sandbox/src/arena.rs crates/sandbox/src/confined.rs
-  crates/sandbox-proof/src/main.rs crates/pdf-render/src/main.rs crates/ps-run/src/main.rs)
+  crates/sandbox-proof/src/main.rs crates/pdf-render/src/main.rs crates/ps-run/src/main.rs
+  crates/xps-render/src/main.rs)
 # One per file, but two in the proof: close_inherited, and the syscall matrix's raw attempts. The start that the
 # confined programs share has its close_inherited, and each of them the call of that start.
-expected_exceptions=7
+expected_exceptions=8
 exceptions=$(code_grep '\bunsafe_code\b' crates/*/src crates/*/tests | grep -v '^crates/lint-canary/' |
   grep -v 'forbid(unsafe_code)' || true)
 count=$(grep -c . <<<"$exceptions" || true)
@@ -145,15 +146,18 @@ done
 #     that tie it to its viewer; x11rb is named only by the display crate and the probe tool, and the
 #     toolkit only by the program that asks.
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
-viewers=(mainsheet-pdf mainsheet-ps) helpers=(mainsheet-pdf-render mainsheet-ps-run)
+viewers=(mainsheet-pdf mainsheet-ps mainsheet-xps) helpers=(mainsheet-pdf-render mainsheet-ps-run mainsheet-xps-render)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq|zip|xps-syntax)|paranoid-[^ ]+) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq|zip|xps-[a-z]+)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do
   leaked=$(graph "$helper" | grep -oE '^(mainsheet-display|mainsheet-viewer|x11rb[^ ]*) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$helper links display code: $(paste -sd ' ' <<<"$leaked")"
 done
+# "No PDF code is loaded" for XPS (docs/plan-xps.md §4).
+leaked=$(graph mainsheet-xps-render | grep -oE '^mainsheet-(pdf|ps)[^ ]* ' | sort -u || true)
+[[ -z "$leaked" ]] || bad "mainsheet-xps-render links code of other formats: $(paste -sd ' ' <<<"$leaked")"
 for asker in "${askers[@]}"; do
   leaked=$(graph "$asker" | grep -E '^mainsheet-' | grep -vE "^($asker|mainsheet-sandbox) " | sort -u || true)
   [[ -z "$leaked" ]] || bad "$asker links code of ours it has no use for: $(paste -sd ' ' <<<"$leaked")"

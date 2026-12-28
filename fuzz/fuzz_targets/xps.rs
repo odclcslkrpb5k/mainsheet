@@ -1,8 +1,10 @@
 //! XPS packages: the input is the markup of a page and of a dictionary it may use, in a package that is right; or,
-//! if it begins as a zip file does, a whole package. Never a panic, and never more work than allowed.
+//! if it begins as a zip file does, a whole package. Its pages are read and drawn, small. Never a panic, and never more
+//! work than allowed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use mainsheet_xps_page::{Document, Viewport};
 use mainsheet_xps_syntax::{Meter, NodeId, Package, Tree, values};
 
 /// The work allowed for opening and for a page.
@@ -13,7 +15,10 @@ const TYPES: &str = "<Types xmlns='http://schemas.openxmlformats.org/package/200
     <Default Extension='a' ContentType='application/vnd.ms-package.xps-fixeddocumentsequence+xml'/>\
     <Default Extension='b' ContentType='application/vnd.ms-package.xps-fixeddocument+xml'/>\
     <Default Extension='c' ContentType='application/vnd.ms-package.xps-fixedpage+xml'/>\
-    <Default Extension='d' ContentType='application/vnd.ms-package.xps-resourcedictionary+xml'/></Types>";
+    <Default Extension='d' ContentType='application/vnd.ms-package.xps-resourcedictionary+xml'/>\
+    <Default Extension='f' ContentType='application/vnd.ms-opentype'/></Types>";
+/// A font for its letters: `a.f`.
+const FONT: &[u8] = include_bytes!("../../fonts/liberation/LiberationSans-Regular.ttf");
 /// where the document starts,
 const RELATIONSHIPS: &str = "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>\
     <Relationship Id='a' Type='http://schemas.microsoft.com/xps/2005/06/fixedrepresentation' Target='/a.a'/></Relationships>";
@@ -65,6 +70,13 @@ fn read(data: &[u8]) {
         let Ok(page) = package.page(page, &mut meter) else { continue };
         assert!(count(&page.tree, page.root) < 1_000_000);
     }
+    let Ok(document) = Document::open(data) else { return };
+    for (page, dpi) in (0..document.pages().min(4)).zip([24.0, 96.0, 10.0, 200.0]) {
+        let viewport = Viewport { x: 3, y: 5, width: 40, height: 30 };
+        if let Ok(drawn) = document.render_within(page, dpi, viewport, ALLOWED) {
+            assert_eq!((drawn.pixmap.width(), drawn.pixmap.height()), (40, 30));
+        }
+    }
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -81,13 +93,14 @@ fuzz_target!(|data: &[u8]| {
         let _ = values::color(text);
         let _ = mainsheet_xps_syntax::resolve("a/b.c", text);
     }
-    let parts: [(&str, &[u8]); 6] = [
+    let parts: [(&str, &[u8]); 7] = [
         ("[Content_Types].xml", TYPES.as_bytes()),
         ("_rels/.rels", RELATIONSHIPS.as_bytes()),
         ("a.a", SEQUENCE.as_bytes()),
         ("a.b", DOCUMENT.as_bytes()),
         ("a.c", page),
         ("a.d", dictionary),
+        ("a.f", FONT),
     ];
     let whole = zip(&parts);
     assert!(Package::open(&whole, &mut Meter::new(ALLOWED)).is_ok(), "a right package was refused");

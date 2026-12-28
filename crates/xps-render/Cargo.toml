@@ -1,0 +1,29 @@
+[package]
+name = "mainsheet-xps-render"
+description = "The confined XPS render helper: locks itself down, then reads and draws pages for the viewer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[[bin]]
+name = "mainsheet-xps-render"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+mainsheet-sandbox.workspace = true
+mainsheet-ipc.workspace = true
+mainsheet-xps-page.workspace = true
+
+[dev-dependencies]
+mainsheet-viewer.workspace = true
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

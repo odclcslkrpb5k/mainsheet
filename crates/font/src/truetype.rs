@@ -37,8 +37,8 @@ const WE_HAVE_A_TWO_BY_TWO: u16 = 0x0080;
 const USE_MY_METRICS: u16 = 0x0200;
 
 /// The sfnt versions of a TrueType font: 1.0 and Apple's `true`.
-const VERSION_1: u32 = 0x0001_0000;
-const VERSION_TRUE: u32 = u32::from_be_bytes(*b"true");
+pub(crate) const VERSION_1: u32 = 0x0001_0000;
+pub(crate) const VERSION_TRUE: u32 = u32::from_be_bytes(*b"true");
 
 /// The tag of a collection of fonts, instead of a version.
 const COLLECTION: u32 = u32::from_be_bytes(*b"ttcf");
@@ -55,9 +55,9 @@ const POST_NAMED: u32 = 0x0002_0000;
 
 /// A table's place in the data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct Span {
-    offset: usize,
-    len: usize,
+pub(crate) struct Span {
+    pub(crate) offset: usize,
+    pub(crate) len: usize,
 }
 
 /// A character map the font has, by platform and encoding.
@@ -115,18 +115,58 @@ pub struct Font<D> {
 }
 
 /// The `len` bytes at `offset` of `data`, or [`Error::Truncated`].
-fn slice(data: &[u8], span: Span) -> Result<&[u8], Error> {
+pub(crate) fn slice(data: &[u8], span: Span) -> Result<&[u8], Error> {
     let end = span.offset.checked_add(span.len).ok_or(Error::Truncated)?;
     data.get(span.offset..end).ok_or(Error::Truncated)
 }
 
-fn i16_at(r: &mut Reader<'_>) -> Result<i16, Error> {
+pub(crate) fn i16_at(r: &mut Reader<'_>) -> Result<i16, Error> {
     Ok(i16::from_be_bytes(r.array::<2>()?))
 }
 
 /// A 2.14 fixed-point number.
 fn f2dot14(r: &mut Reader<'_>) -> Result<f64, Error> {
     Ok(f64::from(i16_at(r)?) / 16384.0)
+}
+
+/// The tables of a font, by name.
+type Tables = Vec<([u8; 4], Span)>;
+
+/// The version of the font with this number in a collection, or of the one font there is, and what follows it.
+pub(crate) fn version(bytes: &[u8], index: u32) -> Result<(u32, Reader<'_>), Error> {
+    let mut r = Reader::new(bytes);
+    let mut version = r.u32_be()?;
+    if version == COLLECTION {
+        // The places of its fonts follow the collection's version and their count.
+        r.skip(4)?;
+        // (One that says it has none is read all the same if its first is there: PDF's own way.)
+        if r.u32_be()? <= index && index != 0 {
+            return Err(Error::Truncated);
+        }
+        let index = usize::try_from(index).map_err(|_e| Error::Truncated)?;
+        r.skip(index.checked_mul(4).ok_or(Error::Truncated)?)?;
+        let place = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
+        r.seek(place)?;
+        version = r.u32_be()?;
+    } else if index != 0 {
+        return Err(Error::Truncated);
+    }
+    Ok((version, r))
+}
+
+/// The tables of a font, which are listed behind its version. Whether they lie within the data is not looked at.
+pub(crate) fn directory(mut r: Reader<'_>) -> Result<Tables, Error> {
+    let tables = r.u16_be()?;
+    r.skip(6)?;
+    let mut found = Vec::new();
+    for _ in 0..tables {
+        let tag = r.array::<4>()?;
+        r.skip(4)?;
+        let offset = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
+        let len = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
+        found.push((tag, Span { offset, len }));
+    }
+    Ok(found)
 }
 
 impl<D: AsRef<[u8]>> Font<D> {
@@ -136,7 +176,15 @@ impl<D: AsRef<[u8]>> Font<D> {
     /// [`Error::Unsupported`] for a CFF-flavoured font; [`Error::Malformed`] or
     /// [`Error::Truncated`] when a needed table is missing or lies outside the data.
     pub fn parse(data: D) -> Result<Self, Error> {
-        Self::read(data, true)
+        Self::read(data, 0, true)
+    }
+
+    /// The same, of a collection the font with this number, counted from 0.
+    ///
+    /// # Errors
+    /// As [`Font::parse`], and [`Error::Truncated`] if there are not so many.
+    pub fn parse_at(data: D, index: u32) -> Result<Self, Error> {
+        Self::read(data, index, true)
     }
 
     /// The same for a font whose glyphs may be elsewhere ([`Glyphs`]): only the header has to be there.
@@ -144,33 +192,16 @@ impl<D: AsRef<[u8]>> Font<D> {
     /// # Errors
     /// As [`Font::parse`].
     pub fn parse_header(data: D) -> Result<Self, Error> {
-        Self::read(data, false)
+        Self::read(data, 0, false)
     }
 
-    fn read(data: D, is_whole: bool) -> Result<Self, Error> {
+    fn read(data: D, index: u32, is_whole: bool) -> Result<Self, Error> {
         let bytes = data.as_ref();
-        let mut r = Reader::new(bytes);
-        let mut version = r.u32_be()?;
-        if version == COLLECTION {
-            // Its first font, whose place follows the collection's version and count.
-            r.skip(8)?;
-            let first = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
-            r.seek(first)?;
-            version = r.u32_be()?;
-        }
+        let (version, rest) = version(bytes, index)?;
         if version != VERSION_1 && version != VERSION_TRUE {
             return Err(Error::Unsupported);
         }
-        let tables = r.u16_be()?;
-        r.skip(6)?;
-        let mut find = Vec::new();
-        for _ in 0..tables {
-            let tag = r.array::<4>()?;
-            r.skip(4)?;
-            let offset = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
-            let len = usize::try_from(r.u32_be()?).map_err(|_e| Error::Truncated)?;
-            find.push((tag, Span { offset, len }));
-        }
+        let find = directory(rest)?;
         let table = |tag: &[u8; 4]| -> Result<Span, Error> {
             let span =
                 find.iter().find(|(t, _)| t == tag).map(|&(_, s)| s).ok_or(Error::Malformed)?;
@@ -657,7 +688,7 @@ fn read_cmaps(data: &[u8], cmap: Span) -> Result<Vec<(CmapKind, Span)>, Error> {
 }
 
 /// The glyph a subtable maps `code` to (formats 0, 4, 6 and 12); `None` if it maps nothing.
-fn cmap_lookup(table: &[u8], code: u32) -> Option<u16> {
+pub(crate) fn cmap_lookup(table: &[u8], code: u32) -> Option<u16> {
     let mut r = Reader::new(table);
     match r.u16_be().ok()? {
         0 => {

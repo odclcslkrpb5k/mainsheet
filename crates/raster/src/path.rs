@@ -1,6 +1,6 @@
 //! Paths in user space (ISO 32000-2 §8.5.2): subpaths of lines and cubic Béziers.
 
-use crate::geom::Point;
+use crate::geom::{Point, Transform};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Segment {
@@ -117,5 +117,73 @@ impl Path {
         self.line_to(Point::new(x + w, y + h));
         self.line_to(Point::new(x, y + h));
         self.close();
+    }
+
+    /// This path with its outer outlines running clockwise as they show under `ctm`, whose y grows downwards: turned
+    /// round as a whole if they run the other way. (Holes run against what they are in, and still do.)
+    #[must_use]
+    pub fn clockwise(self, ctm: &Transform) -> Self {
+        // Twice the area, by the corners alone: curves add little, and their sign is their corners'.
+        let mut area = 0.0;
+        let (mut start, mut last) = (Point::default(), Point::default());
+        for segment in &self.segments {
+            match *segment {
+                Segment::MoveTo(p) => {
+                    area += last.cross(start);
+                    (start, last) = (p, p);
+                }
+                Segment::LineTo(p) => {
+                    area += last.cross(p);
+                    last = p;
+                }
+                Segment::CurveTo(a, b, p) => {
+                    area += last.cross(a) + a.cross(b) + b.cross(p);
+                    last = p;
+                }
+                Segment::Close => {
+                    area += last.cross(start);
+                    last = start;
+                }
+            }
+        }
+        area += last.cross(start);
+        let mirrors = ctm.a * ctm.d - ctm.b * ctm.c < 0.0;
+        if (area < 0.0) == mirrors { self } else { self.reversed() }
+    }
+
+    /// The same outlines, each run the other way, every one closed.
+    fn reversed(&self) -> Self {
+        let mut out = Self::new();
+        // The end of the segment before each, which is where it begins when turned round.
+        let mut outline: Vec<(Point, Segment)> = Vec::new();
+        let mut last = Point::default();
+        let mut finish = |outline: &mut Vec<(Point, Segment)>, end: Point| {
+            if outline.is_empty() {
+                return;
+            }
+            out.move_to(end);
+            for (from, segment) in outline.drain(..).rev() {
+                match segment {
+                    Segment::CurveTo(a, b, _) => out.curve_to(b, a, from),
+                    Segment::LineTo(_) | Segment::MoveTo(_) | Segment::Close => out.line_to(from),
+                }
+            }
+            out.close();
+        };
+        for segment in &self.segments {
+            match *segment {
+                Segment::MoveTo(p) => {
+                    finish(&mut outline, last);
+                    last = p;
+                }
+                Segment::LineTo(p) | Segment::CurveTo(_, _, p) => {
+                    outline.push((last, *segment));
+                    last = p;
+                }
+                Segment::Close => finish(&mut outline, last),
+            }
+        }
+        finish(&mut outline, last);
+        out
     }
 }

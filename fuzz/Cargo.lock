@@ -119,6 +119,7 @@ dependencies = [
  "mainsheet-ps-lang",
  "mainsheet-ps-page",
  "mainsheet-ps-run",
+ "mainsheet-xps-page",
  "mainsheet-xps-syntax",
  "mainsheet-zip",
 ]
@@ -204,6 +205,15 @@ version = "0.1.0"
 [[package]]
 name = "mainsheet-sandbox"
 version = "0.1.0"
+
+[[package]]
+name = "mainsheet-xps-page"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-font",
+ "mainsheet-raster",
+ "mainsheet-xps-syntax",
+]
 
 [[package]]
 name = "mainsheet-xps-syntax"

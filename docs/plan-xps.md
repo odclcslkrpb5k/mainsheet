@@ -292,6 +292,12 @@ On the others the verdicts are those of the third reviewer's reader, or stricter
 that were thought of, a unit of work costs 0.1 to 0.9 ns, and no page of 32 MB takes half a second to read. Mutation testing found
 what the first tests did not reach: allowed flags, single values, part types; they do now.
 
+**X2 and most of X3 as built (2026-12-28).** `mainsheet-xps-page`, `mainsheet-xps-render` and the viewer `mainsheet-xps`; in the
+painter the strokes of §18.6, brushes, exact clips. Not yet: pictures, which wait for the codecs' next pin and are grey boxes; the
+dispatcher, the desktop entry, a release. Of 227 pages of ordinary files that need no picture 216 come out as MuPDF or libgxps draw
+them, and the other 11 were looked at one by one: hinted letters, which Mainsheet never has, and edges. The first real files taught what
+no test file did: an Office document has a thousand masks on a page, each no larger than what it covers.
+
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,
 and the XPS viewer refuses such a file too, so that no file is two things.

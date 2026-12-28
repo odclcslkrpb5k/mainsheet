@@ -1,0 +1,23 @@
+[package]
+name = "mainsheet-xps-page"
+description = "Draws the pages of XPS documents, by the rules of ECMA-388."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The tests are integration tests (tests/), outside the no-panic block.
+[lib]
+test = false
+
+[dependencies]
+mainsheet-font.workspace = true
+mainsheet-raster.workspace = true
+mainsheet-xps-syntax.workspace = true
+
+[dev-dependencies]
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true

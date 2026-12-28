@@ -171,6 +171,9 @@ pub struct Format {
     pub runner: Option<&'static str>,
     /// The render helper's program name, found beside the viewer's own.
     pub helper: &'static str,
+    /// The helper's heap in MiB, for a format whose files have to show the same whatever memory is free; else a share of
+    /// that.
+    pub heap_mib: Option<u64>,
 }
 
 /// The most a document may be: 2 GiB. Larger files are not documents people read on screen,
@@ -378,6 +381,13 @@ pub fn is_postscript(bytes: &[u8]) -> bool {
     rest.starts_with(b"%!")
 }
 
+/// Whether a file may be an XPS document: a zip file by its first bytes, and no PDF. Whether there is an XPS document in it
+/// the helper finds out.
+#[must_use]
+pub fn is_xps(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04") && !is_pdf(bytes)
+}
+
 /// `--render`: one page as an image file.
 fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
     let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
@@ -448,7 +458,8 @@ pub fn main(format: Format) -> ExitCode {
             say("open: refused: not this format");
             return ExitCode::SUCCESS;
         }
-        warn(&format!("mainsheet: {name} is not a {} file", format.name));
+        let article = document::article(format.name);
+        warn(&format!("mainsheet: {name} is not {article} {} file", format.name));
         return ExitCode::FAILURE;
     }
     let spec = match helper_program(&args, format) {
@@ -456,8 +467,14 @@ pub fn main(format: Format) -> ExitCode {
             let runner = format.runner.map(|name| program.with_file_name(name));
             // A page that a program made needs no more than this (docs/plan-postscript.md §5).
             let most = if runner.is_some() { MADE_PAGE_MIB } else { ARENA_MAX_MIB };
-            let arena_mib = arena_mib().min(most);
-            Spec { program, runner, arena_mib, deadlines: Deadlines::default() }
+            let arena_mib = format.heap_mib.unwrap_or_else(|| arena_mib().min(most));
+            Spec {
+                format: format.name,
+                program,
+                runner,
+                arena_mib,
+                deadlines: Deadlines::default(),
+            }
         }
         Err(e) => {
             warn(&format!("mainsheet: cannot find the render helper: {e}"));
@@ -493,12 +510,17 @@ pub fn describe(features: &[&str]) -> Option<String> {
     let missing: Vec<&str> = features
         .iter()
         .copied()
-        .filter(|f| !matches!(*f, "font-substituted" | "damaged" | "exhausted"))
+        .filter(|f| {
+            let told = ["font-substituted", "damaged", "exhausted", "jpeg-xr", "image-missing"];
+            !told.contains(f)
+        })
         .collect();
     if !missing.is_empty() {
         parts.push(format!("not drawn yet: {}", missing.join(", ")));
     }
     for (feature, note) in [
+        ("jpeg-xr", "pictures in JPEG XR, shown as grey boxes"),
+        ("image-missing", "pictures that are missing or broken, shown as grey boxes"),
         ("font-substituted", "substitute fonts"),
         ("damaged", "damaged, drawn as far as it could be read"),
         ("exhausted", "stopped at its work allowance"),

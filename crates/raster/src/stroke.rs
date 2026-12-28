@@ -65,7 +65,7 @@ const CULL_RADII_MIN: f64 = 1.5;
 const CULL_PIXELS: f64 = 2.0;
 
 /// Budget per dash: about what cutting one out and allocating it costs in time.
-const DASH_COST: u64 = 16;
+pub(crate) const DASH_COST: u64 = 16;
 
 /// Most points on one round cap or join.
 const MAX_ROUND_POINTS: u32 = 1 << 9;
@@ -81,34 +81,43 @@ impl Pieces for Rasterizer {
     }
 }
 
-struct Pen<'r, P> {
-    pieces: &'r mut P,
-    ctm: Transform,
-    half: f64,
+pub(crate) struct Pen<'r, P> {
+    pub(crate) pieces: &'r mut P,
+    pub(crate) ctm: Transform,
+    pub(crate) half: f64,
     /// Points on a full circle of the pen, as unit vectors.
-    circle: Vec<Point>,
-    miter_limit: f64,
+    pub(crate) circle: Vec<Point>,
+    pub(crate) miter_limit: f64,
 }
 
 impl<P: Pieces> Pen<'_, P> {
-    fn polygon(&mut self, points: &[Point], budget: &mut Budget) -> Result<(), Exhausted> {
+    pub(crate) fn polygon(
+        &mut self,
+        points: &[Point],
+        budget: &mut Budget,
+    ) -> Result<(), Exhausted> {
         let device: Vec<Point> = points.iter().map(|p| self.ctm.apply(*p)).collect();
         self.pieces.piece(&device, budget)
     }
 
-    fn disc(&mut self, c: Point, budget: &mut Budget) -> Result<(), Exhausted> {
+    pub(crate) fn disc(&mut self, c: Point, budget: &mut Budget) -> Result<(), Exhausted> {
         let points: Vec<Point> = self.circle.iter().map(|u| c + *u * self.half).collect();
         budget.spend_usize(points.len())?;
         self.polygon(&points, budget)
     }
 
-    fn segment(&mut self, a: Point, b: Point, budget: &mut Budget) -> Result<(), Exhausted> {
+    pub(crate) fn segment(
+        &mut self,
+        a: Point,
+        b: Point,
+        budget: &mut Budget,
+    ) -> Result<(), Exhausted> {
         let Some(n) = (b - a).perp().with_length(self.half) else { return Ok(()) };
         self.polygon(&[a + n, b + n, b - n, a - n], budget)
     }
 
     /// The join at `v` from direction `d0` into direction `d1` (both of unit length).
-    fn join(
+    pub(crate) fn join(
         &mut self,
         v: Point,
         d0: Point,
@@ -243,7 +252,7 @@ pub(crate) fn stroke_edges<P: Pieces>(
 /// stays within the flattening tolerance. The vertices sit midway between the inscribed and
 /// the circumscribed polygon, so the polygon's error falls on both sides of the true circle
 /// instead of always inside it.
-fn circle(radius: f64, budget: &mut Budget) -> Result<Vec<Point>, Exhausted> {
+pub(crate) fn circle(radius: f64, budget: &mut Budget) -> Result<Vec<Point>, Exhausted> {
     let n = if radius > TOLERANCE {
         let step = (1.0 - TOLERANCE / radius).clamp(-1.0, 1.0).acos();
         crate::num::ceil_u32(std::f64::consts::PI / step).clamp(4, MAX_ROUND_POINTS)

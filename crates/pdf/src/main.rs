@@ -22,5 +22,6 @@ fn main() -> std::process::ExitCode {
         is_one: is_pdf,
         runner: None,
         helper: "mainsheet-pdf-render",
+        heap_mib: None,
     })
 }

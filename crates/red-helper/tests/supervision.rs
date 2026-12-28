@@ -16,6 +16,7 @@ type Clock = std::time::Instant;
 fn spec() -> Spec {
     let second = Duration::from_secs(1);
     Spec {
+        format: "PDF",
         runner: None,
         program: env!("CARGO_BIN_EXE_mainsheet-red-helper").into(),
         arena_mib: 64,

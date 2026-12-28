@@ -380,6 +380,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-xps"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-viewer",
+]
+
+[[package]]
+name = "mainsheet-xps-page"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-font",
+ "mainsheet-raster",
+ "mainsheet-xps-syntax",
+ "miniz_oxide",
+]
+
+[[package]]
+name = "mainsheet-xps-render"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-sandbox",
+ "mainsheet-viewer",
+ "mainsheet-xps-page",
+ "miniz_oxide",
+]
+
+[[package]]
 name = "mainsheet-xps-syntax"
 version = "0.1.0"
 dependencies = [

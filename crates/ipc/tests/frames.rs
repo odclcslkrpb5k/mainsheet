@@ -72,8 +72,10 @@ fn reply() -> impl Strategy<Value = Reply> {
         Just(Failure::TooLarge),
         Just(Failure::OutOfMemory),
         Just(Failure::BadRequest),
+        Just(Failure::Unreadable),
     ];
     let refusal = prop_oneof![
+        Just(Refusal::Ambiguous),
         Just(Refusal::NotThisFormat),
         Just(Refusal::Unreadable),
         Just(Refusal::NoPages),

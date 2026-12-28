@@ -36,6 +36,7 @@ fn failure(f: Failure) -> &'static str {
         Failure::TooLarge => "too-large",
         Failure::OutOfMemory => "out-of-memory",
         Failure::BadRequest => "bad-request",
+        Failure::Unreadable => "unreadable",
     }
 }
 
@@ -54,7 +55,9 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
     let mut doc = match made {
         Ok(doc) => doc,
         Err(OpenError::Setup(e)) => return Err(e),
-        Err(e @ OpenError::Refused(_)) => return Ok(vec![format!("open: refused: {e}")]),
+        Err(e @ (OpenError::Refused(_) | OpenError::Another(_))) => {
+            return Ok(vec![format!("open: refused: {e}")]);
+        }
         Err(
             e @ (OpenError::Fault(_)
             | OpenError::NotGiven

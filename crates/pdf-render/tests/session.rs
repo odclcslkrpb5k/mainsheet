@@ -123,7 +123,8 @@ fn every_interpreter_feature_has_a_protocol_bit() {
     let bits = feature_bits(all);
     assert_eq!(usize::try_from(bits.count_ones()).unwrap(), Feature::ALL.len());
     let names: Vec<&str> = feature_names(bits).collect();
-    assert_eq!(names, FEATURES);
+    // Those of other formats come behind them.
+    assert_eq!(Some(names.as_slice()), FEATURES.get(..names.len()));
 }
 
 #[test]

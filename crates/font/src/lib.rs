@@ -22,6 +22,7 @@
 
 pub mod cff;
 pub mod encoding;
+pub mod opentype;
 mod tables;
 pub mod truetype;
 pub mod type1;
