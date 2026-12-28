@@ -11,6 +11,7 @@ use crate::desk::{Desk, Todo};
 use crate::document::{self, OpenError};
 use crate::hand::Hand;
 use crate::helper::Spec;
+use crate::keeper::Keeper;
 use crate::trail::Trail;
 use crate::view::{View, opening_window};
 
@@ -76,6 +77,8 @@ pub(crate) fn run(
     warn: &dyn Fn(&str),
 ) -> Result<(), String> {
     let started = Instant::now();
+    let mut keeper = Keeper::at_home();
+    let left = keeper.look(&bytes);
     let pending = document::start(spec, &bytes).map_err(|e| e.to_string())?;
     // Sealed into the memfd now: the viewer keeps no second copy of the file.
     drop(bytes);
@@ -91,14 +94,18 @@ pub(crate) fn run(
     };
     doc.make(1, Some(clock::after(FIRST_PAGE))).map_err(|e| format!("{name}: {e}"))?;
     let opened = microseconds(started);
-    let first = doc.size(0);
+    // Where it was left the last time, if that is kept: at once if the page is there, else as soon as it is made.
+    let page = left.filter(|page| *page < doc.pages()).unwrap_or(0);
+    let awaited = left.filter(|page| *page >= doc.pages() && doc.is_growing());
+    let first = doc.size(page);
     let (sw, sh) = display.screen_size();
     let (w, h) = opening_window(first, (u32::from(sw), u32::from(sh)));
     let (w16, h16) = (u16::try_from(w).unwrap_or(u16::MAX), u16::try_from(h).unwrap_or(u16::MAX));
     display.open_window(w16, h16, name).map_err(|e| e.to_string())?;
     let framebuffer = doc.framebuffer().map_err(|e| e.to_string())?;
     display.attach_framebuffer(framebuffer).map_err(|e| e.to_string())?;
-    let view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
+    let mut view = View::new(doc.pages(), (u32::from(w16), u32::from(h16)));
+    view.jump(page, 0.0, first);
     let mut desk = Desk {
         doc,
         view,
@@ -109,6 +116,8 @@ pub(crate) fn run(
         trail: Trail::default(),
         pull: None,
         to_end: false,
+        keeper,
+        awaited,
         note: String::new(),
         asker,
         name,
@@ -148,6 +157,9 @@ pub(crate) fn run(
         if expose || (exposed && (represent || rerender)) {
             show(&mut display, shown)?;
             desk.mark(&mut display)?;
+            if let Err(why) = desk.keep(shown) {
+                set_title(&mut display, &why)?;
+            }
             if !exposed {
                 exposed = true;
                 if options.trace {

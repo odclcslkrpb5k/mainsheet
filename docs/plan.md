@@ -296,7 +296,9 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **External content:** no embedded files, no external `/F` file specs, no reference XObjects.
 - **Fonts:** no TrueType bytecode hinting VM.
 - **Network:** none.
-- **Writing:** documents are never written or saved.
+- **Writing:** documents are never written or saved. The one thing the viewer writes down by itself is where the reader
+  was, and only in documents for which they asked for it with `t` (`crates/viewer/src/keeper.rs`; owner, 2026-12-28): size,
+  fingerprint and page, no name.
 - **Helper syscalls:** after lockdown the helper can call only read and write on descriptors
   0–2, exit, exit_group and rt_sigreturn; anything else, or another syscall ABI, kills it with
   SIGSYS (`filter.rs` in `paranoid-sandbox`, verified by a BPF interpreter in its tests, and on the

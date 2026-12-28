@@ -198,6 +198,8 @@ pub enum Key {
     /// To where the last leap was made from, and there again.
     Back,
     Forward,
+    /// The place in this document, kept for the next time or forgotten.
+    Keep,
     Quit,
 }
 
@@ -243,6 +245,7 @@ mod keysym {
     pub(super) const N: u32 = 0x6e;
     pub(super) const O: u32 = 0x6f;
     pub(super) const Q: u32 = 0x71;
+    pub(super) const T: u32 = 0x74;
     pub(super) const BACKSPACE: u32 = 0xff08;
     pub(super) const ESCAPE: u32 = 0xff1b;
     pub(super) const HOME: u32 = 0xff50;
@@ -278,7 +281,7 @@ fn alt_key_of(sym: u32) -> Option<Key> {
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
         BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, L, LEFT, MINUS,
-        N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, UP, ZERO,
+        N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, T, UP, ZERO,
     };
     Some(match sym {
         PAGE_DOWN | SPACE => Key::NextPage,
@@ -297,6 +300,7 @@ fn key_of(sym: u32) -> Option<Key> {
         SLASH => Key::Find,
         N => Key::FindNext,
         CAPITAL_N => Key::FindPrevious,
+        T => Key::Keep,
         Q | ESCAPE => Key::Quit,
         _ => return None,
     })

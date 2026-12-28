@@ -174,7 +174,10 @@ pub struct Document {
     spec: Spec,
     /// What opened it, for a helper that has to start over.
     password: Password,
-    sealed: OwnedFd,
+    /// The file as it was opened.
+    original: OwnedFd,
+    /// For a document that is run: the page that the helper has, a document of its own.
+    drawn: Option<OwnedFd>,
     framebuffer: OwnedFd,
     helper: Option<Helper>,
     /// For a document that is run: its pages, and the one the helper has.
@@ -302,7 +305,8 @@ impl Document {
         Self {
             spec,
             password: Password::default(),
-            sealed,
+            original: sealed,
+            drawn: None,
             framebuffer,
             helper: None,
             making: None,
@@ -400,9 +404,9 @@ impl Document {
         }
         let bytes = usize::try_from(page).ok().and_then(|page| making.pages().get(page));
         let bytes = bytes.ok_or("the program has not made this page")?;
-        self.sealed =
-            memfd::create_sealed(b"mainsheet-page\0", bytes).map_err(|e| e.to_string())?;
-        let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd());
+        let made = memfd::create_sealed(b"mainsheet-page\0", bytes);
+        self.drawn = Some(made.map_err(|e| e.to_string())?);
+        let started = Helper::spawn(&self.spec, self.given(), self.framebuffer.as_fd());
         let Deadlines { ready, open, .. } = self.spec.deadlines;
         match started.and_then(|helper| helper.open(&[], ready, open)) {
             // What the page writer makes is a sound PDF of one page: anything else is not from there.
@@ -447,7 +451,7 @@ impl Document {
                 }
                 self.respawns = self.respawns.saturating_add(1);
             }
-            let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
+            let started = Helper::spawn(&self.spec, self.given(), self.framebuffer.as_fd())
                 .and_then(|h| {
                     let d = self.spec.deadlines;
                     h.open(self.password.bytes(), d.ready, d.open)
@@ -881,6 +885,16 @@ impl Document {
         let mut pixels = vec![0u8; len];
         file.read_exact_at(&mut pixels, 0)?;
         Ok(pixels)
+    }
+
+    /// The file as it was opened, mapped again.
+    pub(crate) fn bytes(&self) -> Result<memfd::SealedDocument, memfd::Error> {
+        memfd::SealedDocument::map(self.original.as_fd())
+    }
+
+    /// What a helper is given to draw from: the file, or the page a program has made.
+    fn given(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.drawn.as_ref().unwrap_or(&self.original).as_fd()
     }
 
     /// Ends the helper.

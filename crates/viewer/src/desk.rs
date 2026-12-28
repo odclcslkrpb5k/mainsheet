@@ -12,6 +12,7 @@ use crate::contents::{Contents, Said};
 use crate::document::{Bounds, Document, Link, Outcome};
 use crate::finder::{Finder, Step};
 use crate::hand::{Hand, Press, Released, Selection};
+use crate::keeper::Keeper;
 use crate::layers::Layers;
 use crate::run::Shown;
 use crate::trail::{Leap, Trail};
@@ -30,6 +31,9 @@ const PULL_EVERY: Duration = Duration::from_millis(25);
 /// What is said of a page that a program is still to make, and of a program that has made none.
 const NOT_YET: &str = " — being drawn";
 const NO_PAGES: &str = "the program draws no page";
+
+/// What is said while the place is kept.
+const KEPT: &str = " — place kept";
 
 /// What a burst of events leaves to be done, once for all of them.
 #[derive(Debug, Default)]
@@ -61,6 +65,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) pull: Option<Instant>,
     /// The last page is to show, and there may be more to come.
     pub(crate) to_end: bool,
+    /// Keeps the place for the next time, if it was asked to.
+    pub(crate) keeper: Keeper,
+    /// The page to open at, which a program has still to make.
+    pub(crate) awaited: Option<u32>,
     /// What there is to say about the page that shows.
     pub(crate) note: String,
     /// `mainsheet-ask`, and the name of the document.
@@ -107,6 +115,10 @@ impl Desk<'_> {
             Key::Copy => return todo.copy = Some(Owned::Clipboard),
             Key::Outline => return todo.trouble = self.toggle_outline().err(),
             Key::Layers => return todo.trouble = self.toggle_layers().err(),
+            Key::Keep => {
+                todo.retitle = true;
+                return todo.trouble = self.toggle_keeper().err();
+            }
             Key::Find => {
                 todo.represent = true;
                 return todo.trouble = self.toggle_finder().err();
@@ -154,6 +166,27 @@ impl Desk<'_> {
             view.return_to(place);
             hand.regrip(view, doc);
         }
+    }
+
+    /// Keeps the place in this document from now on, or forgets it.
+    fn toggle_keeper(&mut self) -> Result<(), String> {
+        self.awaited = None;
+        if self.keeper.is_on() {
+            return self.keeper.end();
+        }
+        let document = self.doc.bytes().map_err(|e| format!("cannot keep the place: {e}"))?;
+        self.keeper.begin(document.bytes(), self.view.page())
+    }
+
+    /// `shown` was put on the screen: the place to come back to, if it is kept and there is a page to see. One that
+    /// cannot be drawn would be met first every time.
+    ///
+    /// # Errors
+    /// Why it cannot be kept.
+    pub(crate) fn keep(&mut self, shown: Shown) -> Result<(), String> {
+        // Nor while the page to come back to is still being made.
+        let is_there = matches!(shown, Shown::Page { .. }) && self.awaited.is_none();
+        if is_there { self.keeper.shown(self.view.page()) } else { Ok(()) }
     }
 
     /// Opens the window with the document's outline, or closes it.
@@ -212,7 +245,8 @@ impl Desk<'_> {
         let all = self.to_end || self.finder.as_ref().is_some_and(Finder::is_searching);
         let Some(making) = self.doc.making() else { return };
         // The one that shows, and the one after it.
-        making.want(if all { usize::MAX } else { page.saturating_add(2) });
+        let awaited = self.awaited.map_or(0, |page| usize::try_from(page).unwrap_or(usize::MAX));
+        making.want(if all { usize::MAX } else { page.max(awaited).saturating_add(2) });
         if !making.advance() {
             return;
         }
@@ -222,6 +256,14 @@ impl Desk<'_> {
         if self.to_end {
             let size = self.doc.size(self.view.page());
             self.view.act(Action::LastPage, size);
+        }
+        // The page that was left the last time is there now, or there is no such page.
+        if let Some(page) = self.awaited
+            && (page < self.view.pages() || !self.doc.is_growing())
+        {
+            self.awaited = None;
+            let size = self.doc.size(page);
+            self.view.jump(page, 0.0, size);
         }
         let is_other = usize::try_from(self.view.page()).unwrap_or(usize::MAX) != page;
         todo.rerender |= was_missing || is_other;
@@ -294,6 +336,7 @@ impl Desk<'_> {
 
     /// The document's name, where in it the reader is, and what there is to say about that.
     pub(crate) fn title(&mut self) -> String {
+        let kept = if self.keeper.is_on() { KEPT } else { "" };
         let Self { doc, view, name, note, .. } = self;
         let page = view.page();
         let size = doc.size(page);
@@ -301,7 +344,7 @@ impl Desk<'_> {
         // There may be more, or there would have been.
         let more = if doc.is_growing() { "+" } else { "" };
         let trouble = doc.trouble().map_or_else(String::new, |why| format!(" — {why}"));
-        format!("{name} — {number}/{pages}{more} — {}%{note}{trouble}", view.percent(size))
+        format!("{name} — {number}/{pages}{more} — {}%{kept}{note}{trouble}", view.percent(size))
     }
 
     /// Marks what is selected and what was found, over the page as it was just shown.

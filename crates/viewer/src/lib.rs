@@ -38,6 +38,7 @@ mod finder;
 mod hand;
 mod helper;
 mod image;
+mod keeper;
 mod layers;
 mod process;
 mod render;
@@ -53,6 +54,7 @@ use std::process::ExitCode;
 pub use address::address;
 pub use document::{Bounds, Document, Entry, Layer, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
+pub use keeper::Keeper;
 pub use trail::{Leap, Trail};
 pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, Place, View, opening_window};
 

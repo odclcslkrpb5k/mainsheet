@@ -801,7 +801,7 @@ plant_made_page_of_any_kind() {
 }
 plant_program_run_to_its_end_at_once() {
   # Not one page ahead, but all of them: what nobody looks at is made too.
-  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.saturating_add(2) });$/        making.want(if all || page < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
+  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.max(awaited)\.saturating_add(2) });$/        making.want(if all || page < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
 }
 plant_eps_box_not_believed() {
   sed -i 's/^    found\.is_eps = lines\.next()\.is_some_and(/    found.is_eps = lines.next().is_none_or(/' crates/ps-run/src/comments.rs
@@ -1091,4 +1091,23 @@ plant_starved_helper_says_nothing() {
 plant_proof_without_overflow_checks() {
   # In the proof's own crate only: CP-3 and the helpers keep theirs, and no earlier step can see it.
   printf '[profile.release.package.paranoid-sandbox-proof]\noverflow-checks = false\n' > .cargo/config.toml
+}
+plant_place_kept_unasked() {
+  # Every page that is shown is written down.
+  sed -i 's/^    pub(crate) fn keep(&mut self, shown: Shown) -> Result<(), String> {$/&\n        if !self.keeper.is_on() {\n            self.toggle_keeper()?;\n        }/' crates/viewer/src/desk.rs
+}
+plant_place_of_any_document_of_that_size() {
+  sed -i 's/^        self\.kept = like\.into_iter()\.find(|entry| entry\.mark == mark);$/        self.kept = like.into_iter().find(|entry| entry.mark.size == mark.size);/' crates/viewer/src/keeper.rs
+}
+plant_place_file_read_whole() {
+  sed -i 's/^const MOST_BYTES: u64 = 64 << 10;$/const MOST_BYTES: u64 = 64 << 30;/' crates/viewer/src/keeper.rs
+}
+plant_place_file_for_everybody() {
+  sed -i 's/^const FILE_MODE: u32 = 0o600;$/const FILE_MODE: u32 = 0o644;/' crates/viewer/src/keeper.rs
+}
+plant_place_not_gone_to() {
+  sed -i 's/^    let page = left\.filter(|page| \*page < doc\.pages())\.unwrap_or(0);$/    let page = left.filter(|page| *page > doc.pages()).unwrap_or(0);/' crates/viewer/src/run.rs
+}
+plant_place_of_a_page_to_come_lost() {
+  sed -i 's/^    let awaited = left\.filter(.*);$/    let awaited = None;/' crates/viewer/src/run.rs
 }

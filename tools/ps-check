@@ -5,6 +5,8 @@
 #    to its end, shows the last page, and the title knows how many there are;
 # 2. a program that is slow to make its first page has its window at once, with empty paper, and its page when it is
 #    done; one that never ends its second page keeps nobody from looking at the first, or from leaving.
+# 3. a place that is kept (`t`) is come back to, though its page is not made yet when the window opens; and it is not
+#    lost if the reader leaves before that.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -61,6 +63,25 @@ await says " 1/7 " || fail "back at the first page the title is: $(title)"
 await is 0000cc || fail "the first page does not show again"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+
+# The sixth of seven pages, kept for the next time.
+XDG_STATE_HOME=$(mktemp -d)
+export XDG_STATE_HOME
+show pages.ps
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key End
+await says " 7/7 " || fail "at the last page the title is: $(title)"
+xdotool key Prior key t
+await says " 6/7 .* place kept\$" || fail "after t at the sixth page the title is: $(title)"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+show pages.ps
+await says " 6/7.* place kept\$" || fail "opened again, it is at: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+grep -q ' 6$' "$XDG_STATE_HOME/mainsheet/places" || fail "the place is now: $(cat "$XDG_STATE_HOME/mainsheet/places")"
+rm -r "$XDG_STATE_HOME"
 
 show slow.ps
 await says "being drawn" || fail "while the page is being made the title is: $(title)"

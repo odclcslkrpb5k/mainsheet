@@ -224,6 +224,11 @@ shows it. Nothing else a document may ask for is done. `o` shows the document's 
 a click or the arrow keys turn to an entry's page. Alt+Left, or the mouse's thumb button, goes back to where a
 link, the outline, a search, Home or End was followed, and Alt+Right there again.
 
+`t` keeps your place in this document: it opens at the page you left the next time, and the title says "place kept".
+Pressed again, it forgets it. Unless you ask for it nothing is written down; for each document you ask for it is one line in
+`~/.local/state/mainsheet/places`: the file's size, a fingerprint of its contents and the page, no name, for the last 200.
+Someone with your home folder and the same document could tell by it that you opened that one.
+
 `l` lists the document's layers, if it has any: a click, Space or Enter shows or hides one. Nothing of that is
 written to the file.
 

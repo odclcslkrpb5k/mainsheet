@@ -322,3 +322,9 @@ xps_cluster_is_narrow|tests|clusters_say_all_their_letters_once
 text_of_the_page_before|tests|text_is_selected_and_found
 picture_squeezed_is_blurred|tests|a_picture_squeezed_one_way_stays_sharp_the_other
 xps_layer_misses_the_stroke|tests|a_small_path_painted_apart_is_all_there
+place_kept_unasked|keys and mouse (under Xvfb)|before t the title is|a place was written down that nobody asked to keep
+place_of_any_document_of_that_size|tests|a_document_opens_where_it_was_left
+place_file_read_whole|tests|what_cannot_be_read_in_the_file_is_passed_over
+place_file_for_everybody|tests|the_file_says_no_more_than_it_must_and_to_nobody_else
+place_of_a_page_to_come_lost|a program's pages (under Xvfb)|opened again, it is at
+place_not_gone_to|keys and mouse (under Xvfb)|opened again, it is at

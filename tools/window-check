@@ -18,6 +18,8 @@
 # 8. `l` lists the layers; one is shown or hidden there by Space, Enter or a click, and stays so when the render
 #    helper dies and another takes over.
 # 9. the same of an XPS document, by its own viewer and helper: links, the outline, selecting and finding.
+# 10. `t` keeps the place in a document for the next time, says so in the title, and forgets it when pressed again;
+#    until then nothing is written down.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -364,7 +366,44 @@ await sought || fail "Escape left the search open"
 timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+# The place: two pages; it is left on the second.
+places=$HOME/.local/state/mainsheet/places
+place_open() {
+  "$viewer" --helper "$helper" "$links" >"$said" 2>&1 &
+  running=$!
+  window=$(timeout 30 xdotool search --sync --onlyvisible --name '^links.pdf' | tail -n1)
+  [[ -n $window ]] || fail "no window for the place: $(cat "$said")"
+  timeout 10 xdotool windowfocus --sync "$window"
+}
+place_close() {
+  xdotool key q
+  wait "$running" || fail "the viewer failed: $(cat "$said")"
+}
+kept() { [[ $(title) =~ ^links\.pdf\ .*\ $1/2\ .*%\ .*\ place\ kept$ ]]; }
+unkept() { [[ $(title) =~ ^links\.pdf\ .*\ $1/2\ .*%$ ]]; }
+noted() { [[ $(sed -n '2p' "$places" 2>/dev/null) =~ ^[0-9]+\ [0-9a-f]{16}\ $1$ ]]; }
+place_open
+xdotool mousemove 1 1 key Next
+await unkept 2 || fail "before t the title is: $(title)"
+[[ ! -e $places ]] || fail "a place was written down that nobody asked to keep"
+xdotool key t
+await kept 2 || fail "after t the title is: $(title)"
+xdotool key Prior
+await kept 1 || fail "a page back with the place kept the title is: $(title)"
+xdotool key Next
+await noted 2 || fail "the place kept is: $(cat "$places" 2>&1)"
+place_close
+place_open
+await kept 2 || fail "opened again, it is at: $(title)"
+xdotool mousemove 1 1 key t
+await unkept 2 || fail "after another t the title is: $(title)"
+[[ $(wc -l <"$places") == 1 ]] || fail "the place was not forgotten: $(cat "$places")"
+place_close
+place_open
+await unkept 1 || fail "opened once it was forgotten, it is at: $(title)"
+place_close
 rm -r "$scratch"
+printf 'window-check: t keeps the place and forgets it\n'
 printf 'window-check: an XPS document is read like a PDF: links, outline, text\n'
 printf 'window-check: layers are shown and hidden\n'
 printf 'window-check: text is selected, copied and found\n'

@@ -1,6 +1,6 @@
 # EPUB: the plan
 
-Status: **draft 3, 2026-12-28, after two red-team passes by three reviewers (§12); not yet approved.** It adds to `plan.md`, whose rules all hold:
+Status: **draft 3, 2026-12-28, after two red-team passes by three reviewers (§12); approved by the owner the same day, with changes to D1, D5 and D9.** It adds to `plan.md`, whose rules all hold:
 bulletproof first, then the first frame, then accuracy; every control's rung is named.
 
 ## 1. What EPUB is, and what is different this time
@@ -22,19 +22,21 @@ always by scripts or by `file:` addresses in a browser's engine. calibre wrote o
 encrypted parts (CVE-2026-25636). MuPDF ran out of stack in nested CSS (CVE-2025-71382). The same study looked through
 9,000 real books and found no attack in any.
 
-## 2. Decisions for the owner
+## 2. Decisions of the owner
 
-| # | Question | Recommended |
+Taken 2026-12-28.
+
+| # | Question | Decision |
 |---|---|---|
-| D1 | What is a page? | **A page of fixed size, 6 by 9 inches, as a printed novel has:** 11-point letters, margins of ¾ inch, some 65 letters to a line. The window shows it larger or smaller as it does a PDF's, and a second pair of keys makes the *letters* larger or smaller. The price: on a wide screen most of the width stays empty, unless two pages are shown side by side (E5); other letters mean other page numbers; and a wide table is made smaller to fit, at worst to letters of 6.6 points. The other way is to let the text flow into the window's shape, as most readers do; then every change of the window moves every page, and nothing can be tested once and for all. It can be added later |
+| D1 | What is a page? | **A page of fixed proportions and fixed resolution, and what is on it grows with the window**, up to a maximised one: 6 by 9 inches, 11-point letters, margins of ¾ inch, some 65 letters to a line. A second pair of keys makes the *letters* larger or smaller on it. **Never two pages side by side**: nobody reads two at a time. The price: on a wide screen most of the width stays empty; other letters mean other page numbers; and a wide table is made smaller to fit, at worst to letters of 6.6 points |
 | D2 | How much of CSS? | What books use, listed in §6. Out: flexbox, grid, columns, animations, variables, filters; some newer books use flexbox, and will show its parts one below the other. Justified text is spread without dividing words, for that needs a dictionary for each language: where a line would get too wide gaps it is set left |
 | D3 | A chapter that is not proper XML | **Shown up to the last whole block before the fault (a paragraph, mostly), and the title says that text is missing.** Browsers guess what was meant, and each guess is a rule that an attacker can play with. How many real books this hits we do not know (D8) |
 | D4 | Dark pages | **Yes, by a key, for books whose text flows.** Our own colours are swapped, colours of the book keep their hue and are turned in lightness, pictures stay, those with see-through parts on white. Pages of fixed layout stay as they are, for dark text there may lie on a white picture |
-| D5 | Should it remember where you were? | **Yes: a fingerprint of the file and the place, nothing else**, no title and no name, in `~/.local/state`, the last 200 books. Who has your home folder *and* the same book could prove by it that you opened it. It is the first thing that Mainsheet ever writes down about what you read, so it is yours to refuse. Without it every book opens at its cover |
+| D5 | Should it remember where you were? | **Only if asked: `t` keeps the place in this document, `t` again forgets it, and the title says so. In every format.** Built for PDF, PostScript and XPS on the same day: size, fingerprint and page of the last 200 such documents, in `~/.local/state`. Who has your home folder *and* the same book could prove by it that you opened it |
 | D6 | Formulas (MathML) | Not in the first release: a book's own picture of the formula if it has one, else written in a row, a fraction as `1/2` and a power as `x^2`, with a word in the title. Long ones will be hard to read. (One of 121 files has any, but that is a textbook with 10,283) |
 | D7 | Languages | **Our fonts have Latin, Greek, Cyrillic, Hebrew, Chinese, Japanese and Korean, and nothing else.** A book in Arabic or Hindi without a font of its own would be empty boxes. Recommended: add Google's Noto fonts (free licence) for **Arabic, Devanagari, Thai, Armenian and Georgian, 1.1 MB** in two weights. Eleven more scripts of South and South-East Asia and Ethiopic would add 4.3 MB; they can come when somebody asks. Japanese and Chinese in columns from top to bottom: not in the first release, shown in rows |
-| D8 | Real books: can you supply some? | **Ten or twenty from shops, without a lock**: what you read, and if you have such, one with fixed pages (a comic, a cookbook, a children's book). They stay on this machine. No book of a publisher's tool is among those we could have freely; D2, D3 and §5 rest on yours. Work can begin without them, but E0 does not end, and layout (E2) is not built, before they were tried |
-| D9 | When is the first release? | After the outsider's reviews and the published attacks, as for XPS |
+| D8 | Real books: can you supply some? | **The owner will look for some.** Wanted are ten or twenty from shops, without a lock: what you read, and if you have such, one with fixed pages (a comic, a cookbook, a children's book). They stay on this machine. No book of a publisher's tool is among those we could have freely; D2, D3 and §5 rest on yours. Work can begin without them, but E0 does not end, and layout (E2) is not built, before they were tried |
+| D9 | When is the first release? | After the outsider's reviews and the published attacks, as for XPS. **No hurry:** what else is on the list comes first |
 
 ## 3. What does not exist (Eliminate)
 
@@ -89,7 +91,7 @@ font reader only, and not the one that PDF uses. **They lack five things**, aske
 | The viewer keeps how many pages each chapter has, and gives that to a helper that takes over | It would begin again |
 | **Trouble stands first in the title**, before the name of the file, and is told on the page where it is | A long name would push it out of sight |
 | New in the fixed list: "text is missing", "this book is locked", "more than one version of the book" | The helper **draws no messages**: a book could print the same words |
-| Keys for letters and dark pages; the remembered place. It is written only once its page was shown, so a page that kills the helper is not opened again and again. What is read back is checked as if a stranger had written it | |
+| Keys for letters and dark pages. The place that is kept is an element and a letter here, where other formats have a page | |
 
 **Ways not taken**
 
@@ -243,9 +245,9 @@ book. So a book opens at chapter 30 as fast as at its cover.
 | E0 | What could sink it. **Ends when the owner's books were tried** | A throwaway engine lays out ten books of the corpus, ten of the owner's and one each of: a wide table, long `pre`, a float over a page's end, Arabic, fixed pages, a chapter of 2 MB, a long book opened near its end. The numbers of §8 are set. The first page is there within 30 ms, a book of ordinary size within a second. §5 and D2, D3 looked at again. The family's crates read |
 | E1 | The container | Zip, package, contents, scrambled fonts, trees. Every test book has a verdict. Attack classes; fuzzed |
 | E2 | Text on pages | Styles, boxes, lines, fonts, pages; the viewer with its new places. **First outsider's review** |
-| E3 | A book one can read | Tables, floats, pictures, lists, drawings, fixed pages; **contents, links and notes**; dark pages; the place remembered. Second review, published attacks. **The first release** |
+| E3 | A book one can read | Tables, floats, pictures, lists, drawings, fixed pages; **contents, links and notes**; dark pages; the place kept. Second review, published attacks. **The first release** |
 | E4 | Reading | Selecting, searching; "go to printed page 212", which many books have a list for |
-| E5 | Accuracy | The W3C's tests, the corpus and the owner's books judged; two pages side by side; formulas and columns decided |
+| E5 | Accuracy | The W3C's tests, the corpus and the owner's books judged; formulas and columns decided |
 
 ## 11. Survey (2026-12-28)
 
