@@ -94,6 +94,13 @@ fn there_is_one_start_and_it_is_here() {
     let unknown = "something unknown in a list of the package";
     assert_eq!(rule(&with("<Other/>")), unknown);
     assert_eq!(rule(&with("text")), unknown);
+    assert_eq!(rule(&with(&relationship("a", MS, "Other='1'"))), unknown);
+    assert_eq!(
+        rule(&with(&format!(
+            "{first}<Relationship Id='b' Type='c' Target='d' TargetMode='Else'/>"
+        ))),
+        unknown
+    );
     assert!(try_open(&with(&format!("\n {first}\t\r\n"))).is_ok());
     // These lists have one level, whatever is in the others.
     let nested = first.replace("/>", "><a/></Relationship>");
@@ -115,6 +122,7 @@ fn types_say_what_a_part_is() {
     assert_eq!(rule(&add(&name("/a/../../b"))), "a type for what is no part");
     let unknown = "something unknown in a list of the package";
     assert_eq!(rule(&add("<Other Extension='a' ContentType='a/b'/>")), unknown);
+    assert_eq!(rule(&add("<Default Extension='a' ContentType='a/b' Other='c'/>")), unknown);
     // The type of a part by its own name goes before that of its extension.
     let data = add(&name("/d/p/2.fpage")).write();
     let package = Package::open(&data, &mut Meter::new(1 << 30)).unwrap();
@@ -134,6 +142,12 @@ fn pages_and_documents_are_listed_once() {
     let reference = "<DocumentReference Source='/d/1.fdoc'/>";
     let documents = changed(|p| p.sequence = p.sequence.replace(reference, &reference.repeat(2)));
     assert_eq!(rule(&documents), twice);
+    // Also if nothing of it can be shown.
+    let mut empty = Parts::new(MS, &[]);
+    empty.document =
+        format!("<FixedDocument xmlns='{MS}'><PageContent Source='x'/></FixedDocument>");
+    empty.sequence = empty.sequence.replace(reference, &reference.repeat(2));
+    assert_eq!(rule(&empty), twice);
     let gone = changed(|p| p.sequence = p.sequence.replace("1.fdoc", "2.fdoc"));
     assert_eq!(try_open(&gone), Err(Error::Missing("a document of the sequence")));
     let empty = changed(|p| p.document = format!("<FixedDocument xmlns='{MS}'/>"));
@@ -195,6 +209,10 @@ fn a_part_may_come_in_pieces() {
         let names: Vec<_> = names.iter().map(|name| (*name, "")).collect();
         assert_eq!(rule(&pieces(&names)), all, "{names:?}");
     }
+    // Their part has one name, letter by letter.
+    let mut two = pieces(&[("[0].piece", "")]);
+    two.others.push(file("d/p/1.FPAGE/[1].last.piece", b""));
+    assert_eq!(rule(&two), all);
     let number = "a piece of a part without its number";
     for name in [
         "[].piece",
@@ -304,5 +322,22 @@ fn every_type_that_is_read_is_known() {
         let package = Package::open(&data, &mut Meter::new(1 << 30)).unwrap();
         assert_eq!(package.kind(package.find("a.png").unwrap()), wanted, "{name}");
         assert_eq!(package.kind(package.find("b").unwrap()), Kind::Other);
+    }
+}
+
+#[test]
+fn a_page_may_have_a_space_in_its_name() {
+    // Written either way in the package, and in the reference.
+    for name in ["d/p/a b.fpage", "d/p/a%20b.fpage"] {
+        for source in ["p/a b.fpage", "p/a%20b.fpage"] {
+            let mut parts = Parts::new(MS, &[]);
+            parts.document = format!(
+                "<FixedDocument xmlns='{MS}'><PageContent Source='{source}'/></FixedDocument>"
+            );
+            parts.others.push(file(name, page("").as_bytes()));
+            let data = parts.write();
+            let package = Package::open(&data, &mut Meter::new(1 << 30)).unwrap();
+            assert!(package.page(0, &mut Meter::new(1 << 30)).is_ok(), "{name} {source}");
+        }
     }
 }

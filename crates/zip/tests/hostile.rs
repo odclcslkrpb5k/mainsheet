@@ -97,3 +97,24 @@ fn blocks_with_nothing_in_them_are_charged() {
     assert_eq!(Archive::read(&archive.entries()[0], 0, &mut meter), Err(Error::WorkLimit));
     assert_eq!(meter.used(), allowed);
 }
+
+#[test]
+fn names_and_extra_fields_are_charged() {
+    let cost = |files: &[File]| {
+        let data = zip(files);
+        let mut meter = Meter::new(u64::MAX);
+        Archive::open(&data, &mut meter).unwrap();
+        meter.used()
+    };
+    let named = |letters: usize| {
+        (0..64).map(|i| stored(&format!("{}{i:02}", "n".repeat(letters)), b"")).collect::<Vec<_>>()
+    };
+    // A thousand letters more for each of 64: read in two places, and compared as often as 64 has binary digits.
+    let more = cost(&named(1000)) - cost(&named(0));
+    assert!(more > 64 * 1000 * 8, "{more}");
+    // A field of 60,000 zeros, which are looked at.
+    let mut padded = stored("a", b"");
+    let plain = cost(&[padded.clone()]);
+    padded.extra[0] = [&[0x20, 0xA2, 0x60, 0xEA, 0x28, 0xA0, 0, 0][..], &vec![0; 59_996]].concat();
+    assert!(cost(&[padded]) - plain >= 60_000);
+}

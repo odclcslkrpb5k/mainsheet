@@ -230,6 +230,30 @@ fn nothing_is_said_that_is_not_known() {
             File { second: vec![(byte, flag)], first: vec![(byte - 2, flag)], ..file("a", TEXT) };
         assert_eq!(rule(&zip(&[f])), "a flag that is not known, or encryption");
     }
+    // A version later than that of the 64-bit sizes; and what kind of thing it is, by MS-DOS and by Unix.
+    let with = |name: &str, list: &[(usize, u8)]| {
+        zip(&[File { second: list.to_vec(), ..file(name, b"") }])
+    };
+    assert!(open(&with("a", &[(6, 45)])).is_ok());
+    assert_eq!(rule(&with("a", &[(6, 46)])), "an entry that needs what is not known");
+    let kind = "an entry that is another kind of thing than its name says";
+    for right in [&[(38, 0x20)][..], &[(41, 0x81), (40, 0xA4)]] {
+        assert!(open(&with("a", right)).is_ok(), "{right:?}");
+    }
+    for wrong in [
+        (38, 0x10),
+        (38, 0x08),
+        (41, 0x41),
+        (41, 0xA1),
+        (41, 0x10),
+        (41, 0x21),
+        (41, 0x60),
+        (41, 0xC0),
+    ] {
+        assert_eq!(rule(&with("a", &[wrong])), kind, "{wrong:?}");
+    }
+    assert!(open(&with("a/", &[(38, 0x10), (41, 0x41)])).is_ok());
+    assert_eq!(rule(&with("a/", &[(41, 0x81)])), kind);
     // How hard the compression tried, and that the name is UTF-8.
     for (byte, flag) in [(8, 2), (8, 4), (8, 6), (9, 8)] {
         let f =
@@ -264,6 +288,7 @@ fn extra_fields_are_few_and_known() {
         let hidden = extra(0xA220, &[0x28, 0xA0, 0, 0, 0, 1]);
         assert_eq!(rule_of(hidden), "something in the padding");
         assert_eq!(rule_of(extra(0xA220, &[0x28, 0, 0, 0])), "something in the padding");
+        assert_eq!(rule_of(extra(0x000A, &[0; 65])), "more than times in an extra field for them");
         let unasked = "a 64-bit field with a number that is not asked for";
         assert_eq!(rule_of(extra(1, &[0; 8])), unasked);
     }
@@ -288,9 +313,9 @@ fn sizes_in_64_bits_are_read_where_asked_for() {
 
 #[test]
 fn names_are_plain_and_name_one_thing() {
-    let other = "a name with other characters than visible ASCII";
-    let empty = "a name with an empty part, or a . or .. in it";
-    let percent = "a % in a name that is not for a byte outside ASCII";
+    let other = "a name with other characters than visible ASCII, or with \\ or ;";
+    let empty = "a name with a part that is empty, or ends with a dot or a space";
+    let percent = "a % in a name that stands for what needs none, or may not be there";
     for (name, wanted) in [
         ("a\\b", other),
         ("a\0", other),
@@ -309,6 +334,17 @@ fn names_are_plain_and_name_one_thing() {
         ("a%", percent),
         ("a%8", percent),
         ("a%8g", percent),
+        ("a%7E", percent),
+        ("a%25", percent),
+        ("a%0A", percent),
+        ("a%5c", percent),
+        ("a%3B1", percent),
+        ("a%20", percent),
+        ("a%20/b", percent),
+        ("1.fpage;1", other),
+        ("a./b", empty),
+        ("a /b", empty),
+        ("a.", empty),
     ] {
         assert_eq!(rule(&zip(&[file(name, b"")])), wanted, "{name:?}");
     }
@@ -316,11 +352,13 @@ fn names_are_plain_and_name_one_thing() {
     let twice = "two entries of one name";
     assert_eq!(rule(&names(&["Pages/1.fpage", "b", "pages/1.FPAGE"])), twice);
     assert_eq!(rule(&names(&["a%c3", "a%C3"])), twice);
+    assert_eq!(rule(&names(&["a%20b", "A b"])), twice);
     assert_eq!(rule(&names(&["a/", "A/"])), twice);
     let both = "a name that is a file's and a folder's";
     // (`a!` and `a-b` sort before `a/b` by their bytes.)
     assert_eq!(rule(&names(&["a", "a!", "a-b", "A/b"])), both);
     assert_eq!(rule(&names(&["a", "a/"])), both);
+    assert_eq!(rule(&names(&["a b", "a%20b/c"])), both);
     assert_eq!(rule(&names(&["x/a/b/c", "x/a"])), both);
     assert!(open(&names(&["a/", "a/b", "a/b!", "ab", "a!/c"])).is_ok());
     let full = "a folder with something in it";
@@ -381,6 +419,54 @@ fn limits_hold() {
     let long = end64((1 << 18) + 1, start, start + directory.len() as u64);
     let many = [entries, directory, long, end(u16::MAX, u32::MAX, u32::MAX)].concat();
     assert_eq!(open(&many).unwrap_err(), Error::Limit("the number of entries"));
+}
+
+/// What a reader takes who goes through the file from its front, and finds the end of data whose size follows by the data
+/// itself: it must not find another entry than the directory has.
+#[test]
+fn nothing_is_hidden_in_data_whose_size_follows() {
+    let within = "an entry within an entry";
+    let hidden = |f: &File, inner: &[u8]| {
+        let mut data = f.packed.clone();
+        // The end of the first, as that reader sees it, and the other behind it.
+        data.extend(&f.after);
+        data.extend(inner);
+        data
+    };
+    let (inner, _, _) = parts(&[stored("page", b"another")]);
+    for pack in [stored, file] {
+        let mut f = pack("page", TEXT);
+        f.after = following("page", TEXT, true, false).after;
+        if f.method == 0 {
+            f.after.splice(8..12, (TEXT.len() as u32).to_le_bytes());
+        }
+        let data = hidden(&f, &inner);
+        // For the directory it is all one: with its size and checksum, whatever they say of what is packed.
+        let size = if f.method == 0 { data.len() } else { TEXT.len() };
+        let crc = if f.method == 0 { crc32(&data) } else { crc32(TEXT) };
+        let mut after = b"PK\x07\x08".to_vec();
+        after.extend(crc.to_le_bytes());
+        after.extend([data.len() as u32, size as u32].iter().flat_map(|v| v.to_le_bytes()));
+        let whole = File {
+            packed: data,
+            after,
+            crc,
+            size: size as u32,
+            flags: FOLLOW,
+            first: (14..26).map(|i| (i, 0)).collect(),
+            ..f
+        };
+        assert_eq!(rule(&zip(&[whole])), within, "{}", f.method);
+    }
+    // By chance the same four bytes may stand in packed data, and then it is looked at closer: here a block that is not
+    // packed holds them.
+    let text = b"PK\x03\x04 is how a zip file begins";
+    let block = [&[1, text.len() as u8, 0, !(text.len() as u8), 0xFF][..], text].concat();
+    let mut f = following("a", text, true, false);
+    f.after.splice(8..12, (block.len() as u32).to_le_bytes());
+    f.packed = block;
+    let data = zip(&[f]);
+    assert_eq!(read(&open(&data).unwrap(), "a").unwrap(), text);
 }
 
 /// The fuzz target's seeds open, and all in them unpacks.

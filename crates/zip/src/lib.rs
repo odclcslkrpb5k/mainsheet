@@ -249,6 +249,19 @@ fn inflate(entry: &Entry<'_>, meter: &mut Meter) -> Result<Vec<u8>, Error> {
     Ok(data)
 }
 
+/// Whether packed data ends with the last of these bytes, and unpacks to no more than so many.
+pub(crate) fn fills(packed: &[u8], size: u64, meter: &mut Meter) -> Result<bool, Error> {
+    let Ok(size) = usize::try_from(size) else { return Ok(false) };
+    let entry = Entry { name: &[], packed, size, crc: 0, method: Method::Deflated };
+    meter.spend_for(size, BYTE_WORK)?;
+    meter.spend_for(packed.len(), PACKED_WORK)?;
+    match inflate(&entry, meter) {
+        Ok(_) => Ok(true),
+        Err(Error::Damaged(_)) => Ok(false),
+        Err(other) => Err(other),
+    }
+}
+
 /// The order entries stand in: capitals are the same as small letters, and `/` comes before all else.
 #[must_use]
 pub fn compare_names(a: &[u8], b: &[u8]) -> Ordering {

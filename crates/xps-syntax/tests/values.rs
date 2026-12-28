@@ -30,6 +30,40 @@ fn numbers_are_as_the_schema_has_them() {
 }
 
 #[test]
+fn numbers_come_out_as_std_has_them() {
+    // Up to 15 digits and powers up to 22 to the bit; beyond, as near as no picture can tell.
+    for whole in ["0", "7", "12", "1234567", "999999999", "123456789012"] {
+        for part in ["", ".5", ".05", ".1", ".125", ".333", ".999"] {
+            for power in ["", "e0", "e-3", "E+0", "e-12"] {
+                let text = format!("{whole}{part}{power}");
+                assert_eq!(number(&text), text.parse().ok(), "{text}");
+            }
+        }
+    }
+    let long = [
+        "0.12345678901234567890123456789",
+        "123456789.12345678901234567890",
+        "1e-30",
+        "123e-25",
+        "12345678901234567890e-15",
+        "0.00000000000000000000000000001234",
+        "4.9406564584124654e-40",
+        "000000000000000000000000000001.5",
+        "1.00000000000000000000000000000000000000000000001",
+    ];
+    for text in long {
+        let (found, wanted) =
+            (number(text).unwrap_or(f64::NAN), text.parse::<f64>().unwrap_or(f64::NAN));
+        assert!((found - wanted).abs() <= wanted.abs() * 1e-14, "{text}: {found} {wanted}");
+    }
+    assert_eq!(number("1e-400"), Some(0.0));
+    assert_eq!(number("0e999999999999"), Some(0.0));
+    assert_eq!(number("0.0000001e13"), Some(1e6));
+    assert_eq!(number("1e999999999999"), None);
+    assert_eq!(number("100000000000000000000000000"), None);
+}
+
+#[test]
 fn lists_have_as_many_as_they_must() {
     assert_eq!(point("1,2"), Some((1.0, 2.0)));
     assert_eq!(point(" 1 , -2 "), Some((1.0, -2.0)));

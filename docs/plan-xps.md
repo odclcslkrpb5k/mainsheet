@@ -100,9 +100,14 @@ Attacks on zip readers live where the format says a thing twice or leaves room. 
   the data instead (25 ordinary files), only the layout counts that ends where the next entry begins.
 - **A field of the short end record** is either its "see the long one" value or equal to the long one's.
 - **The data is what was said**: size, checksum, and nothing left behind the end of the compressed stream.
-- **Names** are plain ASCII without control characters, `\`, or an empty, `.` or `..` segment. `%XX` stands only for a byte outside
-  ASCII, as the standard has it, and for nothing else; references in the pages are brought to the same form before they are looked
-  up. No two names are equal but for capitals, and none is another's beginning (`a` and `a/b`). Entries for folders (71 ordinary files have them) must unpack to nothing, and are no parts.
+- **Data whose size follows it** is found by its own end by readers who begin at the front. If the beginning of another entry
+  stands within such data, it must be packed, and must end where the directory says.
+- **Names** are plain ASCII without control characters, `\`, `;` (`unzip` takes `a;1` for `a`), or a segment that is empty or ends with
+  a dot or a space. `%XX` stands for a byte outside ASCII or for a character that may not stand for itself, `%20` above all, and is
+  the same as that; references in the pages are brought to one form too. No two names are equal but for capitals, and none is
+  another's beginning (`a` and `a/b`). Entries for folders (71 ordinary files have them) must unpack to nothing, and are no parts.
+- **What others go by**: an entry that needs a later version than 4.5 is refused, for others leave it out; and one whose attributes
+  say it is a link, or a folder with a file's name.
 - **Extra fields** may differ between the two headers. Allowed are the 64-bit sizes; times and owners (five kinds), which are not read; and
   Microsoft's padding, if it is nothing but zeros (50 ordinary files have it). One of each, and any other refuses the file, above all
   the one that gives an entry a second name.
@@ -279,7 +284,9 @@ small letters, which Microsoft draws heavier (3), and one row of pixels where a 
 paranoid-xml was read and no fault found; -png and -tiff are read at the commit that brings the resolution, which their project has
 promised. A document of small strings did spoil the next page of a PDF; that is mended and released (d5500c0).
 
-**X1 as built (2026-12-28).** `mainsheet-zip` and `mainsheet-xps-syntax`. Each rule of §5 has a file in the tests that breaks it alone.
+**X1 as built (2026-12-28), and reviewed the same day** by an outsider with a harness and the task to break its promises: 13 findings
+of weight, all proved by running and all mended (a page in the wrong colour by dictionaries within dictionaries; 1 GB of memory and 21
+seconds from 1.5 KB; two ways to hide a second document from us and not from others). No program used the code yet. `mainsheet-zip` and `mainsheet-xps-syntax`. Each rule of §5 has a file in the tests that breaks it alone.
 Of the 550 files, all 190 ordinary ones open, and one page fails, which says it must be understood and is not (`MustUnderstand`).
 On the others the verdicts are those of the third reviewer's reader, or stricter where it only took notes. In the worst documents
 that were thought of, a unit of work costs 0.1 to 0.9 ns, and no page of 32 MB takes half a second to read. Mutation testing found

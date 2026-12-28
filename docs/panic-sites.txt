@@ -19,7 +19,8 @@
 # Reviewed 2026-12-28, the zip reader and the package and markup of XPS: handle_error, where a list or a text grows: each
 # reserves its room fallibly just before (`push`, `copied`, `owned`, `add_text`, `resolve` for three times the name), so that std's
 # own growth is never reached. Sorts: by names, by numbers and by both, all total orders. `insert`: at the place a search gave.
-# `truncate` in resolve: at lengths the text had before, and it is ASCII. The sum in `count`: of an element's attributes, 23 at most.
+# `truncate` in resolve: at lengths the text had before, and it is ASCII. The sum in `count`: of an element's attributes, 23 at most, and of a
+# reference's bytes, which are in memory.
 #
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
@@ -1367,10 +1368,12 @@ mainsheet-xps-syntax: mainsheet_xps_syntax::markup::copied -> alloc::raw_vec::ha
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> core::panicking::panic (through <alloc::string::String>::truncate)
+mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::write_part -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::owned -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::parts -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(&[u8], u32, bool, mainsheet_zip::Entry)]>::sort_unstable_by)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::sort_and_check -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(alloc::string::String, mainsheet_xps_syntax::package::Kind)]>::sort_unstable_by)
+mainsheet-xps-syntax: mainsheet_xps_syntax::push::<(alloc::string::String, alloc::string::String)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::push::<(alloc::string::String, mainsheet_xps_syntax::package::Kind)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::push::<alloc::vec::Vec<(mainsheet_xps_syntax::markup::Span, mainsheet_xps_syntax::markup::NodeId)>> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::push::<mainsheet_xps_syntax::markup::Node> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)

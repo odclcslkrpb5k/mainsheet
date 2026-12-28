@@ -143,3 +143,68 @@ fn errors_say_what_is_wrong() {
         assert_eq!(error.to_string(), wanted);
     }
 }
+
+/// A page whose root declares so many prefixes for namespaces with names of `letters`.
+fn with_prefixes(count: usize, letters: usize, more: &str, content: &str) -> String {
+    let names: Vec<_> =
+        (0..count).map(|i| format!(" xmlns:n{i}='{}{i}'", "u".repeat(letters))).collect();
+    page(content).replacen(" xml:lang", &format!("{} {more} xml:lang", names.concat()), 1)
+}
+
+#[test]
+fn names_of_namespaces_that_are_ignored_are_short() {
+    let with = |letters: usize| {
+        let page = with_prefixes(1, letters, "mc:Ignorable='n0'", "<Path/>");
+        cost(&Parts::new(MS, &[&page]), u64::MAX).0
+    };
+    assert_eq!(with(255), Ok(()));
+    assert_eq!(with(256), Err(Error::Limit("the name of a namespace")));
+}
+
+#[test]
+fn content_that_is_kept_is_named_once_and_seldom() {
+    let with = |words: &str| {
+        let more = format!("mc:Ignorable='n0' mc:ProcessContent='{words}'");
+        cost(&Parts::new(MS, &[&with_prefixes(1, 200, &more, "<n0:a/>")]), u64::MAX)
+    };
+    // The same ten thousand times: looked up each time, and held once.
+    let (result, used) = with(&"n0:a ".repeat(10_000));
+    assert_eq!(result, Ok(()));
+    assert!(used > 10_000 * 400, "{used}");
+    let many = |count: usize| (0..count).map(|i| format!("n0:a{i} ")).collect::<Vec<_>>().concat();
+    assert_eq!(with(&many(64)).0, Ok(()));
+    assert_eq!(with(&many(65)).0, Err(Error::Limit("elements whose content is kept")));
+}
+
+#[test]
+fn finding_what_prefixes_stand_for_is_charged() {
+    let cost_of = |more: &str, content: &str| {
+        cost(&Parts::new(MS, &[&with_prefixes(100, 10, more, content)]), u64::MAX).1
+    };
+    let must = cost_of(&format!("mc:MustUnderstand='{}'", "mc ".repeat(10_000)), "");
+    assert!(must > 10_000 * 400, "{must}");
+    let choice = format!(
+        "<mc:AlternateContent><mc:Choice Requires='{}'/></mc:AlternateContent>",
+        "v ".repeat(10_000)
+    );
+    let requires = cost_of("", &choice);
+    assert!(requires > 10_000 * 400, "{requires}");
+}
+
+#[test]
+fn finding_pages_is_charged_by_their_names() {
+    let cost = |folder: usize| {
+        let mut parts = Parts::new(MS, &[]);
+        parts.sequence =
+            parts.sequence.replace("/d/1.fdoc", &format!("/{}/1.fdoc", "f".repeat(folder)));
+        let list = "<PageContent Source='x'/>".repeat(1000);
+        let document = format!("<FixedDocument xmlns='{MS}'>{list}</FixedDocument>");
+        parts.others.push(file(&format!("{}/1.fdoc", "f".repeat(folder)), document.as_bytes()));
+        let data = parts.write();
+        let mut meter = Meter::new(u64::MAX);
+        Package::open(&data, &mut meter).unwrap();
+        meter.used()
+    };
+    let more = cost(1000) - cost(1);
+    assert!(more > 1000 * 999 * 20, "{more}");
+}

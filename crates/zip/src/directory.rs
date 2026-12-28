@@ -179,14 +179,36 @@ fn method(number: u16) -> Result<Method, Error> {
     }
 }
 
+/// The newest version of the format that an entry may need: 4.5, which brought 64-bit sizes. Later ones brought other
+/// compressions and encryption.
+const NEWEST: u16 = 45;
+
+/// Whether what an entry's attributes say of its kind is what its name says: a file, or a folder if that is what it is.
+/// Some readers go by these, and would make it a link or an empty folder.
+fn is_plain(attributes: u32, is_folder: bool) -> bool {
+    // MS-DOS: a volume's label, and a folder.
+    let (label, folder) = (0x08, 0x10);
+    if attributes & label != 0 || (attributes & folder != 0 && !is_folder) {
+        return false;
+    }
+    // Unix: the kind of file, in the highest four of 32 bits.
+    match attributes >> 28 {
+        0 => true,
+        0x8 => !is_folder,
+        0x4 => is_folder,
+        _ => false,
+    }
+}
+
 impl<'a> Listed<'a> {
     /// One entry of the directory: the outer error is that of the data's end.
     fn read(r: &mut Reader<'a>) -> Result<Result<Self, Error>, mainsheet_bytes::Error> {
         if r.array::<4>()? != *b"PK\x01\x02" {
             return Ok(refused("something other than an entry in the directory"));
         }
-        // The versions that made it and that are needed: whatever is needed shows by itself.
-        r.skip(4)?;
+        // The version that made it says nothing; one that is needed and is not known would make others leave it out.
+        r.skip(2)?;
+        let version = r.u16_le()?;
         let (flags, number) = (r.u16_le()?, r.u16_le()?);
         // When it was made.
         r.skip(4)?;
@@ -195,8 +217,9 @@ impl<'a> Listed<'a> {
         let name_len = usize::from(r.u16_le()?);
         let extra_len = usize::from(r.u16_le()?);
         let (comment, disk) = (r.u16_le()?, r.u16_le()?);
-        // Attributes: whether it is text, and whom it lets in where it was made.
-        r.skip(6)?;
+        // Attributes: whether it is text, which says nothing; and what kind of thing it is where it was made.
+        r.skip(2)?;
+        let kind = r.u32_le()?;
         let at = u64::from(r.u32_le()?);
         let name = r.take(name_len)?;
         let extra = r.take(extra_len)?;
@@ -209,6 +232,12 @@ impl<'a> Listed<'a> {
             }
             if flags & !FLAGS != 0 {
                 return refused("a flag that is not known, or encryption");
+            }
+            if version > NEWEST {
+                return refused("an entry that needs what is not known");
+            }
+            if !is_plain(kind, name.ends_with(b"/")) {
+                return refused("an entry that is another kind of thing than its name says");
             }
             if name_len > MAX_NAME {
                 return Err(Error::Limit("the length of a name"));

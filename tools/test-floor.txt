@@ -68,9 +68,9 @@ mainsheet-sandbox 17
 mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4
 mainsheet-viewer::view 30
-mainsheet-xps-syntax::hostile 8
-mainsheet-xps-syntax::packages 9
-mainsheet-xps-syntax::pages 13
-mainsheet-xps-syntax::values 7
-mainsheet-zip::hostile 4
-mainsheet-zip::rules 14
+mainsheet-xps-syntax::hostile 12
+mainsheet-xps-syntax::packages 10
+mainsheet-xps-syntax::pages 14
+mainsheet-xps-syntax::values 8
+mainsheet-zip::hostile 5
+mainsheet-zip::rules 15

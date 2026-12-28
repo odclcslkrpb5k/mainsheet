@@ -981,7 +981,7 @@ plant_zip_hides_bytes_behind_data() {
 }
 plant_xps_takes_the_first_of_two_starts() {
   # Two documents in one file: which is shown depends on who opens it.
-  sed -i 's/^            if found\.is_some() {$/            if false {/' crates/xps-syntax/src/package.rs
+  sed -i 's/if found\.is_some() {$/if found.is_some() \&\& ids.is_empty() {/' crates/xps-syntax/src/package.rs
 }
 plant_xps_property_said_twice() {
   # Fill as an attribute and as an element: one of them is what the reader does not see.
@@ -990,4 +990,16 @@ plant_xps_property_said_twice() {
 plant_xps_leaves_out_what_it_does_not_know() {
   # What it cannot read is not shown, and nobody is told.
   sed -i 's/if self\.knows(namespace) || !self\.may_ignore(namespace)? {/if self.knows(namespace) {/' crates/xps-syntax/src/markup.rs
+}
+plant_zip_hides_an_entry_in_data() {
+  # Who reads from the front finds another page behind the end of the data than the directory has.
+  sed -i 's/^    if !has_other {$/    if !has_other || listed.size > 0 {/' crates/zip/src/local.rs
+}
+plant_xps_inner_dictionary_leaks() {
+  # A name within a canvas of a dictionary paints the page.
+  sed -i 's/if !(reading\.is_remote \&\& reading\.open\.is_empty()) {/if !reading.is_remote {/' crates/xps-syntax/src/markup.rs
+}
+plant_xps_namespaces_of_any_length() {
+  # Comparing long names took 300 times what was charged.
+  sed -i 's/if namespace\.len() > MAX_NAMESPACE {/if namespace.len() > MAX_NAMESPACE * 1000 {/' crates/xps-syntax/src/markup.rs
 }

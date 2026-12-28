@@ -74,7 +74,7 @@ impl<'a> Cursor<'a> {
     /// What was passed since `before`, as a number.
     fn since(&self, before: &'a str) -> Option<f64> {
         let len = before.len().checked_sub(self.rest.len())?;
-        let value: f64 = before.get(..len)?.parse().ok()?;
+        let value = decimal(before.get(..len)?);
         (value.abs() <= LARGEST).then_some(value)
     }
 
@@ -126,6 +126,63 @@ impl<'a> Cursor<'a> {
         self.digits();
         before.get(..before.len().checked_sub(self.rest.len())?)?.parse().ok()
     }
+}
+
+/// The most digits of a number that count: a float holds no more than 17, and 19 are never too many for 64 bits.
+const DIGITS: u32 = 19;
+/// Two to the 32nd.
+const HIGH: f64 = 4_294_967_296.0;
+/// Powers of ten up to this one, and whole numbers up to 2^53, are held exactly: one division or multiplication of the two
+/// is then rounded once, and gives what std's `parse` would.
+const EXACT_POWER: i32 = 22;
+
+/// The value of a number that is written right. (Not by std's `parse`, which takes a hundred times as long for some
+/// numbers of many digits: a page could be made of them. Digits past the 19th are left out, less than a float tells.)
+fn decimal(text: &str) -> f64 {
+    let (text, exponent) = text.split_once(['e', 'E']).unwrap_or((text, ""));
+    let (mut digits, mut kept, mut power, mut is_part) = (0u64, 0u32, 0i32, false);
+    for byte in text.bytes() {
+        match byte {
+            b'.' => is_part = true,
+            b'0'..=b'9' => {
+                if kept < DIGITS {
+                    digits = digits
+                        .saturating_mul(10)
+                        .saturating_add(u64::from(byte.saturating_sub(b'0')));
+                    // Zeros at the front count for nothing.
+                    kept = kept.saturating_add(u32::from(digits > 0));
+                    power = power.saturating_sub(i32::from(is_part));
+                } else {
+                    power = power.saturating_add(i32::from(!is_part));
+                }
+            }
+            _ => {}
+        }
+    }
+    let written = exponent.bytes().filter(u8::is_ascii_digit).fold(0i32, |sum, digit| {
+        sum.saturating_mul(10).saturating_add(i32::from(digit.saturating_sub(b'0')))
+    });
+    let power = power.saturating_add(if exponent.starts_with('-') {
+        written.saturating_neg()
+    } else {
+        written
+    });
+    let half = |part: u64| f64::from(u32::try_from(part & u64::from(u32::MAX)).unwrap_or(0));
+    let whole = half(digits >> 32) * HIGH + half(digits);
+    // A number of 19 digits is nothing below this power, and too large above it.
+    let step = |power: i32| 10f64.powi(power.min(EXACT_POWER));
+    let value = if digits == 0 || power < -60 {
+        0.0
+    } else if power < 0 {
+        let small = power.saturating_neg();
+        whole
+            / step(small)
+            / step(small.saturating_sub(EXACT_POWER).max(0))
+            / step(small.saturating_sub(2 * EXACT_POWER).max(0))
+    } else {
+        whole * 10f64.powi(power.min(60))
+    };
+    if text.starts_with('-') { -value } else { value }
 }
 
 /// `N` numbers with commas between them.
@@ -316,6 +373,13 @@ pub fn indices(text: &str, mut each: impl FnMut(Glyph)) -> Option<usize> {
             return cursor.end(count);
         }
     }
+}
+
+/// Whether an `Indices` value names any glyph by its number.
+pub(crate) fn names_glyph(text: &str) -> bool {
+    let mut any = false;
+    indices(text, |glyph| any |= glyph.index.is_some());
+    any
 }
 
 fn glyph(cursor: &mut Cursor<'_>) -> Option<Glyph> {

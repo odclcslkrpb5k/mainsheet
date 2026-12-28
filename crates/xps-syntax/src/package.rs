@@ -11,11 +11,15 @@ use std::cmp::Ordering;
 /// The most pages of a file. The most seen in an ordinary one is 299.
 const MAX_PAGES: usize = 100_000;
 /// The most bytes of a part that says what the others are. The largest seen has some 100 KB.
-const MAX_LIST: usize = 32 << 20;
+const MAX_LIST: usize = 16 << 20;
+/// The most bytes of the markup of a page, or of a dictionary: what a page may have altogether.
+const MAX_MARKUP: usize = crate::markup::MAX_MARKUP;
 /// Units of work for each byte of such a part, besides the XML reader's own.
 const BYTE_WORK: u64 = 8;
 /// Units of work for a part, a type or a relationship: put in order, and compared.
 const PART_WORK: u64 = 400;
+/// Units of work for each letter of a name that is looked for among all parts.
+const FIND_WORK: u64 = 20;
 /// The most letters of the end of a type that are looked at: the longest that is known has 69.
 const MAX_TYPE: usize = 100;
 
@@ -215,7 +219,7 @@ fn look_up(list: &Listed, name: &[u8]) -> Option<Kind> {
 /// The elements of a small part that has one element and simple ones in it, each given to `each`.
 fn read_list(
     data: &[u8],
-    (namespace, root): (&str, &str),
+    (namespace, root, known): (&str, &str, &[&str]),
     meter: &mut Meter,
     mut each: impl FnMut(&Start<'_, '_>, &mut Meter) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -232,7 +236,9 @@ fn read_list(
                     // Nothing may be added to these lists (ECMA-376 part 2, M1.21 and M1.22).
                     let is_plain =
                         |name: &paranoid_xml::Name<'_, '_>| name.namespace == Namespace::None;
-                    let own = start.attributes().all(|attribute| is_plain(&attribute.name));
+                    let own = start.attributes().all(|attribute| {
+                        is_plain(&attribute.name) && known.contains(&attribute.name.local)
+                    });
                     if start.name().namespace != Namespace::Uri(namespace) || !own {
                         return refused("something unknown in a list of the package");
                     }
@@ -356,21 +362,28 @@ impl<'a> Package<'a> {
         let list = self.find("[Content_Types].xml").ok_or(Error::NotXps)?;
         let data = self.read(list, MAX_LIST, meter)?;
         let (mut extensions, mut names) = (Listed::new(), Listed::new());
-        read_list(&data, (TYPES, "Types"), meter, |start, meter| {
-            meter.spend(PART_WORK)?;
-            let kind = Kind::of(attribute(start, "ContentType")?);
-            match start.name().local {
-                "Default" => push(&mut extensions, (owned(attribute(start, "Extension")?)?, kind)),
-                "Override" => {
-                    let name = names::resolve("", attribute(start, "PartName")?)?;
-                    push(
-                        &mut names,
-                        (name.ok_or(Error::Refused("a type for what is no part"))?, kind),
-                    )
+        read_list(
+            &data,
+            (TYPES, "Types", &["Extension", "PartName", "ContentType"]),
+            meter,
+            |start, meter| {
+                meter.spend(PART_WORK)?;
+                let kind = Kind::of(attribute(start, "ContentType")?);
+                match start.name().local {
+                    "Default" => {
+                        push(&mut extensions, (owned(attribute(start, "Extension")?)?, kind))
+                    }
+                    "Override" => {
+                        let name = names::resolve("", attribute(start, "PartName")?)?;
+                        push(
+                            &mut names,
+                            (name.ok_or(Error::Refused("a type for what is no part"))?, kind),
+                        )
+                    }
+                    _ => refused("something unknown in a list of the package"),
                 }
-                _ => refused("something unknown in a list of the package"),
-            }
-        })?;
+            },
+        )?;
         sort_and_check(&mut extensions, meter)?;
         sort_and_check(&mut names, meter)?;
         for part in &mut self.parts {
@@ -389,27 +402,35 @@ impl<'a> Package<'a> {
         let data = self.read(list, MAX_LIST, meter)?;
         let mut ids: Listed = Vec::new();
         let mut found: Option<(Dialect, Option<String>)> = None;
-        read_list(&data, (RELATIONSHIPS, "Relationships"), meter, |start, meter| {
-            meter.spend(PART_WORK)?;
-            if start.name().local != "Relationship" {
-                return refused("something unknown in a list of the package");
-            }
-            push(&mut ids, (owned(attribute(start, "Id")?)?, Kind::Other))?;
-            let (kind, target) = (attribute(start, "Type")?, attribute(start, "Target")?);
-            let is_start =
-                |dialect: &Dialect| kind.strip_prefix(dialect.namespace()) == Some(START);
-            let Some(dialect) = [Dialect::Microsoft, Dialect::Open].into_iter().find(is_start)
-            else {
-                return Ok(());
-            };
-            if found.is_some() {
-                return refused("two documents in one file");
-            }
-            let is_inside =
-                start.attribute(None, "TargetMode").is_none_or(|mode| mode == "Internal");
-            found = Some((dialect, if is_inside { names::resolve("", target)? } else { None }));
-            Ok(())
-        })?;
+        read_list(
+            &data,
+            (RELATIONSHIPS, "Relationships", &["Id", "Type", "Target", "TargetMode"]),
+            meter,
+            |start, meter| {
+                meter.spend(PART_WORK)?;
+                if start.name().local != "Relationship" {
+                    return refused("something unknown in a list of the package");
+                }
+                push(&mut ids, (owned(attribute(start, "Id")?)?, Kind::Other))?;
+                let (kind, target) = (attribute(start, "Type")?, attribute(start, "Target")?);
+                let is_inside = match start.attribute(None, "TargetMode") {
+                    None | Some("Internal") => true,
+                    Some("External") => false,
+                    Some(_) => return refused("something unknown in a list of the package"),
+                };
+                let is_start =
+                    |dialect: &Dialect| kind.strip_prefix(dialect.namespace()) == Some(START);
+                let Some(dialect) = [Dialect::Microsoft, Dialect::Open].into_iter().find(is_start)
+                else {
+                    return Ok(());
+                };
+                if found.is_some() {
+                    return refused("two documents in one file");
+                }
+                found = Some((dialect, if is_inside { names::resolve("", target)? } else { None }));
+                Ok(())
+            },
+        )?;
         // (Names of relationships do differ by capitals. Two that differ in nothing else are asking for trouble all the same.)
         sort_and_check(&mut ids, meter).map_err(|e| {
             if matches!(e, Error::Refused(_)) {
@@ -438,6 +459,9 @@ impl<'a> Package<'a> {
         let page = self.build(part, &data, root, meter)?;
         for (id, _) in page.tree.children(page.root) {
             let source = page.tree.attribute(id, Attribute::Source).unwrap_or_default();
+            // Its name is made of both, and compared with as many as there are binary digits in their number.
+            let letters = source.len().saturating_add(self.name(part).len());
+            meter.spend(units(letters, FIND_WORK))?;
             each(self.follow(part, source)?)?;
         }
         Ok(())
@@ -456,7 +480,7 @@ impl<'a> Package<'a> {
             if self.kind(part) != Kind::Dictionary {
                 return refused("a part that is not of the type it has to be");
             }
-            Ok((part, self.read(part, MAX_LIST, meter)?))
+            Ok((part, self.read(part, MAX_MARKUP, meter)?))
         };
         let builder = Builder::new(self.dialect, meter, &mut fetch);
         let (tree, root) = builder.read(part, data, root)?;
@@ -497,7 +521,7 @@ impl<'a> Package<'a> {
         if self.kind(part) != Kind::Page {
             return refused("a part that is not of the type it has to be");
         }
-        let data = self.read(part, MAX_LIST, meter)?;
+        let data = self.read(part, MAX_MARKUP, meter)?;
         self.build(part, &data, Element::FixedPage, meter)
     }
 }

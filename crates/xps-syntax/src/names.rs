@@ -15,8 +15,13 @@ pub fn resolve(base: &str, reference: &str) -> Result<Option<String>, Error> {
         return Ok(None);
     }
     let mut out = String::new();
-    // Every byte may become three, and the base stands before it.
-    let most = reference.len().saturating_mul(3).saturating_add(base.len()).saturating_add(1);
+    // A byte outside ASCII becomes three, and the base stands before it.
+    let others = reference.bytes().filter(|b| !b.is_ascii()).count();
+    let most = others
+        .saturating_mul(2)
+        .saturating_add(reference.len())
+        .saturating_add(base.len())
+        .saturating_add(1);
     out.try_reserve_exact(most).map_err(|_e| Error::OutOfMemory)?;
     let rest = if let Some(rest) = reference.strip_prefix('/') {
         rest

@@ -3,30 +3,68 @@
 use crate::{Entry, Error, Meter};
 use std::cmp::Ordering;
 
+/// The characters of a name as they count: `%XX` for one of ASCII is that character (ECMA-376 part 2 has a space be
+/// written so, and many write it as it is); a byte outside ASCII stays as it is written.
+fn characters(name: &[u8]) -> impl Iterator<Item = u8> {
+    let mut rest = name;
+    std::iter::from_fn(move || {
+        let (&first, after) = rest.split_first()?;
+        rest = after;
+        if first == b'%'
+            && let Some(byte @ ..0x80) = escaped(after)
+        {
+            rest = after.get(2..).unwrap_or_default();
+            return Some(byte);
+        }
+        Some(first)
+    })
+}
+
+/// The byte that two digits at the beginning of `text` stand for.
+fn escaped(text: &[u8]) -> Option<u8> {
+    let digit = |at: usize| text.get(at).and_then(|&c| char::from(c).to_digit(16));
+    u8::try_from(digit(0)?.checked_mul(16)?.checked_add(digit(1)?)?).ok()
+}
+
 /// The order of names: capitals are the same as small letters, and `/` comes before all else, so that what
 /// is in a folder stands right behind the folder's own name.
 pub(crate) fn order(a: &[u8], b: &[u8]) -> Ordering {
-    let rank = |c: &u8| if *c == b'/' { 0 } else { c.to_ascii_lowercase() };
-    a.iter().map(rank).cmp(b.iter().map(rank))
+    let rank = |c: u8| if c == b'/' { 0 } else { c.to_ascii_lowercase() };
+    characters(a).map(rank).cmp(characters(b).map(rank))
 }
 
 /// Whether a name is one that all readers take for the same.
 pub(crate) fn check(name: &[u8]) -> Result<(), Error> {
-    if !name.iter().all(|&c| matches!(c, b' '..=b'~') && c != b'\\') {
-        return Err(Error::Refused("a name with other characters than visible ASCII"));
+    // A semicolon and a number behind a name are a version to some readers, who leave them out.
+    if !name.iter().all(|&c| matches!(c, b' '..=b'~') && !matches!(c, b'\\' | b';')) {
+        return Err(Error::Refused(
+            "a name with other characters than visible ASCII, or with \\ or ;",
+        ));
     }
     // A folder's name ends with a slash.
     let path = name.strip_suffix(b"/").unwrap_or(name);
-    if path.split(|&c| c == b'/').any(|part| matches!(part, b"" | b"." | b"..")) {
-        return Err(Error::Refused("a name with an empty part, or a . or .. in it"));
+    // (Of an empty part, `.` and `..`, and of any other that ends so: some systems leave out dots and spaces there.)
+    if path.split(|&c| c == b'/').any(|part| part.last().is_none_or(|c| matches!(c, b'.' | b' '))) {
+        return Err(Error::Refused(
+            "a name with a part that is empty, or ends with a dot or a space",
+        ));
     }
-    // `%XX` stands for a byte outside ASCII, which has no other way to be written.
+    // `%XX` stands for a byte outside ASCII, or for a character that may not stand for itself: not for one that may, and
+    // not for one that would change what the name is.
     let mut rest = name;
     while let Some(at) = rest.iter().position(|&c| c == b'%') {
         rest = rest.get(at.saturating_add(1)..).unwrap_or_default();
-        let digit = |c: Option<&u8>| c.and_then(|&c| char::from(c).to_digit(16));
-        if digit(rest.first()).is_none_or(|high| high < 8) || digit(rest.get(1)).is_none() {
-            return Err(Error::Refused("a % in a name that is not for a byte outside ASCII"));
+        let is_right = escaped(rest).is_some_and(|byte| match byte {
+            0x80.. => true,
+            ..b' ' | 0x7F | b'/' | b'\\' | b'%' | b';' | b'-' | b'.' | b'_' | b'~' => false,
+            byte => !byte.is_ascii_alphanumeric(),
+        });
+        // Nor a space at the end of a part.
+        let ends = matches!(rest.get(2), None | Some(b'/'));
+        if !is_right || (ends && escaped(rest) == Some(b' ')) {
+            return Err(Error::Refused(
+                "a % in a name that stands for what needs none, or may not be there",
+            ));
         }
     }
     Ok(())
@@ -51,11 +89,11 @@ pub(crate) fn sort_and_check(entries: &mut [Entry<'_>], meter: &mut Meter) -> Re
 
 /// Two names that stand one behind the other: neither the same, nor the first a folder of the second.
 pub(crate) fn may_both_be(before: &[u8], after: &[u8]) -> Result<(), Error> {
-    let start = after.get(..before.len()).unwrap_or(after);
-    if order(before, start) != Ordering::Equal {
-        return Ok(());
-    }
-    match after.get(before.len()) {
+    let mut rest = characters(after);
+    let is_start =
+        characters(before).all(|c| rest.next().is_some_and(|d| c.eq_ignore_ascii_case(&d)));
+    match rest.next() {
+        _ if !is_start => Ok(()),
         None => Err(Error::Refused("two entries of one name")),
         Some(b'/') => Err(Error::Refused("a name that is a file's and a folder's")),
         Some(_) => Ok(()),

@@ -7,6 +7,7 @@ use crate::values;
 use crate::{Dialect, Error, Meter, push, units};
 use paranoid_xml::{Kind as Event, Limits, Namespace, Options, Reader, Start};
 use std::cmp::Ordering;
+use std::num::NonZeroU32;
 
 /// The most elements of a page, its dictionaries' included. The most seen in an ordinary file is 17,432.
 const MAX_ELEMENTS: usize = 1_000_000;
@@ -17,13 +18,21 @@ const MAX_RESOURCES: usize = 10_000;
 /// The most attributes of an element: none of the schema's has more than 23, and namespaces are counted too.
 const MAX_ATTRIBUTES: usize = 128;
 /// The most bytes of markup of a page, its dictionaries' included. The most seen is 3 MB.
-const MAX_MARKUP: usize = 32 << 20;
+pub(crate) const MAX_MARKUP: usize = 32 << 20;
 /// Units of work for each byte of markup, besides the XML reader's own: made into text, copied, and its value read
 /// and checked.
 const BYTE_WORK: u64 = 12;
 /// Units of work for an element, and for looking in one dictionary for a name.
 const ELEMENT_WORK: u64 = 100;
 const LOOK_WORK: u64 = 30;
+
+/// The most bytes of the name of a namespace that may be ignored: each is compared with every one that is asked about. The
+/// longest known have some 70.
+const MAX_NAMESPACE: usize = 256;
+/// The most elements whose content is kept where they are ignored.
+const MAX_SEEN_THROUGH: usize = 64;
+/// Units of work for finding what a prefix stands for among 256.
+const PREFIX_WORK: u64 = 400;
 
 /// The namespace of markup compatibility.
 const COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -36,7 +45,7 @@ fn refused<T>(rule: &'static str) -> Result<T, Error> {
 
 /// An element of a [`Tree`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NodeId(u32);
+pub struct NodeId(NonZeroU32);
 
 /// A piece of the tree's text.
 #[derive(Debug, Clone, Copy)]
@@ -85,13 +94,25 @@ fn index(at: u32) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)
 }
 
+impl NodeId {
+    /// The node with this place in the tree's list. (Counted from 1, so that no node takes no more room than one.)
+    fn of(at: usize) -> Result<Self, Error> {
+        number(at.saturating_add(1))
+            .map(|at| Self(NonZeroU32::MIN.saturating_add(at.saturating_sub(1))))
+    }
+
+    fn index(self) -> usize {
+        index(self.0.get()).saturating_sub(1)
+    }
+}
+
 fn number(at: usize) -> Result<u32, Error> {
     u32::try_from(at).map_err(|_e| Error::Limit("the size of a page"))
 }
 
 impl Tree {
     fn node(&self, id: NodeId) -> Option<&Node> {
-        self.nodes.get(index(id.0))
+        self.nodes.get(id.index())
     }
 
     fn text(&self, span: Span) -> &str {
@@ -221,6 +242,9 @@ pub(crate) struct Builder<'m, 'f> {
     resources: usize,
     /// The dictionaries in sight, the nearest last.
     scopes: Vec<Dictionary>,
+    /// How many of them, from the farthest, are not in sight: a dictionary that is a part of its own sees nothing of who
+    /// uses it (ECMA-388 §14.2.3).
+    hidden: usize,
     /// Namespaces that may be ignored, and elements in them whose content may not.
     ignorable: Vec<String>,
     seen_through: Vec<(String, String)>,
@@ -231,6 +255,19 @@ fn copied(text: &str) -> Result<String, Error> {
     out.try_reserve_exact(text.len()).map_err(|_e| Error::OutOfMemory)?;
     out.push_str(text);
     Ok(out)
+}
+
+/// Whether an attribute is one of markup compatibility.
+fn is_own(attribute: &paranoid_xml::Attribute<'_, '_>) -> bool {
+    attribute.name.namespace == Namespace::Uri(COMPATIBILITY)
+}
+
+/// What a prefix in a list stands for.
+fn named<'r>(start: &Start<'r, '_>, prefix: &str) -> Result<&'r str, Error> {
+    match start.resolve(prefix) {
+        Namespace::Uri(uri) => Ok(uri),
+        Namespace::None | Namespace::Undeclared => refused("a prefix that stands for nothing"),
+    }
 }
 
 /// The words of a list with white space between them.
@@ -248,6 +285,7 @@ impl<'m, 'f> Builder<'m, 'f> {
             markup: MAX_MARKUP,
             resources: 0,
             scopes: Vec::new(),
+            hidden: 0,
             ignorable: Vec::new(),
             seen_through: Vec::new(),
         }
@@ -324,7 +362,11 @@ impl<'m, 'f> Builder<'m, 'f> {
                 }
                 Fate::Fetches(source) => {
                     let (part, data) = (self.fetch)(reading.part, &source, self.meter)?;
+                    // The last one is its own.
+                    let own = self.scopes.len().saturating_sub(1);
+                    let hidden = std::mem::replace(&mut self.hidden, own);
                     self.part(part, &data, Element::ResourceDictionary, true)?;
+                    self.hidden = hidden;
                     Frame::Kept
                 }
             };
@@ -337,7 +379,7 @@ impl<'m, 'f> Builder<'m, 'f> {
     fn knows(&self, namespace: &str) -> bool {
         namespace == self.dialect.namespace()
             || self.is_keys(namespace)
-            || namespace == paranoid_xml::XML
+            || matches!(namespace, paranoid_xml::XML | COMPATIBILITY)
     }
 
     fn is_keys(&self, namespace: &str) -> bool {
@@ -349,49 +391,77 @@ impl<'m, 'f> Builder<'m, 'f> {
         Ok(self.ignorable.iter().any(|known| known == namespace))
     }
 
-    /// The attributes of markup compatibility itself.
-    fn compatibility(&mut self, start: &Start<'_, '_>) -> Result<(), Error> {
-        let named = |prefix: &str| match start.resolve(prefix) {
-            Namespace::Uri(uri) => Ok(uri),
-            Namespace::None | Namespace::Undeclared => refused("a prefix that stands for nothing"),
-        };
-        let own = |attribute: &paranoid_xml::Attribute<'_, '_>| {
-            attribute.name.namespace == Namespace::Uri(COMPATIBILITY)
-        };
-        // What may be ignored comes first, whatever the order they are written in.
-        for attribute in start.attributes().filter(own) {
-            match attribute.name.local {
-                "Ignorable" => {
-                    for word in words(attribute.value) {
-                        let namespace = named(word)?;
-                        // Once is enough: each has to be looked through later.
-                        if !self.may_ignore(namespace)? {
-                            push(&mut self.ignorable, copied(namespace)?)?;
-                        }
+    /// Reads which namespaces may be ignored from here on: that comes first, for it holds for the element itself.
+    fn ignore(&mut self, start: &Start<'_, '_>) -> Result<(), Error> {
+        for attribute in start.attributes().filter(is_own).filter(|a| a.name.local == "Ignorable") {
+            for word in words(attribute.value) {
+                self.meter.spend(PREFIX_WORK)?;
+                let namespace = named(start, word)?;
+                // Once is enough: each has to be looked through later.
+                if !self.may_ignore(namespace)? {
+                    if namespace.len() > MAX_NAMESPACE {
+                        return Err(Error::Limit("the name of a namespace"));
                     }
+                    push(&mut self.ignorable, copied(namespace)?)?;
                 }
-                "MustUnderstand" => {
-                    for word in words(attribute.value) {
-                        if !self.knows(named(word)?) {
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads the other attributes of markup compatibility, on an element that is not passed over.
+    fn compatibility(&mut self, start: &Start<'_, '_>) -> Result<(), Error> {
+        for attribute in start.attributes().filter(is_own) {
+            for word in words(attribute.value) {
+                self.meter.spend(PREFIX_WORK)?;
+                match attribute.name.local {
+                    "Ignorable" => {}
+                    "MustUnderstand" => {
+                        if !self.knows(named(start, word)?) {
                             return refused("it must be understood, and is not");
                         }
                     }
+                    "ProcessContent" => {
+                        let Some((prefix, local)) = word.split_once(':') else {
+                            return refused("a prefix that stands for nothing");
+                        };
+                        self.see_through(named(start, prefix)?, local)?;
+                    }
+                    "PreserveElements" | "PreserveAttributes" => {
+                        named(start, word.split_once(':').map_or(word, |(prefix, _)| prefix))?;
+                    }
+                    _ => return refused("an attribute of markup compatibility that is not known"),
                 }
-                "ProcessContent" | "PreserveElements" | "PreserveAttributes" => {}
-                _ => return refused("an attribute of markup compatibility that is not known"),
             }
         }
-        for attribute in start.attributes().filter(own).filter(|a| a.name.local == "ProcessContent")
-        {
-            for word in words(attribute.value) {
-                let Some((prefix, local)) = word.split_once(':') else {
-                    return refused("a prefix that stands for nothing");
-                };
-                let namespace = named(prefix)?;
-                if !self.may_ignore(namespace)? {
-                    return refused("content to be kept of what is not to be ignored");
-                }
-                push(&mut self.seen_through, (copied(namespace)?, copied(local)?))?;
+        Ok(())
+    }
+
+    fn see_through(&mut self, namespace: &str, local: &str) -> Result<(), Error> {
+        if !self.may_ignore(namespace)? {
+            return refused("content to be kept of what is not to be ignored");
+        }
+        self.meter.spend(units(self.seen_through.len(), LOOK_WORK))?;
+        if self.seen_through.iter().any(|(of, name)| of == namespace && name == local) {
+            return Ok(());
+        }
+        if self.seen_through.len() >= MAX_SEEN_THROUGH {
+            return Err(Error::Limit("elements whose content is kept"));
+        }
+        push(&mut self.seen_through, (copied(namespace)?, copied(local)?))
+    }
+
+    /// Refuses attributes on the elements of markup compatibility but its own, one that is `needed`, and those that may
+    /// be ignored.
+    fn only(&mut self, start: &Start<'_, '_>, needed: Option<&str>) -> Result<(), Error> {
+        for attribute in start.attributes().filter(|attribute| !is_own(attribute)) {
+            let is_right = match attribute.name.namespace {
+                Namespace::None => Some(attribute.name.local) == needed,
+                Namespace::Uri(uri) => !self.knows(uri) && self.may_ignore(uri)?,
+                Namespace::Undeclared => false,
+            };
+            if !is_right {
+                return refused("an attribute that is not known");
             }
         }
         Ok(())
@@ -399,50 +469,24 @@ impl<'m, 'f> Builder<'m, 'f> {
 
     fn start(&mut self, start: &Start<'_, '_>, reading: &mut Reading) -> Result<Fate, Error> {
         self.meter.spend(ELEMENT_WORK)?;
-        self.compatibility(start)?;
+        self.ignore(start)?;
         let name = start.name();
         let namespace = match name.namespace {
             Namespace::Uri(uri) => uri,
             Namespace::None => "",
             Namespace::Undeclared => return refused("a prefix that stands for nothing"),
         };
-        if let Some(Level {
-            frame: Frame::Choices { is_taken, any_choice, any_fallback }, ..
-        }) = reading.levels.last_mut()
-        {
-            if namespace != COMPATIBILITY {
-                return if self.may_ignore(namespace)? {
-                    Ok(Fate::Skipped)
-                } else {
-                    refused("something between choices")
-                };
-            }
-            let takes = match name.local {
-                "Choice" if !*any_fallback => {
-                    *any_choice = true;
-                    self.can_choose(start)?
-                }
-                "Fallback" if !*any_fallback && *any_choice => {
-                    *any_fallback = true;
-                    true
-                }
-                _ => return refused("choices out of their order"),
-            };
-            if *is_taken || !takes {
-                return Ok(Fate::Skipped);
-            }
-            *is_taken = true;
-            return Ok(Fate::Goes(Frame::Through));
+        if matches!(reading.levels.last(), Some(Level { frame: Frame::Choices { .. }, .. })) {
+            return self.choice(start, namespace, reading);
         }
         if namespace == COMPATIBILITY {
             if name.local != "AlternateContent" {
                 return refused("choices out of their order");
             }
-            return Ok(Fate::Goes(Frame::Choices {
-                is_taken: false,
-                any_choice: false,
-                any_fallback: false,
-            }));
+            self.compatibility(start)?;
+            self.only(start, None)?;
+            let frame = Frame::Choices { is_taken: false, any_choice: false, any_fallback: false };
+            return Ok(Fate::Goes(frame));
         }
         if namespace != self.dialect.namespace() {
             if self.knows(namespace) || !self.may_ignore(namespace)? {
@@ -452,20 +496,75 @@ impl<'m, 'f> Builder<'m, 'f> {
             let kept = |(of, local): &(String, String)| {
                 of == namespace && (local == name.local || local == "*")
             };
-            let through = self.seen_through.iter().any(kept);
-            return Ok(if through { Fate::Goes(Frame::Through) } else { Fate::Skipped });
+            // It and what it says are passed over, but for its content if that was asked for: also by itself.
+            let had = self.seen_through.len();
+            let is_kept = |builder: &Self| builder.seen_through.iter().any(kept);
+            if !is_kept(self) {
+                for attribute in
+                    start.attributes().filter(is_own).filter(|a| a.name.local == "ProcessContent")
+                {
+                    for word in words(attribute.value) {
+                        self.meter.spend(PREFIX_WORK)?;
+                        let (prefix, local) = word.split_once(':').unwrap_or((word, ""));
+                        self.see_through(named(start, prefix)?, local)?;
+                    }
+                }
+            }
+            if is_kept(self) {
+                return Ok(Fate::Goes(Frame::Through));
+            }
+            self.seen_through.truncate(had);
+            return Ok(Fate::Skipped);
         }
         let Some(element) = Element::of(name.local) else {
             return refused("an element that is not known");
         };
+        self.compatibility(start)?;
         self.keep(start, element, reading)
     }
 
+    /// An element in `AlternateContent`: whether it is the choice that is taken.
+    fn choice(
+        &mut self,
+        start: &Start<'_, '_>,
+        namespace: &str,
+        reading: &mut Reading,
+    ) -> Result<Fate, Error> {
+        if namespace != COMPATIBILITY {
+            return if self.may_ignore(namespace)? {
+                Ok(Fate::Skipped)
+            } else {
+                refused("something between choices")
+            };
+        }
+        let name = start.name().local;
+        self.only(start, (name == "Choice").then_some("Requires"))?;
+        // Of all of them, taken or not: a sample of Microsoft's (M2.42a) must fail by one that is not.
+        self.compatibility(start)?;
+        let can_be = name == "Fallback" || (name == "Choice" && self.can_choose(start)?);
+        let Some(Level { frame: Frame::Choices { is_taken, any_choice, any_fallback }, .. }) =
+            reading.levels.last_mut()
+        else {
+            return refused("choices out of their order");
+        };
+        match name {
+            "Choice" if !*any_fallback => *any_choice = true,
+            "Fallback" if !*any_fallback && *any_choice => *any_fallback = true,
+            _ => return refused("choices out of their order"),
+        }
+        if *is_taken || !can_be {
+            return Ok(Fate::Skipped);
+        }
+        *is_taken = true;
+        Ok(Fate::Goes(Frame::Through))
+    }
+
     /// Whether this program knows all that a `Choice` requires.
-    fn can_choose(&self, start: &Start<'_, '_>) -> Result<bool, Error> {
+    fn can_choose(&mut self, start: &Start<'_, '_>) -> Result<bool, Error> {
         let mut all = true;
         let mut any = false;
         for prefix in words(start.attribute(None, "Requires").unwrap_or_default()) {
+            self.meter.spend(PREFIX_WORK)?;
             any = true;
             match start.resolve(prefix) {
                 Namespace::Uri(uri) => all &= self.knows(uri),
@@ -486,14 +585,14 @@ impl<'m, 'f> Builder<'m, 'f> {
         if self.tree.nodes.len() >= MAX_ELEMENTS {
             return Err(Error::Limit("the elements of a page"));
         }
-        let id = NodeId(number(self.tree.nodes.len())?);
+        let id = NodeId::of(self.tree.nodes.len())?;
         self.place(id, element, reading)?;
         let first = number(self.tree.attributes.len())?;
         let key = self.attributes(start, element)?;
         let in_dictionary =
             reading.open.last().is_some_and(|open| open.element == Element::ResourceDictionary);
-        if in_dictionary && key.is_none() {
-            return refused("a resource without a name");
+        if in_dictionary != key.is_some() {
+            return refused("a resource without a name, or a name on what is none");
         }
         let len = number(self.tree.attributes.len())?.saturating_sub(first);
         let attributes = Span { start: first, len };
@@ -506,17 +605,25 @@ impl<'m, 'f> Builder<'m, 'f> {
         let mut fate = Fate::Goes(Frame::Kept);
         if element == Element::ResourceDictionary {
             let source = self.tree.attribute(id, Attribute::Source).map(copied).transpose()?;
-            if reading.is_remote {
-                if source.is_some() {
-                    return refused("a dictionary that is only the name of another");
-                }
-            } else {
+            if reading.is_remote && source.is_some() {
+                // One that is a part of its own names no other (ECMA-388 §14.2.3.1), wherever in it that stands.
+                return refused("a dictionary that names another, and is a part of its own");
+            }
+            // The part's own one gives its names to the dictionary that names it.
+            if !(reading.is_remote && reading.open.is_empty()) {
                 push(&mut self.scopes, Vec::new())?;
             }
             if let Some(source) = source {
                 // It is there or here, and not both.
                 content = Content { most: 0, ..content };
                 fate = Fate::Fetches(source);
+            }
+        }
+        if element == Element::Glyphs {
+            let get = |attribute| self.tree.attribute(id, attribute).unwrap_or_default();
+            let text = values::unicode(get(Attribute::UnicodeString)).unwrap_or_default();
+            if text.is_empty() && !values::names_glyph(get(Attribute::Indices)) {
+                return refused("letters that say nothing");
             }
         }
         if element == Element::PathGeometry && self.tree.attribute(id, Attribute::Figures).is_some()
@@ -560,8 +667,8 @@ impl<'m, 'f> Builder<'m, 'f> {
             return refused("an element where it may not be");
         }
         let link = match open.last {
-            None => self.tree.nodes.get_mut(index(open.id.0)).map(|node| &mut node.first),
-            Some(last) => self.tree.nodes.get_mut(index(last.0)).map(|node| &mut node.next),
+            None => self.tree.nodes.get_mut(open.id.index()).map(|node| &mut node.first),
+            Some(last) => self.tree.nodes.get_mut(last.index()).map(|node| &mut node.next),
         };
         if let Some(link) = link {
             *link = Some(id);
@@ -586,7 +693,11 @@ impl<'m, 'f> Builder<'m, 'f> {
                 Namespace::None => {}
                 Namespace::Undeclared => return refused("a prefix that stands for nothing"),
                 Namespace::Uri(COMPATIBILITY) => continue,
-                Namespace::Uri(paranoid_xml::XML) if matches!(local, "lang" | "space") => {
+                Namespace::Uri(paranoid_xml::XML)
+                    if local == "lang"
+                        || (local == "space"
+                            && matches!(attribute.value.as_ref(), "default" | "preserve")) =>
+                {
                     has_language |= local == "lang";
                     continue;
                 }
@@ -645,7 +756,7 @@ impl<'m, 'f> Builder<'m, 'f> {
             return Ok(None);
         }
         let name = values::reference(value).unwrap_or_default();
-        for scope in self.scopes.iter().rev() {
+        for scope in self.scopes.iter().skip(self.hidden).rev() {
             self.meter.spend(LOOK_WORK)?;
             let Ok(at) = scope.binary_search_by(|&(key, _)| self.tree.text(key).cmp(name)) else {
                 continue;

@@ -34,6 +34,9 @@ impl Extra {
     }
 }
 
+/// The most bytes of an extra field of times and owners: those of NTFS take 32.
+const MAX_TIMES: usize = 64;
+
 /// `fields` with those that hold [`IN_64_32`] read from the 64-bit extra field, in its order: size, packed
 /// size, place. That field must hold just those. All extra fields are checked.
 pub(crate) fn in_64<const N: usize>(extra: &[u8], fields: [u64; N]) -> Result<[u64; N], Error> {
@@ -55,6 +58,9 @@ pub(crate) fn in_64<const N: usize>(extra: &[u8], fields: [u64; N]) -> Result<[u
         *place = kind;
         match known {
             Extra::Sizes => long = Some(Reader::new(body)),
+            Extra::Times if usize::from(len) > MAX_TIMES => {
+                return refused("more than times in an extra field for them");
+            }
             Extra::Times => {}
             // Its signature, a number that says how much was meant, and then nothing.
             Extra::Padding => {
@@ -138,6 +144,37 @@ fn is_sizes_record(bytes: &[u8], listed: &Listed<'_>) -> bool {
     rest.and_then(read) == Some((listed.crc, listed.packed, listed.size))
 }
 
+/// Units of work for each byte of data that is looked through for the beginning of an entry.
+const SEARCH_WORK: u64 = 2;
+
+/// Refuses an entry whose data ends before it is said to, with another entry behind that. One who reads the file from its
+/// front finds the end of this entry by its data alone, as its sizes come only then, and would find the other.
+fn only_one(packed: &[u8], listed: &Listed<'_>, meter: &mut Meter) -> Result<(), Error> {
+    meter.spend_for(packed.len(), SEARCH_WORK)?;
+    let begins = |at: usize| packed.get(at..).is_some_and(|rest| rest.starts_with(MAGIC));
+    let [first, ..] = *MAGIC else { return Ok(()) };
+    let mut from = 0usize;
+    let mut has_other = false;
+    // (Of random data one in four thousand million places looks so.)
+    while let Some(next) = packed.get(from..).and_then(|rest| rest.iter().position(|&b| b == first))
+    {
+        let at = from.saturating_add(next);
+        if begins(at) {
+            has_other = true;
+            break;
+        }
+        from = at.saturating_add(1);
+    }
+    if !has_other {
+        return Ok(());
+    }
+    // Data that is not packed says nothing of its end; what is packed does.
+    if listed.method == Method::Stored || !crate::fills(packed, listed.size, meter)? {
+        return refused("an entry within an entry");
+    }
+    Ok(())
+}
+
 /// Walks the entries in the order of their places, from the first byte to the directory, which begins at
 /// `directory`.
 pub(crate) fn check<'a>(
@@ -204,6 +241,7 @@ fn check_one<'a>(
         if !is_sizes_record(r.rest(), listed) {
             return refused("what follows an entry is not the record of its sizes");
         }
+        only_one(packed, listed, meter)?;
     }
     let Ok(size) = usize::try_from(listed.size) else {
         return Err(Error::Limit("the size of an entry"));

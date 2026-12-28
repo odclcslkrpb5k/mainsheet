@@ -147,6 +147,23 @@ fn what_the_schema_does_not_know_is_refused() {
     assert_eq!(rule("<Glyphs FontUri='a' OriginX='0' OriginY='0'/>"), missing);
     let without = page("").replace("xml:lang='und'", "");
     assert_eq!(read(&without).unwrap_err(), Error::Refused(missing));
+    for (space, is_right) in [("preserve", true), ("default", true), ("none", false)] {
+        assert_eq!(
+            read(&page(&format!("<Path xml:space='{space}'/>"))).is_ok(),
+            is_right,
+            "{space}"
+        );
+    }
+    assert_eq!(rule("<Path x:Key='a'/>"), "a resource without a name, or a name on what is none");
+    let silent = "letters that say nothing";
+    for says in ["", "UnicodeString=''", "UnicodeString='{}'", "Indices=''", "Indices=',50'"] {
+        assert_eq!(
+            rule(&format!(
+                "<Glyphs FontUri='a' OriginX='0' OriginY='0' FontRenderingEmSize='1' {says}/>"
+            )),
+            silent
+        );
+    }
     assert_eq!(rule("text"), "text between elements");
     assert_eq!(rule("<Path>&#65;</Path>"), "text between elements");
     let value = "a value that cannot be read";
@@ -183,7 +200,10 @@ fn markup_is_utf_8_or_utf_16() {
         "\u{feff}".encode_utf16().chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect();
     let big: Vec<u8> =
         "\u{feff}".encode_utf16().chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect();
-    for bytes in [text.as_bytes(), &[b"\xEF\xBB\xBF", text.as_bytes()].concat(), &little, &big] {
+    let unmarked: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for bytes in
+        [text.as_bytes(), &unmarked, &[b"\xEF\xBB\xBF", text.as_bytes()].concat(), &little, &big]
+    {
         assert_eq!(read_bytes(bytes), Ok("é".to_owned()));
     }
     let latin = [b"<?xml version='1.0' encoding='iso-8859-1'?>", page("").as_bytes()].concat();
@@ -192,7 +212,9 @@ fn markup_is_utf_8_or_utf_16() {
 }
 
 fn glyphs(more: &str) -> String {
-    format!("<Glyphs FontUri='a' FontRenderingEmSize='1' OriginX='0' OriginY='0' {more}/>")
+    format!(
+        "<Glyphs FontUri='a' FontRenderingEmSize='1' OriginX='0' OriginY='0' UnicodeString='a' {more}/>"
+    )
 }
 
 fn figure(inside: &str) -> String {
@@ -248,7 +270,7 @@ fn values_that_the_schema_has_are_taken() {
         path("StrokeStartLineCap", "Square"),
         path("StrokeEndLineCap", "Round"),
         "<Canvas RenderOptions.EdgeMode='Aliased'/>".to_owned(),
-        glyphs("BidiLevel='61' CaretStops='0aF' UnicodeString='{}{'"),
+        glyphs("BidiLevel='61' CaretStops='0aF'"),
         glyphs(&format!("Indices='1{}'", ";1".repeat(4999))),
         glyphs("StyleSimulations='None'"),
         glyphs("StyleSimulations='ItalicSimulation'"),
@@ -297,7 +319,6 @@ fn values_that_it_does_not_have_are_refused() {
         glyphs("BidiLevel='1.0'"),
         glyphs("BidiLevel='-1'"),
         glyphs("CaretStops='g'"),
-        glyphs("UnicodeString='{a'"),
         glyphs("Indices='a'"),
         glyphs(&format!("Indices='1{}'", ";1".repeat(5000))),
         glyphs("StyleSimulations='Bold'"),
@@ -374,7 +395,10 @@ fn resources_are_found_from_the_nearest_outwards() {
     assert_eq!(rule(&with_resources(visual, "")), missing);
     let two = format!("{}{}", brush("a", "#000001"), brush("a", "#000001"));
     assert_eq!(rule(&with_resources(&two, "")), "two resources of one name");
-    assert_eq!(rule(&with_resources(BRUSH, "")), "a resource without a name");
+    assert_eq!(
+        rule(&with_resources(BRUSH, "")),
+        "a resource without a name, or a name on what is none"
+    );
     let figure = "<PathGeometry x:Key='a' Figures='M 0,0'/>";
     assert_eq!(rule(&with_resources(figure, path)), "a resource of another kind than is asked for");
     assert_eq!(
@@ -421,8 +445,45 @@ fn a_dictionary_may_be_a_part_of_its_own() {
     let both = Err(Error::Refused("an element where it may not be"));
     assert_eq!(read_with("/d/r/a.dict", &whole, &brush.replace('a', "b")), both);
     let again = whole.replace("<ResourceDictionary ", "<ResourceDictionary Source='/d/r/a.dict' ");
-    let name = Err(Error::Refused("a dictionary that is only the name of another"));
+    let name = Err(Error::Refused("a dictionary that names another, and is a part of its own"));
     assert_eq!(read_with("/d/r/a.dict", &again, ""), name);
+    let deeper = "<Canvas x:Key='c'><Canvas.Resources><ResourceDictionary Source='/d/r/a.dict'/></Canvas.Resources></Canvas>";
+    assert_eq!(read_with("/d/r/a.dict", &dictionary(deeper), ""), name);
+    // What is in it may have dictionaries of its own, whose names are nobody else's (found by a reviewer: the page was
+    // painted in the inner colour).
+    let own = |key: &str| {
+        let inner = "<Canvas.Resources><ResourceDictionary><SolidColorBrush x:Key='a' Color='#00000B'/></ResourceDictionary></Canvas.Resources>";
+        format!("<Canvas x:Key='{key}'>{inner}<Path Fill='{{StaticResource a}}'/></Canvas>")
+    };
+    let after = dictionary(&format!("{brush}{}{}", own("c"), own("d")));
+    assert_eq!(read_with("/d/r/a.dict", &after, ""), Ok("#00000A".to_owned()));
+    let missing = Err(Error::Refused("a resource that is not there"));
+    assert_eq!(read_with("/d/r/a.dict", &dictionary(&own("c")), ""), missing);
+}
+
+#[test]
+fn a_dictionary_of_its_own_sees_nothing_of_the_page() {
+    let read_with = |inside: &str| {
+        let content = "<FixedPage.Resources><ResourceDictionary><SolidColorBrush x:Key='a' Color='#00000A'/></ResourceDictionary></FixedPage.Resources>\
+             <Canvas><Canvas.Resources><ResourceDictionary Source='/a.dict'/></Canvas.Resources>\
+             <Path Name='p' Fill='{StaticResource a}'/></Canvas>";
+        let mut parts = Parts::new(MS, &[&page(content)]);
+        let dictionary = format!(
+            "<ResourceDictionary xmlns='{MS}' xmlns:x='{MS}/resourcedictionary-key'>{inside}</ResourceDictionary>"
+        );
+        parts.others.push(file("a.dict", dictionary.as_bytes()));
+        let data = parts.write();
+        Package::open(&data, &mut Meter::new(1 << 30))?
+            .page(0, &mut Meter::new(1 << 30))
+            .map(|page| fill_of(&page, "p"))
+    };
+    // The page's own is in sight again behind it.
+    assert_eq!(read_with(""), Ok("#00000A".to_owned()));
+    let uses = "<Path x:Key='b' Fill='{StaticResource a}'/>";
+    assert_eq!(read_with(uses), Err(Error::Refused("a resource that is not there")));
+    // Its own, those before it, it does see.
+    let brush = "<SolidColorBrush x:Key='a' Color='#00000B'/>";
+    assert_eq!(read_with(&format!("{brush}{uses}")), Ok("#00000B".to_owned()));
 }
 
 #[test]
@@ -471,6 +532,27 @@ fn of_choices_the_first_that_is_understood_is_taken() {
     assert_eq!(rule(&choices(&format!("<Path/>{known}"))), "something between choices");
     assert_eq!(rule(&choices(&choice("", "a"))), "a choice that requires nothing");
     assert_eq!(rule(&choices(&choice("w", "a"))), "a prefix that stands for nothing");
+    assert_eq!(shape_of(&choices(&choice("mc o", "a"))), "a");
+    // Attributes on these say nothing that is known.
+    let unknown = "an attribute that is not known";
+    assert_eq!(
+        rule("<mc:AlternateContent Name='a'><mc:Choice Requires='v'/></mc:AlternateContent>"),
+        unknown
+    );
+    assert_eq!(
+        rule("<mc:AlternateContent xml:lang='a'><mc:Choice Requires='v'/></mc:AlternateContent>"),
+        unknown
+    );
+    for wrong in ["Requires='v' Name='a'", "Requires='v' v:a='a'"] {
+        assert_eq!(rule(&choices(&format!("<mc:Choice {wrong}/>"))), unknown, "{wrong}");
+    }
+    assert_eq!(rule(&choices(&format!("{known}<mc:Fallback Requires='v'/>"))), unknown);
+    // What a choice says must be understood must be, whether it is taken or not.
+    for requires in ["v", "o"] {
+        let must =
+            format!("<mc:Choice Requires='{requires}' mc:MustUnderstand='v'/><mc:Fallback/>");
+        assert_eq!(rule(&choices(&must)), "it must be understood, and is not");
+    }
     // The schema holds for what is left.
     let two = choices(&format!("<mc:Choice Requires='o'>{BRUSH}{BRUSH}</mc:Choice>"));
     assert_eq!(
@@ -530,6 +612,20 @@ fn what_may_be_ignored_is_where_it_says_so() {
         "it must be understood, and is not"
     );
     assert_eq!(shape_of("<Canvas mc:MustUnderstand='x' mc:PreserveElements='v:a'/>"), "canvas()");
+    // Said on what is passed over, it is no concern of ours.
+    for more in ["mc:MustUnderstand='v'", "mc:Other='v'", "mc:PreserveElements='w:a'"] {
+        assert_eq!(shape_of(&ignoring("", &format!("<v:Extra {more}/>"))), "c()", "{more}");
+    }
+    assert_eq!(
+        shape_of(&ignoring("", "<v:Extra mc:ProcessContent='v:Extra'><Path Name='x'/></v:Extra>")),
+        "c(x)"
+    );
+    // But only there: the next one like it is passed over whole.
+    let two = "<v:Extra mc:ProcessContent='v:Extra'/><v:Extra><Path Name='x'/></v:Extra>";
+    assert_eq!(shape_of(&ignoring("", two)), "c()");
+    assert_eq!(rule("<Canvas mc:PreserveElements='w:a'/>"), "a prefix that stands for nothing");
+    // The names of markup compatibility itself are known, as a sample of Microsoft's has it.
+    assert_eq!(shape_of("<Canvas mc:MustUnderstand='x mc'/>"), "canvas()");
     // What this program knows is never ignored.
     let own = format!("<Canvas xmlns:o='{MS}' mc:Ignorable='o'><Nonsense/></Canvas>");
     assert_eq!(rule(&own), "an element that is not known");
