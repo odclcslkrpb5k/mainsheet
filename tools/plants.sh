@@ -1088,7 +1088,7 @@ plant_starved_helper_says_nothing() {
   # A helper that ran out of memory shows half a page, though the pages before it are to blame.
   sed -i 's/^                is_used |= alone\.is_some();$/                is_used \&= alone.is_some();/' crates/pdf-render/src/main.rs
 }
-plant_panic_aborts_on_musl() {
-  # Only what ships loses its unwinding: CP-3 and the tests are built for glibc.
-  printf '\n[target.x86_64-unknown-linux-musl]\nrustflags = ["-Cpanic=abort"]\n' >> .cargo/config.toml
+plant_proof_without_overflow_checks() {
+  # In the proof's own crate only: CP-3 and the helpers keep theirs, and no earlier step can see it.
+  printf '[profile.release.package.paranoid-sandbox-proof]\noverflow-checks = false\n' > .cargo/config.toml
 }

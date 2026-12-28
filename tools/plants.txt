@@ -141,7 +141,7 @@ predictor_copy_infallible|tests|a_predictor_without_memory_says_so
 infallible_allocation|panic sites (reviewed inventory)|new: .*fax::Fax>::decode -> alloc::raw_vec::handle_error \(through alloc::vec::from_elem\)
 overflow_checks_off|panic and overflow behaviour (CP-3)|overflow +exit 44, wanted 101
 panic_abort|panic and overflow behaviour (CP-3)|contained +exit 134, wanted 0
-panic_aborts_on_musl|sandbox proof (glibc and static musl)|FAIL  catch-unwind
+proof_without_overflow_checks|sandbox proof (glibc and static musl)|FAIL  overflow
 broken_fuzz_target|fuzz targets (check, cargo-deny)|this function takes 1 argument but 2 arguments were supplied
 installer_ignores_signature|install (signed release, into a throwaway prefix, and out)|a release signed by another key: the install succeeded
 viewer_links_raster|structure|mainsheet-pdf links document code: mainsheet-raster
