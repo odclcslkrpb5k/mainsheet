@@ -1139,7 +1139,7 @@ plant_epub_two_parts_with_one_mark() {
   sed -i 's/\.any(|(a, b)| a\.id == b\.id)/.any(|(a, b)| a.id == b.id \&\& a.part == b.part)/' crates/epub-syntax/src/package.rs
 }
 plant_epub_lists_bring_rules() {
-  sed -i "s/^            (None, '\[') => return true,\$/            (None, '[') => return false,/" crates/epub-syntax/src/lib.rs
+  sed -i "s/^            (None, '\[') => return true,\$/            (None, '[') => return quote.is_some(),/" crates/epub-syntax/src/lib.rs
 }
 plant_epub_is_an_xps_too() {
   sed -i 's/if book\.find("_rels\/\.rels")?\.is_some() {/if book.find("_rels\/none")?.is_some() {/' crates/epub-syntax/src/package.rs
@@ -1173,4 +1173,38 @@ plant_epub_headings_without_end() {
 }
 plant_xps_is_a_book_too() {
   sed -i 's/if package\.find("META-INF\/container\.xml")\.is_some() {/if package.find("META-INF\/none").is_some() {/' crates/xps-syntax/src/package.rs
+}
+plant_css_wrong_selector_spoils_itself_only() {
+  # The standard drops the whole rule; so what stood before the wrong one counts.
+  sed -i 's/let Some(selector) = reading\.selector()? else { return Ok(None) };/let Some(selector) = reading.selector()? else { return Ok(Some(all)) };/' crates/css/src/selector.rs
+}
+plant_css_child_is_any_within() {
+  sed -i 's/Joint::Child => parent\.own\.has(before),/Joint::Child => parent.own.has(before) || parent.around.has(before),/' crates/css/src/matching.rs
+}
+plant_css_elders_are_forgotten() {
+  sed -i '/^            parent\.children\.add(&own);$/d' crates/css/src/matching.rs
+}
+plant_css_important_is_nothing() {
+  sed -i 's/\.chain(marked(false))\.chain(marked(true))/.chain(marked(true)).chain(marked(false))/' crates/css/src/matching.rs
+}
+plant_css_own_rules_win_by_weight() {
+  sed -i 's/(found\.block >= self\.own, found\.weight, found\.block)/(false, found.weight, found.block)/' crates/css/src/matching.rs
+}
+plant_css_matching_is_free() {
+  sed -i 's/^            spend(meter, units(list\.len(), PART_WORK))?;$/            spend(meter, units(0, PART_WORK))?;/' crates/css/src/matching.rs
+}
+plant_css_styles_are_free() {
+  sed -i 's/^const SET_WORK: u64 = 20;$/const SET_WORK: u64 = 0;/' crates/css/src/style.rs
+}
+plant_css_brackets_without_end() {
+  sed -i 's/^const MAX_DEPTH: usize = 64;$/const MAX_DEPTH: usize = 1 << 40;/' crates/css/src/sheet.rs
+}
+plant_css_print_is_a_page_too() {
+  sed -i 's/fits &= kind\.eq_ignore_ascii_case("all") || kind\.eq_ignore_ascii_case("screen");/fits \&= !kind.is_empty();/' crates/css/src/sheet.rs
+}
+plant_css_typewriter_shrinks_twice() {
+  sed -i 's/if !style\.has_fixed_letters && style\.is_typewriter() != parent\.is_typewriter() {/if !style.has_fixed_letters \&\& style.is_typewriter() {/' crates/css/src/style.rs
+}
+plant_css_lengths_without_end() {
+  sed -i 's/^    pub const MOST: Self = Self(1_000_000 \* Self::PARTS);$/    pub const MOST: Self = Self(i32::MAX);/' crates/css/src/value.rs
 }

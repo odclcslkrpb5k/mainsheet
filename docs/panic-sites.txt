@@ -20,6 +20,10 @@
 # reserved their room just before. The sorts are by names, by marks and their places, and by classes: total orders.
 # Chapters and contents (the same day): `insert` at the place a search gave; `truncate` at the end of the text without its last spaces.
 #
+# Reviewed 2026-12-28, style sheets: handle_error, where a list or a name grows: by what stands in a sheet, of 1 MiB at most, or a value, of 256 words.
+# The rest is within std and would be its own mistake: a map or a `Cow` found otherwise than it was just left, or a text cut between the bytes of a letter.
+# Sorts: by whether the book says it, by weight and by number, a total order. `clamp`: between constants. `rem_euclid`: by 12.
+#
 # Reviewed 2026-12-28, the zip reader and the package and markup of XPS: handle_error, where a list or a text grows: each
 # reserves its room fallibly just before (`push`, `copied`, `owned`, `add_text`, `resolve` for three times the name), so that std's
 # own growth is never reached. Sorts: by names, by numbers and by both, all total orders. `insert`: at the place a search gave.
@@ -284,6 +288,102 @@ mainsheet-color: mainsheet_color::function::string_to_float -> alloc::raw_vec::h
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <[[u32; 4]]>::to_vec)
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-css: <alloc::raw_vec::RawVec<(alloc::string::String, mainsheet_css::selector::Space)>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<alloc::vec::Vec<mainsheet_css::property::Said>>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<alloc::vec::Vec<mainsheet_css::sheet::Declaration>>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::matching::Numbered>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::property::Said>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::selector::Condition>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::selector::Part>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::selector::Selector>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::sheet::Declaration>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::sheet::Import>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::sheet::Rule>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::token::Token>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <alloc::raw_vec::RawVec<mainsheet_css::value::Address>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-css: <mainsheet_css::fonts::FontFace>::read -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: <mainsheet_css::matching::Found as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_css::matching::Found]>::sort_unstable_by_key<(bool, u32, u32), <mainsheet_css::matching::Rules>::sort::{closure#0}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-css: <mainsheet_css::matching::Rules>::add_part -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::entry::Entry>::or_default)
+mainsheet-css: <mainsheet_css::matching::Rules>::add_part -> alloc::raw_vec::handle_error (through <alloc::string::String as core::clone::Clone>::clone)
+mainsheet-css: <mainsheet_css::matching::Rules>::add_part -> core::option::unwrap_failed (through <alloc::collections::btree::map::entry::Entry>::or_default)
+mainsheet-css: <mainsheet_css::matching::Rules>::add_part -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_default)
+mainsheet-css: <mainsheet_css::matching::Rules>::add_part -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_default)
+mainsheet-css: <mainsheet_css::matching::Rules>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-css: <mainsheet_css::matching::Walk>::new -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
+mainsheet-css: <mainsheet_css::selector::Reading>::attribute -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: <mainsheet_css::selector::Reading>::attribute -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if_eq)
+mainsheet-css: <mainsheet_css::selector::Reading>::condition -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if)
+mainsheet-css: <mainsheet_css::selector::Reading>::condition -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if_eq)
+mainsheet-css: <mainsheet_css::selector::Reading>::function -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new)
+mainsheet-css: <mainsheet_css::selector::Reading>::function -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> alloc::raw_vec::handle_error (through <str>::replace)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> core::panicking::panic_bounds_check (through <str>::replace)
+mainsheet-css: <mainsheet_css::selector::Reading>::nth -> core::str::slice_error_fail (through <str>::replace)
+mainsheet-css: <mainsheet_css::selector::Reading>::pseudo -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: <mainsheet_css::selector::Reading>::pseudo -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if_eq)
+mainsheet-css: <mainsheet_css::selector::Reading>::skip_space -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if_eq)
+mainsheet-css: <mainsheet_css::sheet::Sheet>::rules -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: <mainsheet_css::style::Style>::first -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: <mainsheet_css::style::Style>::set -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as mainsheet_css::style::Specified>::compute)
+mainsheet-css: <mainsheet_css::token::Tokens as core::iter::traits::iterator::Iterator>::next -> core::panicking::panic_bounds_check (through <str>::find)
+mainsheet-css: <mainsheet_css::token::Tokens as core::iter::traits::iterator::Iterator>::next -> core::str::slice_error_fail (through <str>::find)
+mainsheet-css: <mainsheet_css::token::Tokens>::name -> alloc::raw_vec::handle_error (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::token::Tokens>::name -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: <mainsheet_css::token::Tokens>::name -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: <mainsheet_css::token::Tokens>::name -> core::panicking::panic (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::token::Tokens>::text -> alloc::raw_vec::handle_error (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::token::Tokens>::text -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: <mainsheet_css::token::Tokens>::text -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: <mainsheet_css::token::Tokens>::text -> core::panicking::panic (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::token::Tokens>::url -> alloc::raw_vec::handle_error (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::token::Tokens>::url -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: <mainsheet_css::token::Tokens>::url -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: <mainsheet_css::token::Tokens>::url -> core::panicking::panic (through <alloc::borrow::Cow>::to_mut)
+mainsheet-css: <mainsheet_css::value::Words>::address::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: <mainsheet_css::value::Words>::colour::{closure#0} -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: <mainsheet_css::value::Words>::length::{closure#0} -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::fonts::characters::{closure#1} -> alloc::raw_vec::handle_error (through <str>::replace)
+mainsheet-css: mainsheet_css::fonts::family -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: mainsheet_css::fonts::family -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: mainsheet_css::fonts::family -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: mainsheet_css::owned -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: mainsheet_css::property::background -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::border -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::property::font -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::four::<mainsheet_css::style::BorderStyle, mainsheet_css::reading::border_style> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::four::<mainsheet_css::value::Length, mainsheet_css::reading::border_width> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::four::<mainsheet_css::value::Paint, <mainsheet_css::value::Words>::paint> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::four::<mainsheet_css::value::Written, <mainsheet_css::value::Words>::whole_size> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::four::<mainsheet_css::value::Written, mainsheet_css::property::shorthand::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-css: mainsheet_css::property::list -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::property::read::{closure#0}::{closure#1} -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::reading::angle -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::reading::content -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: mainsheet_css::reading::content -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::reading::content -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::reading::content::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::vec::Vec as core::convert::Into>::into)
+mainsheet-css: mainsheet_css::reading::families -> alloc::alloc::handle_alloc_error (through <alloc::vec::Vec as core::convert::Into>::into)
+mainsheet-css: mainsheet_css::reading::families -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::reading::families -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::reading::name -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: mainsheet_css::reading::name -> alloc::raw_vec::handle_error (through <alloc::borrow::Cow as alloc::string::ToString>::to_string)
+mainsheet-css: mainsheet_css::reading::name -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-css: mainsheet_css::reading::name -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-css: mainsheet_css::reading::name::{closure#0}::{closure#0} -> alloc::raw_vec::handle_error (through <alloc::borrow::Cow as alloc::string::ToString>::to_string)
+mainsheet-css: mainsheet_css::reading::quotes -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc as core::convert::From>::from)
+mainsheet-css: mainsheet_css::reading::quotes -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::reading::quotes::{closure#0} -> alloc::alloc::handle_alloc_error (through <alloc::vec::Vec as core::convert::Into>::into)
+mainsheet-css: mainsheet_css::reading::transform -> alloc::alloc::handle_alloc_error (through <alloc::vec::Vec as core::convert::Into>::into)
+mainsheet-css: mainsheet_css::reading::transform -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-css: mainsheet_css::reading::transform -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::reading::transform::{closure#1} -> alloc::alloc::handle_alloc_error (through <alloc::vec::Vec as core::convert::Into>::into)
+mainsheet-css: mainsheet_css::sheet::fits -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-css: mainsheet_css::sheet::fits -> core::panicking::panic (through <core::iter::adapters::peekable::Peekable>::next_if)
+mainsheet-css: mainsheet_css::sheet::fits::{closure#4} -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-syntax: <alloc::raw_vec::RawVec<(u16, mainsheet_epub_syntax::tree::Span)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-syntax: <alloc::raw_vec::RawVec<mainsheet_epub_syntax::contents::Heading>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-syntax: <alloc::raw_vec::RawVec<mainsheet_epub_syntax::package::Chapter>>::grow_one -> alloc::raw_vec::handle_error

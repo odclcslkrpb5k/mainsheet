@@ -134,6 +134,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-css"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+]
+
+[[package]]
 name = "mainsheet-display"
 version = "0.1.0"
 dependencies = [

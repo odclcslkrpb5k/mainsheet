@@ -10,6 +10,7 @@ default-members = [
     "crates/color",
     "crates/cp3",
     "crates/crypt",
+    "crates/css",
     "crates/display",
     "crates/epub-syntax",
     "crates/filters",

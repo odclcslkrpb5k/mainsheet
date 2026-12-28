@@ -1,0 +1,63 @@
+/* What a chapter looks like before its book says anything: as "HTML Standard" §15 has it, and as all readers do. */
+html, address, blockquote, body, center, dialog, div, figure, figcaption, footer, form, header, hr, legend, listing,
+main, p, plaintext, pre, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, search, dir, dd, dl, dt,
+menu, ol, ul, details, summary, fieldset, optgroup, option { display: block }
+area, base, basefont, datalist, head, link, meta, noembed, noframes, param, script, style, template, title,
+[hidden] { display: none }
+/* There is one page: a margin around it is the program's. */
+body { margin: 0 }
+
+p, blockquote, figure, listing, plaintext, pre, xmp, dl, dir, menu, ol, ul { margin-top: 1em; margin-bottom: 1em }
+blockquote, figure { margin-left: 40px; margin-right: 40px }
+h1 { font-size: 2em; margin: .67em 0 }
+h2 { font-size: 1.5em; margin: .83em 0 }
+h3 { font-size: 1.17em; margin: 1em 0 }
+h4 { margin: 1.33em 0 }
+h5 { font-size: .83em; margin: 1.67em 0 }
+h6 { font-size: .67em; margin: 2.33em 0 }
+h1, h2, h3, h4, h5, h6 { font-weight: bold; break-after: avoid }
+pre, listing, plaintext, xmp { white-space: pre }
+pre, code, kbd, samp, tt, listing, plaintext, xmp { font-family: monospace }
+nobr { white-space: nowrap }
+center { text-align: center }
+hr { color: gray; border: 1px inset; margin: .5em auto }
+
+dd { margin-left: 40px }
+dir, menu, ol, ul { padding-left: 40px }
+dir, menu, ul { list-style-type: disc }
+ol { list-style-type: decimal }
+li { display: list-item }
+dir ul, menu ul, ol ul, ul ul { list-style-type: circle }
+dir dir ul, dir menu ul, dir ol ul, dir ul ul, menu dir ul, menu menu ul, menu ol ul, menu ul ul, ol dir ul, ol menu ul,
+ol ol ul, ol ul ul, ul dir ul, ul menu ul, ul ol ul, ul ul ul { list-style-type: square }
+dir dir, dir dl, dir menu, dir ol, dir ul, dl dir, dl dl, dl menu, dl ol, dl ul, menu dir, menu dl, menu menu, menu ol,
+menu ul, ol dir, ol dl, ol menu, ol ol, ol ul, ul dir, ul dl, ul menu, ul ol, ul ul { margin-top: 0; margin-bottom: 0 }
+
+b, strong { font-weight: bolder }
+i, em, cite, dfn, var, address { font-style: italic }
+big { font-size: larger }
+small, sub, sup { font-size: smaller }
+sub { vertical-align: sub }
+sup { vertical-align: super }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+a:link { color: #0000EE; text-decoration: underline }
+mark { background-color: yellow; color: black }
+abbr[title] { text-decoration: underline }
+q:before { content: open-quote }
+q:after { content: close-quote }
+/* What helps to read a word stands behind it, in the brackets that a book has for this: not yet above it. */
+rt { font-size: smaller }
+
+table > tr { vertical-align: middle }
+table { display: table; border-spacing: 2px; box-sizing: border-box; text-indent: 0 }
+caption { display: table-caption; text-align: center }
+colgroup { display: table-column-group }
+col { display: table-column }
+thead { display: table-header-group; vertical-align: middle; border-color: inherit }
+tbody { display: table-row-group; vertical-align: middle; border-color: inherit }
+tfoot { display: table-footer-group; vertical-align: middle; border-color: inherit }
+tr { display: table-row; vertical-align: inherit; border-color: inherit }
+td, th { display: table-cell; vertical-align: inherit; padding: 1px }
+th { font-weight: bold; text-align: center }
+fieldset { margin: 0 2px; padding: .35em .75em .625em; border: 2px groove gray }

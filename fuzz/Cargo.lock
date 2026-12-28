@@ -86,6 +86,13 @@ name = "mainsheet-crypt"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-css"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+]
+
+[[package]]
 name = "mainsheet-epub-syntax"
 version = "0.1.0"
 dependencies = [
@@ -118,6 +125,7 @@ dependencies = [
  "libfuzzer-sys",
  "mainsheet-bytes",
  "mainsheet-color",
+ "mainsheet-css",
  "mainsheet-epub-syntax",
  "mainsheet-filters",
  "mainsheet-font",
