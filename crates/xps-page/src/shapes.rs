@@ -1,7 +1,7 @@
 //! Geometry (ECMA-388 §11): the figures of a path or a clip, to fill and to stroke.
 
 use crate::{Error, READ_WORK};
-use mainsheet_raster::{Budget, FillRule, Path, Point, Transform};
+use mainsheet_raster::{Budget, FillRule, Path, Point, Stretch, Transform};
 use mainsheet_xps_syntax::values::{self, Step};
 use mainsheet_xps_syntax::{Attribute, Element, NodeId, Tree, Value};
 
@@ -118,6 +118,14 @@ fn arc(path: &mut Path, radii: Point, turned: f64, far: bool, is_clockwise: bool
 }
 
 impl Shape {
+    /// What is stroked, as the painter takes it.
+    pub(crate) fn stretches(&self) -> Vec<Stretch<'_>> {
+        let parts = self.strokes.iter();
+        parts
+            .map(|part| Stretch { path: &part.path, starts: part.starts, ends: part.ends })
+            .collect()
+    }
+
     fn new() -> Self {
         // (The rule that counts unless another is said: ECMA-388 §11.2.1.)
         Self { fill: Path::new(), rule: FillRule::EvenOdd, strokes: Vec::new() }

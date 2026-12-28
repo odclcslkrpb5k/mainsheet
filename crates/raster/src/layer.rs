@@ -17,6 +17,22 @@ pub struct Area {
     pub height: u32,
 }
 
+impl Area {
+    /// The smallest that has both in it.
+    #[must_use]
+    pub fn with(&self, other: &Self) -> Self {
+        let side = |from: i32, long: u32, other: i32, other_long: u32| {
+            let end = |from: i32, long: u32| from.saturating_add(u32_to_i32(long));
+            let begin = from.min(other);
+            let end = end(from, long).max(end(other, other_long));
+            (begin, u32::try_from(end.saturating_sub(begin)).unwrap_or(0))
+        };
+        let (x, width) = side(self.x, self.width, other.x, other.width);
+        let (y, height) = side(self.y, self.height, other.y, other.height);
+        Self { x, y, width, height }
+    }
+}
+
 /// The pixels that painting `inside` through `clip` could touch; `None` if there are none.
 ///
 /// # Errors

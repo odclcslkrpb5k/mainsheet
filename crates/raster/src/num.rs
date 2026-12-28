@@ -53,6 +53,18 @@ pub(crate) fn round_u32(v: f64) -> u32 {
     if v - f64::from(cut) >= 0.5 { cut.saturating_add(1) } else { cut }
 }
 
+/// A colour in 0..=255 (anything else clamped, NaN as 0), rounded, a half up.
+pub(crate) fn level_to_u8(v: f32) -> u8 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "float-to-int `as` saturates and maps NaN to 0, which is the intent"
+    )]
+    let level = (v + 0.5) as u8;
+    level
+}
+
 /// A coverage in 0..=1 (anything else clamped, NaN as 0) as 0..=255.
 pub(crate) fn unit_to_u8(v: f32) -> u8 {
     let scaled = v.clamp(0.0, 1.0) * 255.0;

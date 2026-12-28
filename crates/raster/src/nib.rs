@@ -63,8 +63,9 @@ impl Nib {
     /// How far from its path a stroke can reach, in device pixels.
     pub(crate) fn reach(&self, ctm: &Transform) -> f64 {
         let (stretch, _) = ctm.singular_values();
-        // A miter that is cut off has its corners beside the line, and those lie further out.
-        self.width / 2.0 * stretch * self.limit().hypot(1.0).max(REACH) + REACH_PIXELS
+        // A miter that is cut off has its corners beside the line, and those lie further out. Other corners have none.
+        let miters = if self.join == Join::Miter { self.limit().hypot(1.0) } else { 0.0 };
+        self.width / 2.0 * stretch * miters.max(REACH) + REACH_PIXELS
     }
 
     /// Whether its dashes are too fine for the device to be drawn one by one, and which part of the line they cover.

@@ -220,3 +220,23 @@ fn letters_on_their_side_lean_down_at_their_right_edge() {
     let (top, bottom) = (rows.first().unwrap(), rows.last().unwrap());
     assert!(top.1 > bottom.1, "{top:?} {bottom:?}");
 }
+
+#[test]
+fn a_small_path_painted_apart_is_all_there() {
+    // Filled and stroked, and half opaque: its layer is as large as both, and no larger. The stroke is 10 units to each side, and
+    // round at the corners: a miter could reach further.
+    let square = |opacity: &str| {
+        draw(&format!(
+            "<Path Data='M 40,40 H 60 V 60 H 40 z' Fill='#000000' Stroke='#000000' StrokeThickness='20' StrokeLineJoin='Round' Opacity='{opacity}'/>"
+        ))
+    };
+    let (half, whole) = (square("0.5"), square("1"));
+    for (x, y) in [(31, 31), (68, 31), (50, 50), (31, 68), (68, 68), (28, 50), (72, 50)] {
+        let [at, ..] = colour(&half, x, y);
+        let expected = if colour(&whole, x, y) == BLACK { 127 } else { 255 };
+        assert!(at.abs_diff(expected) <= 1, "{x},{y}: {at}");
+    }
+    // A layer of the whole page would cost more than its 20,000 pixels on top of what the opaque one does.
+    let more = half.work - whole.work;
+    assert!(more < 20_000, "{more}");
+}

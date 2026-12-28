@@ -78,7 +78,7 @@ mainsheet-zip = { path = "crates/zip" }
 # The family's GUI toolkit (owner, 2026-12-24), for the program that asks for a password and nothing
 # else: it brings a font reader and image decoders, which stay out of the viewers (docs/dependencies.md).
 # It takes its codecs from the same commit as ours.
-paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "d819337ab9c2137c43f8bdd37ac54e8331e9bd51" }
+paranoid-ui = { git = "https://github.com/odclcslkrpb5k/paranoid-ui", rev = "b94851e42cbf886c911ab44ae4f7e90a652c79dc" }
 paranoid-jpeg = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 paranoid-png = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 paranoid-tiff = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }

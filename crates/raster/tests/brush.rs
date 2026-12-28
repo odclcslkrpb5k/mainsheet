@@ -452,3 +452,26 @@ fn what_lies_beside_a_part_of_a_picture_does_not_show() {
         *row(&strip(3, Brush::Tiles(&tiles), &Transform::IDENTITY), 0).get(1).unwrap();
     assert!(darkest < 20, "{darkest}");
 }
+
+#[test]
+fn a_picture_squeezed_one_way_stays_sharp_the_other() {
+    // Eight rows, black and white in turn, and forty pixels long: at a sixth of its length each row is still its own.
+    let data = (0..40 * 8).map(|i| if i / 40 % 2 == 0 { 0 } else { 255 }).collect();
+    let mut picture = Picture::new(40, 8, Samples::Grey, data).unwrap();
+    let whole = [0.0, 0.0, 40.0, 8.0];
+    let to_device = Transform::new(1.0 / 6.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    let mut budget = Budget::new(1 << 20);
+    let how = (Repeat::None, false);
+    let tiles = Tiles::new(&mut picture, whole, whole, how, &to_device, &mut budget).unwrap();
+    let mut pixmap = Pixmap::new(6, 8, Rgb::WHITE).unwrap();
+    let mut all = Path::new();
+    all.rect(0.0, 0.0, 6.0, 8.0);
+    let within = Within::Fill { path: &all, ctm: &Transform::IDENTITY, rule: FillRule::NonZero };
+    let brush = (Brush::Tiles(&tiles), &to_device);
+    paint_with(&mut pixmap, &within, brush, Ink::PLAIN, &Clip::none(), &mut budget).unwrap();
+    let rows: Vec<u8> = (0..8).map(|y| *row(&pixmap, y).get(2).unwrap().first().unwrap()).collect();
+    assert!(
+        rows.iter().zip([0u8, 255].iter().cycle()).all(|(a, b)| a.abs_diff(*b) <= 1),
+        "{rows:?}"
+    );
+}

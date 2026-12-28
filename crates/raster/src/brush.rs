@@ -9,7 +9,7 @@ use crate::flatten::fill_edges;
 use crate::geom::{Point, Transform};
 use crate::layer::Area;
 use crate::nib::{Nib, Stretch, nib_edges};
-use crate::num::{f, floor, floor_i32, narrow, unit_to_u8};
+use crate::num::{f, floor, floor_i32, level_to_u8, narrow, unit_to_u8};
 use crate::path::{Path, Segment};
 use crate::rows::Rows;
 use crate::{Budget, Clip, Exhausted, FillRule, Ink, Pixmap};
@@ -395,7 +395,18 @@ fn multiplied(value: u8, opacity: u8) -> u8 {
 /// Two rows of pixels of `N` bytes as one of half the length, each pixel the average of four, added to `to`.
 fn halve_rows<const N: usize>(upper: &[u8], lower: &[u8], to: &mut Vec<u8>) {
     let (upper, lower) = (upper.as_chunks::<N>().0, lower.as_chunks::<N>().0);
-    for (above, below) in upper.chunks(2).zip(lower.chunks(2)) {
+    let ((above, last_above), (below, last_below)) =
+        (upper.as_chunks::<2>(), lower.as_chunks::<2>());
+    to.extend(above.iter().zip(below).flat_map(|([a, b], [c, d])| {
+        let mut four = [0u8; N];
+        for ((((to, a), b), c), d) in four.iter_mut().zip(a).zip(b).zip(c).zip(d) {
+            // Four bytes and a half fit in 16 bits, and a quarter of them in a byte.
+            let sum = [a, b, c, d].into_iter().fold(2u16, |sum, v| sum.wrapping_add(u16::from(*v)));
+            *to = u8::try_from(sum / 4).unwrap_or(u8::MAX);
+        }
+        four
+    }));
+    for (above, below) in last_above.chunks(2).zip(last_below.chunks(2)) {
         let mut sums = [0u32; N];
         let mut count = 0u32;
         for pixel in above.iter().chain(below) {
@@ -426,6 +437,9 @@ impl Picture {
             }
             Samples::Rgba => {
                 for [red, green, blue, opacity] in data.as_chunks_mut::<4>().0 {
+                    if *opacity == u8::MAX {
+                        continue;
+                    }
                     for colour in [red, green, blue] {
                         *colour = multiplied(*colour, *opacity);
                     }
@@ -534,8 +548,8 @@ pub struct Tiles<'p> {
     repeat: Repeat,
     /// The picture is one whole tile, and what is past its edge is its other side; else it ends at its edge.
     is_whole: bool,
-    /// Samples along each side of a pixel.
-    samples: u32,
+    /// Samples of a pixel, across and down.
+    samples: (u32, u32),
 }
 
 /// Units of work for each sample of a picture: four pixels read and mixed.
@@ -573,8 +587,13 @@ impl<'p> Tiles<'p> {
         let back = to_device.invert().unwrap_or(Transform::IDENTITY);
         // How far one pixel of the device goes in the picture, along either side of the pixel.
         let (across, down) = (width / wide, height / high);
-        let step =
-            (back.a * across).hypot(back.b * down).max((back.c * across).hypot(back.d * down));
+        let (step_x, step_y) =
+            ((back.a * across).hypot(back.b * down), (back.c * across).hypot(back.d * down));
+        let step = step_x.max(step_y);
+        // And along the side of the picture that is made smaller the least: that is how often it may be halved, or it would be
+        // blurred there. What is left of the other is averaged, as long as that is no more than can be.
+        let least = (back.a.hypot(back.c) * across).min(back.b.hypot(back.d) * down);
+        let too_much = |left: f64| left > f64::from(MAX_SAMPLES);
         // A drawing that was made twice as fine for its edges' sake is looked at as it is.
         let enough = if is_whole { FINE + 1.0 } else { 2.0 };
         // Of a part of a picture some pixels stay, or what lies beside it would be mixed in: the rest is averaged as it is.
@@ -586,27 +605,32 @@ impl<'p> Tiles<'p> {
             && box_top + height >= all_y;
         let smallest = if is_all { f64::INFINITY } else { width.min(height) };
         // (No picture can be halved more often than this: its sides have 32 bits.)
-        let halvings =
-            (0..u32::BITS).zip(std::iter::successors(Some(step), |left| Some(left / 2.0)));
+        let halvings = (0..u32::BITS)
+            .zip(std::iter::successors(Some((least, step)), |(least, step)| {
+                Some((least / 2.0, step / 2.0))
+            }));
         let sides = std::iter::successors(Some(smallest), |side| Some(side / 2.0));
-        let may = |((_, left), side): &((u32, f64), f64)| *left >= enough && *side >= FEWEST;
+        let may = |((_, (least, step)), side): &((u32, (f64, f64)), f64)| {
+            (*least >= enough || too_much(*step)) && *side >= FEWEST
+        };
         let count = halvings.zip(sides).take_while(may).count();
         picture.prepare(u32::try_from(count).unwrap_or(u32::BITS), budget)?;
         let to_picture = Transform::IDENTITY;
-        let mut tiles = Self { picture, viewbox, to_picture, repeat, is_whole, samples: 1 };
-        let mut taken = step;
+        let mut tiles = Self { picture, viewbox, to_picture, repeat, is_whole, samples: (1, 1) };
+        let mut part = 1.0;
         for _ in 0..count {
             let Some(half) = tiles.picture.smaller.as_deref() else { break };
             tiles.picture = half;
             tiles.viewbox = tiles.viewbox.map(|side| side / 2.0);
-            taken /= 2.0;
+            part /= 2.0;
         }
         // Pixels of the picture are counted from the middle of the first.
         let [box_left, box_top, width, height] = tiles.viewbox;
         let (across, down) = (width / wide, height / high);
         let (x, y) = (box_left - left * across - 0.5, box_top - top * down - 0.5);
         tiles.to_picture = back.then(&Transform::new(across, 0.0, 0.0, down, x, y));
-        tiles.samples = crate::num::ceil_u32(taken - 0.01).clamp(1, MAX_SAMPLES);
+        let samples = |step: f64| crate::num::ceil_u32(step * part - 0.01).clamp(1, MAX_SAMPLES);
+        tiles.samples = (samples(step_x), samples(step_y));
         Ok(tiles)
     }
 
@@ -675,16 +699,17 @@ impl<'p> Tiles<'p> {
     /// that pixel there was a picture for, 0 to 255.
     fn averaged<const N: usize>(&self, x: f64, y: f64) -> ([f32; N], f32) {
         let m = &self.to_picture;
-        if self.samples == 1 {
+        if self.samples == (1, 1) {
             let p = m.apply(Point::new(x, y));
             return self.at(p.x, p.y).map_or(([0.0; N], 0.0), |found| (found, FULL));
         }
-        let step = 1.0 / f64::from(self.samples);
-        let first = m.apply(Point::new(x - 0.5 + step / 2.0, y - 0.5 + step / 2.0));
+        let (wide, high) = self.samples;
+        let (step_x, step_y) = (1.0 / f64::from(wide), 1.0 / f64::from(high));
+        let first = m.apply(Point::new(x - 0.5 + step_x / 2.0, y - 0.5 + step_y / 2.0));
         let (mut sums, mut count) = ([0.0f32; N], 0.0f32);
-        for j in (0..self.samples).map(f64::from) {
-            for i in (0..self.samples).map(f64::from) {
-                let (right, below) = (i * step, j * step);
+        for j in (0..high).map(f64::from) {
+            for i in (0..wide).map(f64::from) {
+                let (right, below) = (i * step_x, j * step_y);
                 let x = first.x + m.a * right + m.c * below;
                 let y = first.y + m.b * right + m.d * below;
                 if let Some(found) = self.at::<N>(x, y) {
@@ -695,7 +720,7 @@ impl<'p> Tiles<'p> {
                 }
             }
         }
-        let part = narrow(step * step);
+        let part = narrow(step_x * step_y);
         (sums.map(|sum| sum * part), count * part * FULL)
     }
 
@@ -710,7 +735,7 @@ impl<'p> Tiles<'p> {
         self.picture
     }
 
-    pub(crate) fn samples(&self) -> u32 {
+    pub(crate) fn samples(&self) -> (u32, u32) {
         self.samples
     }
 
@@ -739,6 +764,9 @@ impl<'p> Tiles<'p> {
 pub(crate) fn plain([red, green, blue, opacity]: [f32; 4]) -> Texel {
     if opacity <= 0.0 {
         return Texel::default();
+    }
+    if opacity >= FULL {
+        return Texel::solid([red, green, blue].map(level_to_u8), u8::MAX);
     }
     let whole = |value: f32| unit_to_u8(value / opacity);
     Texel::solid([whole(red), whole(green), whole(blue)], unit_to_u8(opacity / FULL))
@@ -821,8 +849,8 @@ pub fn paint_with(
             })
         }
         Brush::Tiles(tiles) => {
-            let samples = u64::from(tiles.samples);
-            let cost = samples.saturating_mul(samples).saturating_mul(SAMPLE_COST);
+            let (wide, high) = tiles.samples;
+            let cost = u64::from(wide).saturating_mul(high.into()).saturating_mul(SAMPLE_COST);
             let visible = clip.bounds().map_or(pixmap.area(), |b| b.intersect(&pixmap.area()));
             if let Some(mut rows) = Rows::new(tiles, &spans, visible, cost, budget)? {
                 return pixmap.paint_image(&spans, ink, clip, 0, budget, |x, y| rows.texel(x, y));

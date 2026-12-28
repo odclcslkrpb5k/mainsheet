@@ -314,6 +314,16 @@ another; a link leads to the top of its page. A name that is known counts though
 links in the samples 299 lead somewhere; the last names a picture that is not there. Bookmarks that cannot be read are none: no page hangs
 on them. The reading order that a document may state (StoryFragments) is not used: the order of the markup is.
 
+**X5 so far (2026-12-28), without the owner's documents.** `corpus/xps.tsv` names the 550 files, `docs/accuracy/xps.txt` what becomes of each and
+how 357 pages compare with two readers. The 44 pages that are like neither were looked at one by one. That found a fault of ours: a picture
+squeezed one way was blurred the other way too, for it was halved by the stronger of the two. Now it is halved by the weaker, and averaged
+across and down by as much as each needs.
+
+First page, from the command to a finished image at 96 dpi, for the 190 ordinary files: 16 ms in the middle, 41 for three of four, 62 for
+nine of ten, 248 at worst (it was 17, 47, 76 and 296). A path that is filled, stroked and half opaque has a layer as large as itself and not
+as the page; a drawing that is shown once is drawn in its place and not as a picture first, which is sharper too; pictures without an opacity
+no longer pay for one. What is left at the far end is decoding: 20 megapixels on one page.
+
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,
 and the XPS viewer refuses such a file too, so that no file is two things.

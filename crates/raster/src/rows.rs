@@ -27,11 +27,19 @@ struct Shares {
 }
 
 impl Shares {
+    /// Whether that is one pixel, whole.
+    fn is_one(&self) -> bool {
+        matches!(self.all.as_slice(), [(_, share)] if *share >= 1.0)
+    }
+
     /// Works out those of the device's pixel `at`.
     fn set(&mut self, tiles: &Tiles<'_>, axis: Axis, (scale, place): (f64, f64), at: i32) {
         self.all.clear();
         self.sum = 0.0;
-        let count = tiles.samples();
+        let count = match axis {
+            Axis::Across => tiles.samples().0,
+            Axis::Down => tiles.samples().1,
+        };
         let step = 1.0 / f64::from(count);
         let share = crate::num::narrow(step);
         for i in (0..count).map(f64::from) {
@@ -39,12 +47,49 @@ impl Shares {
             let Some((first, second, part)) = tiles.between(axis, within) else { continue };
             self.sum += share;
             for (pixel, share) in [(first, share * (1.0 - part)), (second, share * part)] {
+                if share <= 0.0 {
+                    continue;
+                }
                 match self.all.iter_mut().find(|known| known.0 == pixel) {
                     Some(known) => known.1 += share,
                     None => self.all.push((pixel, share)),
                 }
             }
         }
+    }
+}
+
+/// The shares of all pixels of a row of the device, in one list.
+#[derive(Debug, Default)]
+struct Across {
+    all: Vec<Share>,
+    /// Of each pixel: where its shares end in that list, and [`Shares::sum`].
+    pixels: Vec<(usize, f32)>,
+    /// Each pixel shows one of the picture and no more, or nothing: then nothing has to be reckoned.
+    is_exact: bool,
+}
+
+impl Across {
+    fn of(tiles: &Tiles<'_>, how: (f64, f64), (from, to): (i32, i32)) -> Self {
+        let mut out = Self { is_exact: true, ..Self::default() };
+        let mut shares = Shares::default();
+        for x in from..to {
+            shares.set(tiles, Axis::Across, how, x);
+            out.is_exact &= shares.is_one() || shares.all.is_empty();
+            out.all.extend_from_slice(&shares.all);
+            out.pixels.push((out.all.len(), shares.sum));
+        }
+        out
+    }
+
+    /// The shares of each pixel, and how much of it there is a picture for.
+    fn each(&self) -> impl Iterator<Item = (&[Share], f32)> {
+        let mut from = 0usize;
+        self.pixels.iter().map(move |&(to, sum)| {
+            let shares = self.all.get(from..to).unwrap_or_default();
+            from = to;
+            (shares, sum)
+        })
     }
 }
 
@@ -65,7 +110,7 @@ pub(crate) struct Rows<'t> {
     /// How rows of the device go to those of the picture.
     down: (f64, f64),
     left: i32,
-    across: Vec<Shares>,
+    across: Across,
     /// Rows of the picture that were gone through: as many as one row of the device can need.
     known: Vec<Row>,
     /// The row of the device that `line` shows, and how many there were.
@@ -104,23 +149,18 @@ impl<'t> Rows<'t> {
             }
         }
         let width = u64::try_from(to.saturating_sub(from)).unwrap_or(0);
-        let samples = u64::from(tiles.samples());
+        let (wide, high) = tiles.samples();
         // Two pixels to a place, across and down.
-        let each = samples.saturating_mul(4).saturating_mul(PLACE_COST).saturating_add(FINISH_COST);
+        let places = u64::from(wide).saturating_add(high.into()).saturating_mul(2);
+        let each = places.saturating_mul(PLACE_COST).saturating_add(FINISH_COST);
         // (And once more for the places across.)
         let all = width.saturating_mul(lines.saturating_add(4)).saturating_mul(each);
         if pixels == 0 || all > pixels.saturating_mul(cost) {
             return Ok(None);
         }
         budget.spend(all)?;
-        let across = (from..to)
-            .map(|x| {
-                let mut shares = Shares::default();
-                shares.set(tiles, Axis::Across, across, x);
-                shares
-            })
-            .collect();
-        let rows = tiles.samples().saturating_mul(2);
+        let across = Across::of(tiles, across, (from, to));
+        let rows = high.saturating_mul(2);
         Ok(Some(Self {
             tiles,
             down,
@@ -153,8 +193,20 @@ impl<'t> Rows<'t> {
     fn make<const N: usize>(&mut self, y: i32) {
         self.count = self.count.saturating_add(1);
         self.shares.set(self.tiles, Axis::Down, self.down, y);
+        self.line.clear();
+        if self.across.is_exact
+            && self.shares.is_one()
+            && let Some(&(row, _)) = self.shares.all.first()
+        {
+            let row = self.tiles.picture().row::<N>(row);
+            self.line.extend(self.across.each().map(|(shares, _)| {
+                let pixel = shares.first().and_then(|&(at, _)| row.get(usize::try_from(at).ok()?));
+                pixel.map_or_else(Texel::default, |pixel| colour(pixel.map(f32::from), FULL))
+            }));
+            return;
+        }
         self.sums.clear();
-        self.sums.resize(self.across.len().saturating_mul(N), 0.0);
+        self.sums.resize(self.across.pixels.len().saturating_mul(N), 0.0);
         for &(number, share) in &self.shares.all {
             let place = match self.known.iter().position(|row| row.number == Some(number)) {
                 Some(place) => Some(place),
@@ -173,29 +225,29 @@ impl<'t> Rows<'t> {
                 *sum += share * sample;
             }
         }
-        self.line.clear();
         let down = self.shares.sum;
-        let pixels = self.sums.as_chunks::<N>().0.iter().zip(&self.across);
-        self.line.extend(pixels.map(|(pixel, across)| {
-            // One without an opacity is opaque where it is.
-            let there = FULL * across.sum * down;
-            plain(match *pixel.as_slice() {
-                [grey] => [grey, grey, grey, there],
-                [grey, opacity] => [grey, grey, grey, opacity],
-                [red, green, blue] => [red, green, blue, there],
-                [red, green, blue, opacity] => [red, green, blue, opacity],
-                _ => [0.0; 4],
-            })
-        }));
+        let pixels = self.sums.as_chunks::<N>().0.iter().zip(&self.across.pixels);
+        self.line.extend(pixels.map(|(pixel, (_, across))| colour(*pixel, FULL * across * down)));
     }
 }
 
+/// What a pixel of these samples shows; `there` is how opaque it is, if none of them says so.
+fn colour<const N: usize>(pixel: [f32; N], there: f32) -> Texel {
+    plain(match *pixel.as_slice() {
+        [grey] => [grey, grey, grey, there],
+        [grey, opacity] => [grey, grey, grey, opacity],
+        [red, green, blue] => [red, green, blue, there],
+        [red, green, blue, opacity] => [red, green, blue, opacity],
+        _ => [0.0; 4],
+    })
+}
+
 /// Averages a row of the picture for each pixel across.
-fn go_through<const N: usize>(row: &[[u8; N]], across: &[Shares], samples: &mut Vec<f32>) {
+fn go_through<const N: usize>(row: &[[u8; N]], across: &Across, samples: &mut Vec<f32>) {
     samples.clear();
-    for shares in across {
+    for (shares, _) in across.each() {
         let mut sums = [0.0f32; N];
-        for &(pixel, share) in &shares.all {
+        for &(pixel, share) in shares {
             let pixel = usize::try_from(pixel).unwrap_or(usize::MAX);
             for (sum, value) in sums.iter_mut().zip(row.get(pixel).copied().unwrap_or([0; N])) {
                 *sum += share * f32::from(value);

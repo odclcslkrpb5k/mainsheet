@@ -1075,7 +1075,7 @@ plant_xps_cluster_goes_on() {
 }
 plant_nib_reach_is_short() {
   # A stroke is taken to reach no further than its miters, though the corners of one cut off lie further out.
-  sed -i 's/self\.limit()\.hypot(1\.0)\.max(REACH)/self.limit().hypot(0.0).max(REACH)/' crates/raster/src/nib.rs
+  sed -i 's/{ self\.limit()\.hypot(1\.0) }/{ self.limit().hypot(0.0) }/' crates/raster/src/nib.rs
 }
 plant_xps_tiles_have_seams() {
   # Tiles drawn one by one have soft edges, through which the page shows.
@@ -1108,4 +1108,12 @@ plant_text_of_the_page_before() {
 plant_password_window_on_the_bus() {
   # The window that asks for a password connects to an input method, which is another program.
   sed -i 's/^const NO_INPUT_METHOD: &str = "none";$/const NO_INPUT_METHOD: \&str = "ibus";/' crates/viewer/src/ask.rs
+}
+plant_picture_squeezed_is_blurred() {
+  # A picture made smaller one way is made smaller the other way with it.
+  sed -i 's/(\*least >= enough || too_much(\*step))/(*least >= enough || *step >= enough || too_much(*step))/' crates/raster/src/brush.rs
+}
+plant_xps_layer_misses_the_stroke() {
+  # The layer a path is painted on has room for its filling only.
+  sed -i 's/^        for within in both {$/        for within in both.into_iter().take(1) {/' crates/xps-page/src/paint.rs
 }

@@ -1,0 +1,620 @@
+# XPS documents (corpus/xps.tsv) through the programs of commit after 2e5ce4c, 2026-12-28.
+#
+# 1. The 58 pages that Microsoft published with its own pictures of them, at 96 dpi. Two pictures are the same if no piece of
+#    touching pixels is off by more than 48 of 255 in 12 or more pixels, or by 24 in 40; and no block of 32 by 32 has 5 hundredths
+#    more ink or less. A pixel is off by how far it is from all that the other has there or one pixel around.
+#    54 are the same (MuPDF 1.27: 42, libgxps: 38). The others:
+#    ColorTransparency 1 differs pieces: 2, largest: 52, ink: -0.029, at: (471, 164)
+#    ColorTransparency 2 differs pieces: 2, largest: 52, ink: -0.029, at: (471, 164)
+#    RadialGradientBrush2 1 differs pieces: 1, largest: 43, ink: -0.009, at: (141, 149)
+#    TileMode_with_Glyphs 1 differs pieces: 0, largest: 8, ink: 0.063, at: (251, 762)
+#
+# 2. Pages of ordinary files, the first five of each, at 72 dpi against MuPDF and libgxps by the same measure:
+#    103 like MuPDF
+#    185 like both
+#    25 like libgxps
+#    44 like neither
+#    2 not drawn
+#    Those like neither were looked at one by one, each at the place of its largest fault. It is letters that others hint, their
+#    seams and stray lines, gradients where circles overlap, ink colours, miters, lines without width, and a brush without a
+#    size, which only Mainsheet draws as the standard has it.
+#
+# 3. What becomes of each file: a change here is one to look at. Most were made to break one rule, which their names say.
+#
+# Columns, tab-separated: file, what became of it.
+Aspose_Page_fo-002e84ac7c9f-input3.xps.sample	1 drawn [special-colour]
+Aspose_Page_fo-11d64cb4492d-Demo.xps.sample	1 drawn
+Aspose_Page_fo-17a075beb269-input1.xps.sample	3 drawn
+Aspose_Page_fo-1bf12daa70d2-input2.xps.sample	1 drawn
+Aspose_Page_fo-1e099ab76660-input1.xps.sample	3 drawn
+Aspose_Page_fo-20ee04ae50dd-input2.xps.sample	13 drawn
+Aspose_Page_fo-525aa9a28c46-input.xps.sample	1 drawn [special-colour]
+Aspose_Page_fo-60d1c362ba3f-input3.xps.sample	3 drawn
+Aspose_Page_fo-81dce285eb77-Sample3.xps.sample	33 drawn
+Aspose_Page_fo-83b33c9b4072-Aspose.xps.sample	1 drawn
+Aspose_Page_fo-a1010ec4e6a2-HorizontalGradient.xps.sample	1 drawn
+Aspose_Page_fo-dfb6c676a68d-mergedXPSfiles.xps.sample	5 drawn [special-colour]
+Aspose_Page_fo-f109e493857a-sample.xps.sample	3 drawn
+PyMuPDF-6dfde7e22f61-test_open2.xps.sample	1 drawn
+SampleXpsDocum-00d82e3a61ff-M3.8a.xps.sample	1 drawn
+SampleXpsDocum-01c8c9b49482-M2.14a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-0471f9650430-M2.41a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-0477fdcf4b83-M3.6a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-0667b61d2c1f-M6.4a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-06b88746e193-Clipping.xps.sample	2 drawn
+SampleXpsDocum-070d19423224-InvisibleObjects.xps.sample	1 drawn
+SampleXpsDocum-0785354ffb80-XPSTestFont_Rstrc_0x2.xps.sample	1 drawn
+SampleXpsDocum-07abb09c5b1b-Zip64NI_Thumbnail_02_out.xps.sample	1 drawn
+SampleXpsDocum-07bb604400ad-XPSTestFont_Install_Bitmap_NoSub_0x300.xps.sample	1 drawn
+SampleXpsDocum-090b3117f65c-M2.7b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-09ce3949d022-Zip64NI_60FixedPage_out.xps.sample	60 drawn
+SampleXpsDocum-0a22b3a9a4ec-M3.3a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-0ae80befc0ac-FullRun.xps.sample	12 drawn
+SampleXpsDocum-0d8fadaeee6e-M3.9a.xps.sample	1 drawn
+SampleXpsDocum-0f7ca2622b1c-M2.13a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-10797ec03ddd-pt_fds_d3.xps.sample	9 drawn
+SampleXpsDocum-10945f96c86b-M2.6b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-128200866afd-M2.7a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-12a600ece21d-M2.73b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-138c821495db-PRI019_WinHEC06.xps.sample	50 drawn
+SampleXpsDocum-14af36640ba3-ResourceDictionary.xps.sample	2 drawn
+SampleXpsDocum-14db17755ec4-M3.17b.xps.sample	1 drawn
+SampleXpsDocum-14fcd15d7cff-WPF_LinkDocSeq.xps.sample	4 drawn
+SampleXpsDocum-15ba7710f444-mb03.xps.sample	1 drawn
+SampleXpsDocum-1610df3d9d9a-ClusterMap.xps.sample	2 drawn
+SampleXpsDocum-16294259fd71-Shape.xps.sample	1 drawn
+SampleXpsDocum-1661f48da3b9-mb07.xps.sample	1 drawn
+SampleXpsDocum-1686e5c67db5-M2.13a.xps.sample	refused: this is not an XPS file
+SampleXpsDocum-16b93ad280db-M2.37a.xps.sample	1 drawn
+SampleXpsDocum-19444658b31b-ZipI_Thumbnail_02_out.xps.sample	1 drawn
+SampleXpsDocum-1a0e0c1f88b2-M1.1a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-1ab7f8e14b18-OneBitBWG4_TIFF.xps.sample	1 drawn
+SampleXpsDocum-1c4c24abad39-M1.10a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-1ca573ec97a8-M3.31a.xps.sample	1 drawn
+SampleXpsDocum-1dda9ea6f321-Office2007_font_samples_UNICODE.xps.sample	10 drawn
+SampleXpsDocum-1ea5de6bf634-Mitered.xps.sample	1 drawn
+SampleXpsDocum-1edfae8731ed-AlternateContent.xps.sample	1 drawn
+SampleXpsDocum-2045afb48c71-StartEndLineCaps.xps.sample	1 drawn
+SampleXpsDocum-25e38d0ecc33-M2.73a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-26dccf2a4ff9-WPF_BitmapsWithAlpha.xps.sample	1 drawn
+SampleXpsDocum-27e7bb301c44-pt_d2_d1p2.xps.sample	9 drawn
+SampleXpsDocum-280738f0b607-DoubleTransformation.xps.sample	1 drawn
+SampleXpsDocum-28e1801c38bf-Thumbnail.xps.sample	1 drawn
+SampleXpsDocum-2929ab1a6adf-Office2007_BULLETS.xps.sample	4 drawn
+SampleXpsDocum-2964eb65068c-printarea04.xps.sample	2 drawn
+SampleXpsDocum-2bd8de1cff65-Zip64I_60FixedPage_out.xps.sample	60 drawn
+SampleXpsDocum-2cba00d1c628-M3.26a.xps.sample	1 drawn
+SampleXpsDocum-2cdda7bdf3c6-M1.2a.xps.sample	refused: not this format
+SampleXpsDocum-2d333aa6c24a-M3.12a.xps.sample	1 drawn
+SampleXpsDocum-2de5044f33e3-PlgBlt.xps.sample	1 drawn
+SampleXpsDocum-2e05c06df0a5-pt_d2_d3.xps.sample	9 drawn
+SampleXpsDocum-2e3800780bd6-M5.4a.xps.sample	1 drawn [font-missing]
+SampleXpsDocum-2f12dc01a254-M2.50a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-31bbbbfb5137-XPSTestFont_Install_NoSub_0x100.xps.sample	1 drawn
+SampleXpsDocum-31d32761ca89-M2.56a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-322b549f6e5a-M3.7a.xps.sample	1 drawn
+SampleXpsDocum-3331b5d7f29e-M3.28a.xps.sample	1 drawn
+SampleXpsDocum-3379b075df07-M3.5a.xps.sample	1 drawn
+SampleXpsDocum-338081a3a0da-M3.11b.xps.sample	1 drawn
+SampleXpsDocum-33c6a31a72f6-XPSTestFont_Restrict_Bitmap_0x202.xps.sample	1 drawn
+SampleXpsDocum-348c95348af1-M1.7a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-34dc902abfa3-printarea02.xps.sample	2 drawn
+SampleXpsDocum-34fce43e5ee3-M12.2a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-3605e4175e70-Zip64I_2FixedDoc_All_out.xps.sample	4 drawn
+SampleXpsDocum-366420e0bdb2-ImagePixelFormats.xps.sample	24 drawn [image-missing, special-colour]
+SampleXpsDocum-36b6e74c9c20-Office2007_COLORS.xps.sample	1 drawn
+SampleXpsDocum-3879cec0e060-WPF_FONT_004_no_embed.xps.sample	1 drawn
+SampleXpsDocum-387a647a3796-RenderTransform_on_Strokes.xps.sample	1 drawn
+SampleXpsDocum-39cc6840a640-Office2007_excel_AngledText.xps.sample	1 drawn
+SampleXpsDocum-3a79d9eddf8a-M2.75a.xps.sample	1 drawn
+SampleXpsDocum-3bc8baaa0a44-mb01.xps.sample	1 drawn
+SampleXpsDocum-3cb0d36f9a22-Office2007_Powerpoint_Fills_Pattern.xps.sample	9 drawn
+SampleXpsDocum-3d4166dcb111-M3.32a.xps.sample	1 drawn
+SampleXpsDocum-3fa1e11acaf2-Office2007_EUROTEST.xps.sample	2 drawn
+SampleXpsDocum-4096d37981e1-RenderTransforms.xps.sample	1 drawn
+SampleXpsDocum-40ec472d554a-Office2007_RGB_PNG_ROTATED.xps.sample	2 drawn
+SampleXpsDocum-415d0ba7a8bd-M3.32b.xps.sample	1 drawn
+SampleXpsDocum-42b82e839331-M12.7a.xps.sample	1 drawn [image-missing]
+SampleXpsDocum-431510100cd3-M2.74a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-43fdafe5386b-AlphaBlend.xps.sample	1 drawn
+SampleXpsDocum-43fffa126324-Office2007_24COLOR.xps.sample	2 drawn
+SampleXpsDocum-440e6044d22f-Non_corresponding_page_sizes.xps.sample	2 drawn
+SampleXpsDocum-44753e465b64-M1.5a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-463e10778ca8-M2.30a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-472906bde3fb-WPF_base_content_not_paginated_to_fit_printticket.xps.sample	4 drawn
+SampleXpsDocum-47aad036735b-Outlook2007_Calendar.xps.sample	1 drawn
+SampleXpsDocum-47d1662f4705-M3.5a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-490b8e647f53-pt_fds_d1p2.xps.sample	9 drawn
+SampleXpsDocum-49436c660d07-M2.6b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-49b8d68ed03c-M2.76a.xps.sample	1 drawn
+SampleXpsDocum-4b21db15cd37-Xml_lang.xps.sample	1 drawn
+SampleXpsDocum-4ca80341d611-M2.49a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-4cba29895940-M2.75b.xps.sample	1 drawn
+SampleXpsDocum-4dd5a7aaf7b9-printarea03.xps.sample	2 drawn
+SampleXpsDocum-4de21446a168-M1.26a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-4ea91eb17758-M2.33a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-4f33045f1713-M1.1a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-4fd3aded74e4-Non_invertible_transform.xps.sample	1 drawn
+SampleXpsDocum-501bac568e73-NestedVB.xps.sample	1 drawn
+SampleXpsDocum-51452bc1014a-StyleSimulations.xps.sample	1 drawn
+SampleXpsDocum-52c46e2a3836-M1.6b.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-5501e1c75ad9-M3.9c.xps.sample	1 drawn
+SampleXpsDocum-5521df2e00d5-M3.10b.xps.sample	1 drawn
+SampleXpsDocum-5597b914dc3e-M5.7a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-55dc90ac6c29-MustUnderstand.xps.sample	1 drawn
+SampleXpsDocum-56c1115c0480-XPSTestFont_Restrict_NoSub_0x102.xps.sample	1 drawn
+SampleXpsDocum-56e98c07868a-CoreProperty2.xps.sample	1 drawn
+SampleXpsDocum-57fb0f0c2b90-M1.27a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-58bacd9f6fbc-WPF_ZTRANS_001_DIGITALLY_SIGNED.xps.sample	1 drawn
+SampleXpsDocum-5936a28ff2e6-CorbelPoster.xps.sample	1 drawn
+SampleXpsDocum-5a79875e3aa7-Office2007_Tables.xps.sample	6 drawn
+SampleXpsDocum-5adc51d4759c-M1.3a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-5e384434cd69-NamedColor.xps.sample	2 drawn [special-colour]
+SampleXpsDocum-5e93cf927a3f-M2.59a.xps.sample	1 drawn
+SampleXpsDocum-5ea93b5f343b-M2.10a.xps.sample	1 drawn
+SampleXpsDocum-5eed7f307ab6-M4.3a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-5f87825294c5-M1.17a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-61f26221d018-M2.44a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-636089e31f43-printarea10.xps.sample	2 drawn
+SampleXpsDocum-63e49468f060-0inDashArray.xps.sample	1 drawn
+SampleXpsDocum-640801e9b82a-M1.2a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-649a53bf2bc7-M1.26c.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-6504550876ab-IsSideWays_and_BidiLevel.xps.sample	1 drawn
+SampleXpsDocum-65dc496f5d72-XPSTestFont_Edit_0x8.xps.sample	1 drawn
+SampleXpsDocum-6630e1518d5f-WPF_MultiImage_FlowDoc_WhiteText.xps.sample	2 drawn
+SampleXpsDocum-663a2c174d36-M3.4b.xps.sample	1 drawn
+SampleXpsDocum-66c8e9a1ad32-WPF_ZTRANS_001.xps.sample	1 drawn
+SampleXpsDocum-67fe4e6a9c85-M6.2a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-687f5a16b779-M1.1b.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-69e77acf99ed-XPS_Examples.xps.sample	93 drawn
+SampleXpsDocum-69e93f500e0a-M2.43a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-6b2e3aff8347-M2.14a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-6b80bb58258c-M2.71a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-6ba99eafb413-o_print_ticket_content_not_paginated_to_fit_printticket.xps.sample	4 drawn
+SampleXpsDocum-6bc7f8056f09-M3.17a.xps.sample	1 drawn
+SampleXpsDocum-6d0ffb431c2c-RadialGradientBrush2.xps.sample	1 drawn
+SampleXpsDocum-6dcc5499c54c-mb09.xps.sample	1 drawn
+SampleXpsDocum-6e7060a7bb69-Office2007_Powerpoint_Drawing_Fills_Texture.xps.sample	11 drawn
+SampleXpsDocum-6ed35a21f187-FillingStrokes.xps.sample	1 drawn
+SampleXpsDocum-6f83c743b344-M2.27b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-70d84a03dc37-M3.16a.xps.sample	1 drawn
+SampleXpsDocum-7122ba85bf1c-printarea05.xps.sample	2 drawn
+SampleXpsDocum-72b4eab2e6c7-WPF_ZORDER_003.xps.sample	1 drawn
+SampleXpsDocum-76e893ee96b2-M6.8a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-77ab5de17d7f-M1.28a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-78a875d4ede0-M2.13b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-79f0da63c194-Relative_Commands_in_AbbrGeom.xps.sample	1 drawn
+SampleXpsDocum-7aa6850e2efa-M2.31a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-7ad82a4fbd54-M6.1a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-7b05c965d635-M12.5a.xps.sample	1 drawn
+SampleXpsDocum-7baad214476c-M1.2a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-7c53f9af033d-WPF_WMPhotoImage_RgbAlphaText.xps.sample	1 drawn [jpeg-xr]
+SampleXpsDocum-7cb299128112-M2.27a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-7e0adf36a476-ColorTransparency.xps.sample	2 drawn
+SampleXpsDocum-7e37810e14df-M3.25a.xps.sample	1 drawn
+SampleXpsDocum-80b623e604b2-M3.9b.xps.sample	1 drawn
+SampleXpsDocum-80cf266b9e1e-Office2007_word_ARTFILLGRADIENT.xps.sample	7 drawn
+SampleXpsDocum-80da05003f60-RadialGradientBrush.xps.sample	1 drawn
+SampleXpsDocum-80ec36d42cfc-pt_d1p2_d2p1.xps.sample	9 drawn
+SampleXpsDocum-82471bcfafa8-CambriaPoster.xps.sample	1 drawn
+SampleXpsDocum-8286bac91f23-ZipI_60FixedPage_out.xps.sample	60 drawn
+SampleXpsDocum-83eacafcdcbf-M4.1a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-84e5802617f7-printarea09.xps.sample	2 drawn
+SampleXpsDocum-871137126680-WPF_fontRaster.xps.sample	1 drawn
+SampleXpsDocum-8740788da1fa-M1.8a.xps.sample	1 drawn
+SampleXpsDocum-87f7c6e2ebc0-M2.24a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-8808d23564d8-Portrait_landscape.xps.sample	3 drawn
+SampleXpsDocum-8810f7bf02a0-M2.17a.xps.sample	1 drawn
+SampleXpsDocum-89aae0d3ee43-XPSTestFont_Edit_NoSub_0x108.xps.sample	1 drawn
+SampleXpsDocum-89c29ca4ce6e-M3.2a.xps.sample	1 drawn
+SampleXpsDocum-8b59a95b023f-M3.2a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-8ba989595dbf-e_print_ticket_content_not_paginated_to_fit_printticket.xps.sample	4 drawn
+SampleXpsDocum-8c0dd82bb9a7-M2.5b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-8c1452ef84e6-M2.48a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-8d7c36dba394-WindowsMediaPhoto.xps.sample	8 drawn [jpeg-xr]
+SampleXpsDocum-8ea14fa4d798-mb02.xps.sample	1 drawn [special-colour]
+SampleXpsDocum-8ec8b6548b8c-Canvas_Opacity.xps.sample	1 drawn
+SampleXpsDocum-8ede0bc9c62e-M2.71c.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-8efad1f77637-M2.20a.xps.sample	1 drawn
+SampleXpsDocum-8f2a6e9f77b2-M3.21b.xps.sample	1 drawn
+SampleXpsDocum-9162ca2b2c86-ZipNI_60FixedPage_out.xps.sample	60 drawn
+SampleXpsDocum-91b3bbd72150-XPSTestFont_Edit_Bitmap_0x208.xps.sample	1 drawn
+SampleXpsDocum-9226dd5dd73f-Zip64I_Thumbnail_02_out.xps.sample	1 drawn
+SampleXpsDocum-928a2e45c911-printarea06.xps.sample	2 drawn
+SampleXpsDocum-930ee2ac3283-Z_Order.xps.sample	1 drawn
+SampleXpsDocum-9415ba99708f-WPF_WMPhotoImage_CMYKText.xps.sample	1 drawn [jpeg-xr]
+SampleXpsDocum-94adb8287293-M2.18a.xps.sample	1 drawn [image-missing]
+SampleXpsDocum-959fa02d31ba-Windows_Vista_Product_Guide.xps.sample	200 drawn
+SampleXpsDocum-95c005046d60-Office2007_publisher_Kerning.xps.sample	2 drawn
+SampleXpsDocum-95f27410ee53-M12.3b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-960cf2de87e5-XPSTestFont_Edit_Bitmap_NoSub_0x308.xps.sample	1 drawn
+SampleXpsDocum-96da7b16f8fd-ZipNI_2FixedDoc_All_out.xps.sample	4 drawn
+SampleXpsDocum-985881464a46-M1.26b.xps.sample	1 drawn
+SampleXpsDocum-98aa69d9628a-Braces.xps.sample	1 drawn
+SampleXpsDocum-99bbdc82c757-M1.34a.xps.sample	1 drawn
+SampleXpsDocum-99e93195cccd-M6.6a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-9a1b8b074455-M1.2b.xps.sample	1 drawn
+SampleXpsDocum-9b27c52d7759-M5.4b.xps.sample	1 drawn
+SampleXpsDocum-9c266e8e6a8f-M2.42a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-9d218e45ad69-M3.11a.xps.sample	1 drawn
+SampleXpsDocum-9f01086cd382-M2.5a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-9fcd86714cac-mb04.xps.sample	1 drawn
+SampleXpsDocum-a083e5ffbd82-XPSTestFont_Restrict_Bitmap_NoSub_0x302.xps.sample	1 drawn
+SampleXpsDocum-a1297d9a0441-ZipI_2FixedDoc_All_out.xps.sample	4 drawn
+SampleXpsDocum-a19453b982f2-PNGplus.xps.sample	1 drawn
+SampleXpsDocum-a334fbc17f6a-M1.7c.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-a35c85e2da61-M2.35b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-a3ccf69969c8-M2.32a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-a40aefe97e76-Strokes.xps.sample	1 drawn
+SampleXpsDocum-a555d52e5c76-M2.55a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-a84193e082c5-M3.12b.xps.sample	1 drawn
+SampleXpsDocum-a8f71e2c1bf5-LinearGradient_SpreadMethod.xps.sample	1 drawn
+SampleXpsDocum-aa7d4ab53e8f-printarea07.xps.sample	2 drawn
+SampleXpsDocum-aefe96092fbd-StrokeDashOffset.xps.sample	1 drawn
+SampleXpsDocum-af81544c0758-M7.5a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-afcce3f5bd6a-ImageBrush.xps.sample	1 drawn
+SampleXpsDocum-b08ef976e178-CalibriPoster.xps.sample	1 drawn
+SampleXpsDocum-b3613e8a816e-M3.4a.xps.sample	1 drawn
+SampleXpsDocum-b6e605b6a183-SolidColorBrush.xps.sample	1 drawn
+SampleXpsDocum-b82b832a9a42-ConstantiaPoster.xps.sample	1 drawn
+SampleXpsDocum-b8553369ccc1-XPSTestFont_Install_0x0.xps.sample	1 drawn
+SampleXpsDocum-ba337e8f8a82-M2.6a.xps.sample	1 drawn [font-missing]
+SampleXpsDocum-bb673c1a91d3-M2.4b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-bbb1f15fc7c7-M2.36a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-bc06594194d2-WPF_GlyphsRadGradTransfTemplate.xps.sample	1 drawn
+SampleXpsDocum-bc4053b5023c-M1.11a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-bc8a1119a071-M6.2a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-bc9dad821f90-XPSTestFont_Install_Bitmap_0x200.xps.sample	1 drawn
+SampleXpsDocum-bd6044d05204-M6.3a.xps.sample	1 drawn [image-missing]
+SampleXpsDocum-bf8648667f5a-M7.2a.xps.sample	1 drawn
+SampleXpsDocum-c10bd095b04b-M3.13a.xps.sample	1 drawn
+SampleXpsDocum-c11ce49108b4-M1.20a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-c19355c71577-Zip64NI_2FixedDoc_All_out.xps.sample	4 drawn
+SampleXpsDocum-c4d8f96712a5-M2.36a.xps.sample	1 drawn
+SampleXpsDocum-c52d87792e2d-AlternateContent2.xps.sample	2 drawn
+SampleXpsDocum-c5b8c132d6aa-M2.18a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-c63c6a39030c-CandaraPoster.xps.sample	1 drawn
+SampleXpsDocum-c6cb64429751-mb08.xps.sample	1 drawn
+SampleXpsDocum-c70de54aeaff-Office2007_Excel_digit_formats.xps.sample	1 drawn
+SampleXpsDocum-c78d5b2dfa19-CaretStops.xps.sample	1 drawn
+SampleXpsDocum-c7c1f0ebfc3c-M1.18a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-c81c506c833c-CoreProperty1.xps.sample	1 drawn
+SampleXpsDocum-c8aec51c5827-M3.21a.xps.sample	1 drawn
+SampleXpsDocum-c9c5f84bd08c-M3.1b.xps.sample	1 drawn
+SampleXpsDocum-c9e7c1b12b47-ConsolasPoster.xps.sample	1 drawn
+SampleXpsDocum-cb10c96ab400-M6.7a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-cba0405ae4ba-M3.29a.xps.sample	1 drawn
+SampleXpsDocum-cbdc5f6aaf03-M3.10a.xps.sample	1 drawn
+SampleXpsDocum-cfb1490ecdc1-M3.18a.xps.sample	1 drawn
+SampleXpsDocum-d02ecae246ac-printarea08.xps.sample	2 drawn
+SampleXpsDocum-d14c1b974d54-WPF_colorTextPrint.xps.sample	1 drawn
+SampleXpsDocum-d1d15743be73-M2.35a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-d3c6fdcd45e8-M2.3c.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-d439e5e7b14f-WPF_WMPhotoImage_RGBText.xps.sample	1 drawn [jpeg-xr]
+SampleXpsDocum-d5052605daf3-M2.5a.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-d5befdc14720-M3.1a.xps.sample	1 drawn
+SampleXpsDocum-d5f338929bc1-VB_scaling.xps.sample	1 drawn
+SampleXpsDocum-d6a14baf1fc9-XPS_in_strokes.xps.sample	1 drawn
+SampleXpsDocum-d6ba6b17b241-M5.2a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-da9180a41dd9-TypeSamples.xps.sample	14 drawn
+SampleXpsDocum-db48e33ca139-M3.6b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-dc421e327a07-GradientStops.xps.sample	1 drawn
+SampleXpsDocum-dc89c89d0067-mb06.xps.sample	3 drawn
+SampleXpsDocum-dd5cd0519d92-M2.25a.xps.sample	1 drawn [image-missing]
+SampleXpsDocum-ded8bf7cd084-printarea01.xps.sample	2 drawn
+SampleXpsDocum-df62a327af19-WPF_GlyphsLinGradScaleTransfTemplate.xps.sample	1 drawn
+SampleXpsDocum-dfc3166c562d-NUp.xps.sample	3 drawn
+SampleXpsDocum-e164f4b3bdeb-Office2007_excel_table.xps.sample	1 drawn
+SampleXpsDocum-e377520991bc-ZipNI_Thumbnail_02_out.xps.sample	1 drawn
+SampleXpsDocum-e3d6291e708d-M2.52a.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-e58cb12d7c4e-M5.15a.xps.sample	1 drawn
+SampleXpsDocum-e5b12eceba48-M3.15a.xps.sample	1 drawn
+SampleXpsDocum-e6793fa90add-FontRenderingEmSize.xps.sample	1 drawn
+SampleXpsDocum-e7874eea1e53-M2.3b.xps.sample	refused: this is not an XPS file
+SampleXpsDocum-e9aaa850c3c1-Zero_radius.xps.sample	1 drawn
+SampleXpsDocum-eb09392acc43-Interleaved.xps.sample	1 drawn
+SampleXpsDocum-eb3afa446331-M3.6a.xps.sample	1 drawn
+SampleXpsDocum-eba6969e16d6-M3.14a.xps.sample	1 drawn
+SampleXpsDocum-ec686b6a45f6-Path.Data.xps.sample	1 drawn
+SampleXpsDocum-ec78a5d2af6d-pt_fds.xps.sample	9 drawn
+SampleXpsDocum-ed71a801bacd-TileMode_with_Glyphs.xps.sample	2 drawn
+SampleXpsDocum-f037b3ac5a07-M3.10c.xps.sample	1 drawn
+SampleXpsDocum-f2943d1ca794-M2.3a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-f2ace115629e-M4.3a.xps.sample	1 drawn
+SampleXpsDocum-f2b73d3e043f-M5.2b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-f2b8a759dd94-M3.31b.xps.sample	1 drawn
+SampleXpsDocum-f4e845c29862-M1.6a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-f55f30245933-Bezier.xps.sample	1 drawn
+SampleXpsDocum-f5e8f59c4bed-M2.71b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-f6d13be34368-Borderless_duplex.xps.sample	2 drawn
+SampleXpsDocum-fb040193e71a-M1.18b.xps.sample	0 drawn, 1 unreadable
+SampleXpsDocum-fb433d03ec90-M2.4a.xps.sample	refused: the file is damaged beyond repair
+SampleXpsDocum-fc39bd67e4bb-M2.5b.xps.sample	refused: the file could be read as another document too, and is not shown
+SampleXpsDocum-fc9d17160e6e-M2.24a.xps.sample	1 drawn
+SampleXpsDocum-fd0b35c5a362-Fill.xps.sample	1 drawn
+SampleXpsDocum-fd3bd983dcdc-XPS_and_Enterprises.xps.sample	1 drawn
+SampleXpsDocum-fe1199bbd4fe-Office2007_PATTFILL.xps.sample	1 drawn
+SampleXpsDocum-fe7f095dfdd9-Office2007_Page_direction.xps.sample	5 drawn
+SampleXpsDocum-fec7c61dbb83-M2.6a.xps.sample	refused: the file could be read as another document too, and is not shown
+WPF_Samples-6267a9ec32fe-spec_wiithstructure.xps.sample	2 drawn
+WPF_Samples-7f646d2d815e-spec_withoutstructure.xps.sample	2 drawn
+WPF_Samples-cf31b9ba1d2c-officeinhealthcare.xps.sample	6 drawn
+WPF_Samples-e735bc2730c6-chocolate.xps.sample	4 drawn
+Windows_driver-02743589a3c1-M2.72c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-08430b1466bf-M2.6b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-087cd081901e-M1.9a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-08a496fb9e66-M5.3c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-0a200078a529-M2.6a.oxps.sample	1 drawn [font-missing]
+Windows_driver-0a8e891f7f37-M1.6d.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-0d12cee3ef6e-M1.2b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-0ed1b3cf11fb-M1.1a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-0fe6eb0d5cd9-M2.39b.oxps.sample	1 drawn
+Windows_driver-1041ddb9a4e6-M3.13a.oxps.sample	1 drawn
+Windows_driver-1076f290ac03-M10.23a.oxps.sample	1 drawn
+Windows_driver-112daa16e366-M12.2a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-11b4b7e61b2f-M2.20a.oxps.sample	1 drawn
+Windows_driver-11e42bec5180-M6.6a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-129a6dccdb39-M2.17a.oxps.sample	1 drawn [image-missing]
+Windows_driver-1308d441239c-M3.5b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-142d47e5fd2b-M12.5c.oxps.sample	1 drawn
+Windows_driver-157b6420e0a2-M12.7a.oxps.sample	1 drawn
+Windows_driver-169cc638b737-M1.15a.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-16b3d69fb35a-M3.20b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-16b44c08fc54-M9.10b.oxps.sample	1 drawn
+Windows_driver-19deb0a2c44c-mb02.oxps.sample	1 drawn [special-colour]
+Windows_driver-1c11722653f8-M5.4b.oxps.sample	1 drawn
+Windows_driver-1ec6ee3235d5-M5.15a.oxps.sample	1 drawn
+Windows_driver-1f485f245967-M1.21a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-215e7ca9dd6b-M3.12b.oxps.sample	1 drawn
+Windows_driver-21b332f9a34b-M1.26a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-21c67abe4c5a-M1.3a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-244faea8ef1b-M1.26b.oxps.sample	1 drawn
+Windows_driver-2a42afe743a0-M7.2b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-2aec1cc1ec59-M2.5a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-2bf4625777db-M2.59a.oxps.sample	1 drawn
+Windows_driver-2dd573e7328c-M2.32a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-2e41fe26e665-M1.21b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-2ea8f30c5eae-M2.42b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-33369ebae3d2-M4.2a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-337d65f17764-M3.5a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-3461dda42258-M1.18b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-35563c5e026a-M1.20a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-382be484f599-M1.8a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-3841e652705f-M2.36a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-393f0c637253-M2.35a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-3a5db68be556-M6.3b.oxps.sample	1 drawn [image-missing]
+Windows_driver-3d35767cfa9e-M2.54a.oxps.sample	1 drawn [font-missing]
+Windows_driver-3e6aecf6ab28-M2.7a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-40b913d73186-M3.11b.oxps.sample	1 drawn
+Windows_driver-4142c539c9bd-M1.6c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-41704c4f6f26-M1.13b.oxps.sample	1 drawn
+Windows_driver-42428e2381f9-M2.70a.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-42a085e7c198-M1.30b.oxps.sample	1 drawn
+Windows_driver-43977c9e0c82-M2.44a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-46045897cfe2-M4.1b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-4755db0a848b-M1.18a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-476d4cc43dab-M3.20a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-47a4d0c80606-M2.71c.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-48e389112f7d-M2.7c.oxps.sample	1 drawn [image-missing]
+Windows_driver-4b2d5c9a34b0-M3.3a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-4be3ab9906aa-M1.28b.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-4c1d2374fc93-M2.50a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-4d03b3cfa996-M2.43b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-4da1ac614fca-M4.1a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-4e1540029784-M2.52a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-507c478093b0-M2.4a.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-51174a490f8d-M2.13b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-536c1f5042a9-M3.2a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-545fc14079c0-M2.72b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5472817c600b-M5.2b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5499aba494fa-M2.55a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5551d8ca6e68-mb03.oxps.sample	1 drawn
+Windows_driver-55b3fe2c3f97-M2.74c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-55ebfb8c15e2-M7.11a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-56eab3676e50-M2.73a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-58d6b4f956f9-M6.3a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5ae1b9e71051-M6.2b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5bcdd926c5c6-M1.8b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-5bff4ffe2012-M3.11a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5c253109c25b-M2.43a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-5e07eb45bd82-M2.14a.oxps.sample	1 drawn
+Windows_driver-5e4d0430cec4-M1.13a.oxps.sample	1 drawn
+Windows_driver-60ed7acb7aa8-M2.7b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-650ce8c2102b-M2.10a.oxps.sample	1 drawn
+Windows_driver-6793bbea73f2-M3.14a.oxps.sample	1 drawn
+Windows_driver-68914be783c7-M2.10b.oxps.sample	1 drawn
+Windows_driver-6b998edc228f-M2.59c.oxps.sample	1 drawn
+Windows_driver-6c377ae13342-M2.2c.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-6e38644522d3-M1.6b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-6e9038faca55-M1.28a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-6eb30f9586d4-M1.20b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-6f91c255225c-mb07.oxps.sample	1 drawn
+Windows_driver-6f971b364665-M1.14b.oxps.sample	1 drawn
+Windows_driver-6fd0a773c777-M7.6a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-70195d10f05a-M2.14b.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-70337a75413f-M2.4b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-71a5bc93ec98-M3.10a.oxps.sample	refused: this is not an XPS file
+Windows_driver-7242d72382d6-M8.14a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-73f7343bf201-M12.5a.oxps.sample	1 drawn
+Windows_driver-78eebcda86b5-M1.7a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-7995b51079ba-M2.48a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-7afdca4d2709-M1.14c.oxps.sample	1 drawn
+Windows_driver-7bda1d4b30d0-M3.9a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-7bdab610943f-M2.74a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-7bf67d60e9f5-M1.27a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-7ca8be70eb84-M6.5a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-7f618dd4ec1a-M2.7b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-7fd7f0c74973-M1.25a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-8307704cc14a-M1.2a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-83206e0e528d-M5.4a.oxps.sample	1 drawn [font-missing]
+Windows_driver-83538d091df7-M7.3a.oxps.sample	1 drawn
+Windows_driver-839ef2bb0445-M2.18a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-84e57804f494-M6.1b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-85281d501847-M2.36b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-854ca1473e25-M2.36a.oxps.sample	1 drawn
+Windows_driver-8601464dc7c3-M9.10a.oxps.sample	1 drawn
+Windows_driver-866b654b7a37-M2.59b.oxps.sample	1 drawn
+Windows_driver-87b758f45e04-M3.14a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-89b418596ab5-mb08.oxps.sample	1 drawn
+Windows_driver-89eabfb85781-M2.42a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-8bac6c10ae04-M2.8a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-8d0deeb5d579-mb09.oxps.sample	1 drawn
+Windows_driver-8f5c9694d726-M7.5a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-90bcbcc31508-M2.39a.oxps.sample	1 drawn
+Windows_driver-9663bd38e5bc-M2.49b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-96c58554ab58-M2.14a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-96e7be8a5c74-M3.12a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-99b80618d071-M1.30a.oxps.sample	1 drawn
+Windows_driver-9a5e33fff3f3-M2.75a.oxps.sample	1 drawn
+Windows_driver-9aa56b3ecd91-M2.13a.oxps.sample	refused: this is not an XPS file
+Windows_driver-9d5ddfe957ea-M2.49a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-9e972467d4ca-M2.41a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-a0a92406a7a2-M2.77b.oxps.sample	1 drawn
+Windows_driver-a0c86b9e95c5-M2.6b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-a2678b7bc07e-M12.3b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-a2ed0b85538d-M7.11b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-a44f66ac311c-M1.22a.oxps.sample	1 drawn
+Windows_driver-a6ad64d80913-M2.8c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-a6b8e98f033d-M2.6a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-a8da24ee0d4f-mb04.oxps.sample	1 drawn
+Windows_driver-ad2a0519fd5f-M12.5b.oxps.sample	1 drawn
+Windows_driver-ad3b87b50ec4-M2.41b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-ad910d3dbde3-M3.2b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-ae9bce10c710-M2.27b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-aed9982c3d19-M2.25a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-b0cbd9f99ab9-M5.3a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-b0dba64a8a41-M2.37a.oxps.sample	1 drawn
+Windows_driver-b1bc3b2c7328-M4.2b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-b1f01499f1dd-M6.2a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-b232064e746f-M2.3a.oxps.sample	refused: this is not an XPS file
+Windows_driver-b3e9bbbe741d-mb05.oxps.sample	1 drawn [special-colour]
+Windows_driver-b449001719bf-M2.4a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-b5a82d65ad50-M10.6a.oxps.sample	1 drawn
+Windows_driver-b7623de9986a-M3.6b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-b819012082a7-M2.75d.oxps.sample	1 drawn
+Windows_driver-b94bbd25d620-M2.33a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-b97b8b61876f-M2.5b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-b97fca227179-M2.39c.oxps.sample	1 drawn [font-missing]
+Windows_driver-bd0fa5e40b14-M2.73b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-bdd7f15da478-M1.2a.oxps.sample	1 drawn
+Windows_driver-bec4a5560d28-M2.56a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-c12ec7ab9e61-M1.2c.oxps.sample	1 drawn
+Windows_driver-c1eb8c3b8f3c-M2.81.oxps.sample	1 drawn
+Windows_driver-c57dcd035ddc-mb01.oxps.sample	1 drawn
+Windows_driver-c66ac572f95a-M2.3c.oxps.sample	refused: the file is damaged beyond repair
+Windows_driver-cb1ab5d633a3-M4.1c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cb6b7449d58b-M5.2c.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cbb56ab0b991-M5.2a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cbb6195d73d0-M2.31a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cbe58199e4e9-mb06.oxps.sample	3 drawn
+Windows_driver-cd51f934307d-M1.10a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-cd843f587d48-M2.77a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-cd9824f2d50e-M2.75b.oxps.sample	1 drawn
+Windows_driver-ce6428c2af84-M2.74b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cec898850966-M2.27a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-cf4a056e7bbd-M10.6b.oxps.sample	1 drawn
+Windows_driver-cfed03569578-M2.75c.oxps.sample	1 drawn
+Windows_driver-d0f458f0c9e2-M1.14a.oxps.sample	1 drawn
+Windows_driver-d18de905958a-M1.11a.oxps.sample	2 drawn [image-missing]
+Windows_driver-d1cb7a76a4df-M2.5b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-d3c3d67f0108-Vector1.xps.sample	refused: not this format
+Windows_driver-d3e1916951cf-M2.35a.oxps.sample	1 drawn [jpeg-xr]
+Windows_driver-d76ab70b30b4-M2.6c.oxps.sample	1 drawn [font-missing]
+Windows_driver-d88a638bed56-M2.76a.oxps.sample	1 drawn
+Windows_driver-d9862f1b3733-M1.27b.oxps.sample	refused: this is not an XPS file
+Windows_driver-d9e0d0f8d979-M1.17a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-d9e774094b88-M1.1a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-dd4dabdb3821-M6.6b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-dd6ea8fc9ceb-M2.10a.oxps.sample	1 drawn
+Windows_driver-dd90e384bdc0-M2.71b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-deb8ec0df421-M1.5a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-dfc5a2da20e5-M5.3b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e047e9f30df6-M2.8b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e0693fdb4cb2-M1.17b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-e1e44de29cdd-M5.7a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e1f279cfa18c-M2.3b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-e2655d9f7fd1-M1.2a.oxps.sample	refused: not this format
+Windows_driver-e26d99eefb82-M6.5b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e307260a2867-M4.3a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e584cfb420da-M1.6a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-e77d80631bfb-M2.82.oxps.sample	1 drawn
+Windows_driver-e92d100eda90-M2.72a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-e969fe7a2546-M2.2a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-e971eda751fa-M2.30a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-eb4cdc927b95-M2.18a.oxps.sample	1 drawn [image-missing]
+Windows_driver-ee27c222a0bf-M2.5a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-ef6dd8e6c33a-M6.4a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-f010b39d7b36-M2.80.oxps.sample	1 drawn
+Windows_driver-f08732f59c19-M2.17a.oxps.sample	1 drawn
+Windows_driver-f178a627b05e-M2.24a.oxps.sample	1 drawn
+Windows_driver-f17c1bdca6d0-M6.1a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-f226788a2fbc-M1.8c.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-f8d4921cbefb-M7.2a.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-fa47f35ff696-M12.3a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-faf206855350-M3.6a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-fb135e0f5dce-M6.4b.oxps.sample	0 drawn, 1 unreadable
+Windows_driver-fc1801ec3f39-M2.2b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-fc19cc0170de-M2.7a.oxps.sample	1 drawn [image-missing]
+Windows_driver-fc6367a4683f-M1.7b.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-fd2660ca1d21-M1.12a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-fd81d8fa2838-M2.71a.oxps.sample	refused: the file could be read as another document too, and is not shown
+Windows_driver-ff0709006888-M1.10b.oxps.sample	0 drawn, 1 unreadable
+evince-013ea5a7d80d-test_links.xps.sample	2 drawn
+evince-43bf72b6867a-shapes.xps.sample	2 drawn
+file_tests-7f3068584584-presentation.xps.sample	3 drawn
+ghostpdl-685143e809d9-tiger.xps.sample	1 drawn
+ghostpdl-cbe7075c8d1e-colorcirc.xps.sample	1 drawn
+ghostpdl-e9148cbe5af9-tiger.xps.sample	1 drawn
+tika-012724092977-testXPS_various.xps.sample	1 drawn
+tika-4aa76e5d254b-testXPSWithDataDescriptor2.xps.sample	1 drawn
+tika-753adec1e32f-testXLSX.xps.sample	1 drawn
+tika-b2813d3f6494-testPPT.xps.sample	3 drawn
+tika-d885c51b09f4-testXPSWithDataDescriptor.xps.sample	1 drawn
+tika-ea231016f062-test_text.xps.sample	1 drawn
+wpf-bee1bb532621-Invalid_1.xps.sample	refused: not this format
+#
+# Pages like neither MuPDF nor libgxps: file, page, faults.
+Aspose_Page_fo-002e84ac7c9f-input3.xps.sample	1	pieces: 147, largest: 7755, ink: -0.099
+SampleXpsDocum-138c821495db-PRI019_WinHEC06.xps.sample	1	pieces: 4, largest: 14, ink: 0.013
+SampleXpsDocum-138c821495db-PRI019_WinHEC06.xps.sample	2	pieces: 1, largest: 17, ink: 0.013
+SampleXpsDocum-138c821495db-PRI019_WinHEC06.xps.sample	4	pieces: 4, largest: 14, ink: 0.016
+SampleXpsDocum-15ba7710f444-mb03.xps.sample	1	pieces: 64, largest: 86, ink: -0.038
+SampleXpsDocum-1661f48da3b9-mb07.xps.sample	1	pieces: 1, largest: 24, ink: 0.05
+Aspose_Page_fo-17a075beb269-input1.xps.sample	3	pieces: 7, largest: 263, ink: -0.017
+Aspose_Page_fo-1bf12daa70d2-input2.xps.sample	1	pieces: 64, largest: 86, ink: -0.038
+SampleXpsDocum-1ea5de6bf634-Mitered.xps.sample	1	pieces: 4, largest: 1099, ink: -0.316
+SampleXpsDocum-366420e0bdb2-ImagePixelFormats.xps.sample	1	pieces: 22, largest: 759, ink: 0.136
+SampleXpsDocum-36b6e74c9c20-Office2007_COLORS.xps.sample	1	pieces: 4, largest: 122, ink: 0.018
+SampleXpsDocum-3cb0d36f9a22-Office2007_Powerpoint_Fills_Pattern.xps.sample	4	pieces: 11, largest: 41, ink: 0.011
+SampleXpsDocum-4096d37981e1-RenderTransforms.xps.sample	1	pieces: 27, largest: 75, ink: 0.013
+SampleXpsDocum-47aad036735b-Outlook2007_Calendar.xps.sample	1	pieces: 7, largest: 330, ink: 0.046
+Aspose_Page_fo-525aa9a28c46-input.xps.sample	1	pieces: 147, largest: 7755, ink: -0.098
+SampleXpsDocum-5a79875e3aa7-Office2007_Tables.xps.sample	1	pieces: 36, largest: 104, ink: 0.098
+SampleXpsDocum-5a79875e3aa7-Office2007_Tables.xps.sample	2	pieces: 37, largest: 199, ink: 0.051
+SampleXpsDocum-5a79875e3aa7-Office2007_Tables.xps.sample	3	pieces: 24, largest: 96, ink: 0.062
+SampleXpsDocum-5a79875e3aa7-Office2007_Tables.xps.sample	4	pieces: 33, largest: 182, ink: 0.054
+SampleXpsDocum-5e384434cd69-NamedColor.xps.sample	1	pieces: 10, largest: 22500, ink: -0.153
+WPF_Samples-6267a9ec32fe-spec_wiithstructure.xps.sample	2	pieces: 6, largest: 8215, ink: 0.632
+SampleXpsDocum-6504550876ab-IsSideWays_and_BidiLevel.xps.sample	1	pieces: 3, largest: 18, ink: -0.007
+SampleXpsDocum-6d0ffb431c2c-RadialGradientBrush2.xps.sample	1	pieces: 15, largest: 11461, ink: 0.01
+SampleXpsDocum-6dcc5499c54c-mb09.xps.sample	1	pieces: 4, largest: 147, ink: -0.024
+SampleXpsDocum-7122ba85bf1c-printarea05.xps.sample	2	pieces: 7, largest: 123, ink: -0.005
+SampleXpsDocum-72b4eab2e6c7-WPF_ZORDER_003.xps.sample	1	pieces: 1, largest: 26, ink: 0.003
+WPF_Samples-7f646d2d815e-spec_withoutstructure.xps.sample	2	pieces: 6, largest: 8215, ink: 0.632
+SampleXpsDocum-80da05003f60-RadialGradientBrush.xps.sample	1	pieces: 50, largest: 3115, ink: -0.117
+Aspose_Page_fo-81dce285eb77-Sample3.xps.sample	3	pieces: 2, largest: 16, ink: 0.013
+Aspose_Page_fo-81dce285eb77-Sample3.xps.sample	5	pieces: 1, largest: 338, ink: 0.005
+SampleXpsDocum-84e5802617f7-printarea09.xps.sample	2	pieces: 5, largest: 82, ink: 0.005
+SampleXpsDocum-8ea14fa4d798-mb02.xps.sample	1	pieces: 6, largest: 8476, ink: 0.183
+SampleXpsDocum-930ee2ac3283-Z_Order.xps.sample	1	pieces: 5, largest: 591, ink: 0.005
+SampleXpsDocum-afcce3f5bd6a-ImageBrush.xps.sample	1	pieces: 15, largest: 143, ink: -0.018
+SampleXpsDocum-b82b832a9a42-ConstantiaPoster.xps.sample	1	pieces: 9, largest: 97, ink: -0.063
+SampleXpsDocum-bc06594194d2-WPF_GlyphsRadGradTransfTemplate.xps.sample	1	pieces: 14, largest: 83, ink: -0.032
+WPF_Samples-cf31b9ba1d2c-officeinhealthcare.xps.sample	4	pieces: 3, largest: 284, ink: 0.02
+WPF_Samples-cf31b9ba1d2c-officeinhealthcare.xps.sample	5	pieces: 8, largest: 756, ink: 0.011
+SampleXpsDocum-d02ecae246ac-printarea08.xps.sample	1	pieces: 7, largest: 146, ink: 0.005
+SampleXpsDocum-d6a14baf1fc9-XPS_in_strokes.xps.sample	1	pieces: 4, largest: 2170, ink: -0.352
+SampleXpsDocum-df62a327af19-WPF_GlyphsLinGradScaleTransfTemplate.xps.sample	1	pieces: 50, largest: 48, ink: -0.015
+Aspose_Page_fo-dfb6c676a68d-mergedXPSfiles.xps.sample	1	pieces: 147, largest: 7755, ink: -0.098
+SampleXpsDocum-fd0b35c5a362-Fill.xps.sample	1	pieces: 4, largest: 19, ink: 0.029
+SampleXpsDocum-fd3bd983dcdc-XPS_and_Enterprises.xps.sample	1	pieces: 2, largest: 22, ink: 0.018

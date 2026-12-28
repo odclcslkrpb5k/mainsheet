@@ -172,7 +172,11 @@ impl<'p> Painter<'p, '_> {
         if is_one || (place.mask.is_none() && place.opacity >= 1.0) {
             return self.draw(node, element, &place);
         }
-        let area = visible_area(&self.pixmap, &Inside::Clip, &place.clip, &mut self.budget)?;
+        let area = if element == Element::Path {
+            self.around(node, &place)?
+        } else {
+            visible_area(&self.pixmap, &Inside::Clip, &place.clip, &mut self.budget)?
+        };
         let Some(area) = area else { return Ok(()) };
         let (place, held) = match place.mask {
             None => (place, 0),
@@ -185,6 +189,25 @@ impl<'p> Painter<'p, '_> {
         self.apart(area, &place, |painter, place| painter.draw(node, element, place))?;
         self.give_back(held);
         Ok(())
+    }
+
+    /// The part of the page that a path can touch, filled and stroked: a small one needs no layer as large as the page.
+    fn around(&mut self, node: NodeId, place: &Place<'_>) -> Result<Option<Area>, Error> {
+        let tree = self.tree;
+        let Some(data) = tree.value(node, Attribute::Data) else { return Ok(None) };
+        let shape = Shape::of(tree, data, &mut self.budget)?;
+        let (nib, parts) = (nib(tree, node), shape.stretches());
+        let both = [
+            Within::Fill { path: &shape.fill, ctm: &place.ctm, rule: shape.rule },
+            Within::Stroke { parts: &parts, ctm: &place.ctm, nib: &nib },
+        ];
+        let mut all: Option<Area> = None;
+        for within in both {
+            if let Some(area) = within.area(&self.pixmap, &place.clip, &mut self.budget)? {
+                all = Some(all.map_or(area, |all| all.with(&area)));
+            }
+        }
+        Ok(all)
     }
 
     /// Lets `draw` paint on a layer of its own, which is then laid on the page through the place's clip and opacity.
@@ -464,7 +487,9 @@ impl<'p> Painter<'p, '_> {
         let (width, height) = (brushes::whole(sides.0 * fine), brushes::whole(sides.1 * fine));
         let needed = u64::from(width).saturating_mul(height.into());
         let most = shown.saturating_mul(LARGER);
-        if needed <= if fine > 1.0 { most.saturating_mul(FINER_PIXELS) } else { most } {
+        // One that is shown once is drawn in its place: sharper than any picture of it, and sooner.
+        let is_once = tiling.repeat == Repeat::None;
+        if !is_once && needed <= if fine > 1.0 { most.saturating_mul(FINER_PIXELS) } else { most } {
             let taken = self.take_layer(needed, DRAWING_BYTES)?;
             let layer = Pixmap::transparent(width, height).ok_or(Error::OutOfMemory)?;
             let page = std::mem::replace(&mut self.pixmap, layer);
@@ -548,11 +573,7 @@ impl<'p> Painter<'p, '_> {
                     Place { ctm: *ctm, clip: clip.clone(), opacity: opacity * faint, mask: *mask };
                 place = &fainter;
             }
-            let parts: Vec<_> = shape
-                .strokes
-                .iter()
-                .map(|part| Stretch { path: &part.path, starts: part.starts, ends: part.ends })
-                .collect();
+            let parts = shape.stretches();
             self.brushed(
                 value,
                 &Within::Stroke { parts: &parts, ctm: &place.ctm, nib: &nib },
