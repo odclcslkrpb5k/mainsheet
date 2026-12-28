@@ -957,5 +957,5 @@ plant_ps_no_room_no_word() {
   sed -i 's/^        self\.is_full |= needed > self\.paper\.room();$/        self.is_full |= needed > self.paper.room().saturating_mul(1 << 20);/' crates/ps-page/src/lib.rs
 }
 plant_ps_pattern_takes_anothers_drawing() {
-  sed -i 's/= self\.patterns\.get_mut(number)\.and_then(Rc::get_mut) {/= self.patterns.last_mut().and_then(Rc::get_mut) {/' crates/ps-lang/src/graphics.rs
+  sed -i 's/= self\.patterns\.get_mut(number)\.and_then(Rc::get_mut) {/= self.patterns.get_mut(number ^ 1).and_then(Rc::get_mut) {/' crates/ps-lang/src/graphics.rs
 }
