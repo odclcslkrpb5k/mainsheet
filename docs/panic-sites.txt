@@ -32,6 +32,10 @@
 # least 1. `round` and `sort_unstable`: of floats that are finite, and of pairs of integers. Rows: lists as long as a row of the device,
 # and as the samples of a pixel.
 #
+# Reviewed 2026-12-28, the text of pages in a crate of its own, and links and bookmarks of XPS: what mainsheet-text has it had in the PDF
+# crates. Lists grow by what was charged: names and bookmarks through `push`; `format!` and `unescaped` copy one name or reference, as
+# long as it is in memory. Sorts: of names, numbers and pairs of both. A count of pages from 0u32 ends with the list, at 100,000.
+#
 # Reviewed 2026-12-27, PostScript's language: handle_error, a failed allocation. The program's memory is set aside
 # fallibly at the start and never grows; what files hold is counted, 64 MiB together; operands, names and frames have
 # limits far below the runner's own memory. The page writer: handle_error too, for a drawing that goes to the paper in
@@ -476,8 +480,6 @@ mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::rea
 mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
 mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::index::slice_index_fail (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-pdf-interp: <mainsheet_font::truetype::Font<alloc::vec::Vec<u8>>>::read_names -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::collect)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::finding::PageText>::nearest -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
-mainsheet-pdf-interp: <mainsheet_pdf_interp::finding::PageText>::of -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_composite -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: <mainsheet_pdf_interp::fonts::LoadedFont>::load_type3 -> core::option::unwrap_failed (through <alloc::collections::btree::map::Iter as core::iter::traits::iterator::Iterator>::next)
@@ -648,6 +650,7 @@ mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::StandIn>::far -> core::pan
 mainsheet-pdf-interp: <mainsheet_pdf_interp::standin::StandIn>::wide -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
 mainsheet-pdf-interp: <mainsheet_pdf_syntax::object::Ref as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<<mainsheet_pdf_syntax::object::Ref as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general_with_scratch)
 mainsheet-pdf-interp: mainsheet_pdf_interp::exercise::exercise_shading -> core::option::expect_failed (through <str>::repeat)
+mainsheet-pdf-interp: mainsheet_pdf_interp::finding::page_text -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::once::<mainsheet_cmap::map::CMap, <mainsheet_pdf_interp::fonts::Programs>::cmap::{closure#0}> -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::once::<mainsheet_cmap::map::CMap, <mainsheet_pdf_interp::fonts::Programs>::cmap::{closure#0}> -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::fonts::once::<mainsheet_cmap::map::CMap, <mainsheet_pdf_interp::fonts::Programs>::cmap::{closure#0}> -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -678,8 +681,6 @@ mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::un
 mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::panicking::panic (through <alloc::collections::btree::set::BTreeSet>::insert)
 mainsheet-pdf-interp: mainsheet_pdf_interp::outline::outline -> core::slice::index::slice_index_fail (through <alloc::collections::btree::set::BTreeSet>::insert)
-mainsheet-pdf-render: <mainsheet_pdf_render::reading::Reading>::needle -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
-mainsheet-pdf-render: <mainsheet_pdf_render::reading::Reading>::show -> alloc::raw_vec::handle_error (through <str as alloc::borrow::ToOwned>::clone_into)
 mainsheet-pdf-render: mainsheet_pdf_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-pdf-syntax: <(mainsheet_pdf_syntax::object::Name, mainsheet_pdf_syntax::object::Object) as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
 mainsheet-pdf-syntax: <mainsheet_pdf_syntax::content::Content>::inline_image -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
@@ -1369,6 +1370,7 @@ mainsheet-sandbox: mainsheet_sandbox::lockdown::prepare_panics::{closure#1} -> c
 mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-sandbox: mainsheet_sandbox::lockdown::seccomp_of::{closure#0}::{closure#1} -> alloc::raw_vec::handle_error (through <str as alloc::borrow::ToOwned>::to_owned)
 mainsheet-sandbox: mainsheet_sandbox::sys::give_descriptor -> alloc::alloc::handle_alloc_error (through <std::process::Command as std::os::unix::process::CommandExt>::pre_exec)
+mainsheet-text: <mainsheet_text::page::PageText>::nearest -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
 mainsheet-xps-page: <mainsheet_font::cff::Font<alloc::rc::Rc<[u8]>>>::glyph_names -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-xps-page: <mainsheet_font::cff::Font<alloc::rc::Rc<[u8]>>>::glyph_names -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-xps-page: <mainsheet_font::cff::Font<alloc::rc::Rc<[u8]>>>::glyph_names -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -1398,17 +1400,26 @@ mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panic
 mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-xps-page: <mainsheet_xps_page::shapes::Shape>::strokes_of -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
 mainsheet-xps-page: mainsheet_xps_page::pictures::png::{closure#1} -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
+mainsheet-xps-render: <mainsheet_xps_render::Session>::bookmark -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-xps-render: mainsheet_xps_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-xps-syntax: <(mainsheet_xps_syntax::package::PartId, (u32, u32)) as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<(mainsheet_xps_syntax::package::PartId, (u32, u32)) as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-xps-syntax: <(mainsheet_xps_syntax::package::PartId, u32) as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<(mainsheet_xps_syntax::package::PartId, u32) as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_network)
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<(&[u8], u32, bool, mainsheet_zip::Entry)>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<(mainsheet_xps_syntax::package::PartId, (u32, u32))>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<(mainsheet_xps_syntax::package::PartId, u32)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<core::option::Option<mainsheet_xps_syntax::package::PartId>>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::markup::Level>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::markup::Said>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::navigate::Bookmark>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::package::Part>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <alloc::raw_vec::RawVec<mainsheet_xps_syntax::package::PartId>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::attributes -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::name -> <alloc::vec::Vec<_, _>>::insert_mut::assert_failed (through <alloc::vec::Vec>::insert)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Builder>::name -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::markup::Tree>::add_text -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Package>::bookmarks_of -> alloc::raw_vec::handle_error (through alloc::fmt::format)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Package>::places -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::zip::Zip as core::iter::traits::iterator::Iterator>::next)
+mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Package>::places -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(alloc::string::String, u32)]>::sort_unstable)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Package>::read -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::package::Part as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_xps_syntax::package::Part]>::sort_unstable_by<mainsheet_xps_syntax::package::parts::{closure#3}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
 mainsheet-xps-syntax: <mainsheet_xps_syntax::package::PartId as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<mainsheet_xps_syntax::package::PartId as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_network)
@@ -1418,6 +1429,7 @@ mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> alloc::raw_vec::ha
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> core::panicking::panic (through <alloc::string::String>::truncate)
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::resolve -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-xps-syntax: mainsheet_xps_syntax::names::write_part -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-xps-syntax: mainsheet_xps_syntax::navigate::unescaped -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::owned -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::parts -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(&[u8], u32, bool, mainsheet_zip::Entry)]>::sort_unstable_by)
 mainsheet-xps-syntax: mainsheet_xps_syntax::package::sort_and_check -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(alloc::string::String, mainsheet_xps_syntax::package::Kind)]>::sort_unstable_by)

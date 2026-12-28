@@ -306,17 +306,13 @@ pages of ordinary files 313 are like MuPDF or libgxps. A file of 96 pictures in 
 look, has three that differ: TIFFs of ink with an opacity (2), whose opacity our decoder does not give yet, and one of Huffman data that its
 author calls special. MuPDF puts a grey profile on samples already multiplied by their opacity, and is wrong on the same file.
 
-**The second outsider's review (2026-12-28), before the first release**, with a harness and the task to break its promises: 18 findings, 17
-proved by running. All are mended but one, which the standard asks for (M11.2: what a matrix presses flat is left out). The weightiest: glyphs that
-a font has not vanished without a word; brushes pressed flat painted nothing, where §18.7.1 wants the colour of all of them; a resource of
-many points used often was read again each time for free (5.5 s from 10 KB), and is now paid for by the length of its text wherever it is
-looked at; a cluster of four thousand million letters ended the helper; layers had no share of the memory, and have now. **One of them made
-a real document right**: a Microsoft paper has a brush whose part of the picture has no size, for which MuPDF paints a figure's label black
-and libgxps leaves the figure out. The worst page that was made now ends after 3 seconds, and none takes more than 600 MB.
-
-**Published attacks.** Three files that others published against readers of XPS (a working exploit of MuPDF 1.3, two crashes of libgxps) are in
-the hostile set, and eight families are written again from their descriptions as tests, up to those of December 2026. All are refused, or
-drawn as if nothing were the matter.
+**X4 as built (2026-12-28).** `mainsheet-text` holds what makes words and lines of letters, and what a helper remembers to answer about
+them; it was taken out of the PDF crates with their tests unchanged. An XPS page is gone through once for its letters and its links: letters
+stand where they are drawn, a cluster shares its glyphs' width, and drawings within brushes are left out. Of links over each other the topmost
+counts (M9.2). Names are looked up in the lists of the documents (M9.5) and page numbers count all documents (M9.8), so no page is read to find
+another; a link leads to the top of its page. A name that is known counts though the folder before it is wrong, as MuPDF has it. Of the 300
+links in the samples 299 lead somewhere; the last names a picture that is not there. Bookmarks that cannot be read are none: no page hangs
+on them. The reading order that a document may state (StoryFragments) is not used: the order of the markup is.
 
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,

@@ -45,7 +45,7 @@ mod strings;
 
 pub use exercise::{exercise_shading, exercise_tiling, exercise_transparency};
 pub use features::{Feature, Features};
-pub use finding::{Bounds, PageText, Unit};
+pub use finding::{page_text, page_text_switched};
 pub use interp::{
     Options, RenderError, Rendered, Viewport, page_extent, render_page, render_switched,
 };

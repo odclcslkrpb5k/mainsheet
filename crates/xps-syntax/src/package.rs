@@ -11,13 +11,13 @@ use std::cmp::Ordering;
 /// The most pages of a file. The most seen in an ordinary one is 299.
 const MAX_PAGES: usize = 100_000;
 /// The most bytes of a part that says what the others are. The largest seen has some 100 KB.
-const MAX_LIST: usize = 16 << 20;
+pub(crate) const MAX_LIST: usize = 16 << 20;
 /// The most bytes of the markup of a page, or of a dictionary: what a page may have altogether.
 const MAX_MARKUP: usize = crate::markup::MAX_MARKUP;
 /// Units of work for each byte of such a part, besides the XML reader's own.
-const BYTE_WORK: u64 = 8;
+pub(crate) const BYTE_WORK: u64 = 8;
 /// Units of work for a part, a type or a relationship: put in order, and compared.
-const PART_WORK: u64 = 400;
+pub(crate) const PART_WORK: u64 = 400;
 /// Units of work for each letter of a name that is looked for among all parts.
 const FIND_WORK: u64 = 20;
 /// The most letters of the end of a type that are looked at: the longest that is known has 69.
@@ -25,7 +25,8 @@ const MAX_TYPE: usize = 100;
 
 /// The namespaces of `[Content_Types].xml` and of relationships.
 const TYPES: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
-const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+pub(crate) const RELATIONSHIPS: &str =
+    "http://schemas.openxmlformats.org/package/2006/relationships";
 /// What the name of the relationship to the start part has behind its dialect's.
 const START: &str = "/fixedrepresentation";
 
@@ -115,6 +116,8 @@ pub struct Package<'a> {
     pieces: Vec<Entry<'a>>,
     /// Each page's part; `None` if there is none of that name.
     pages: Vec<Option<PartId>>,
+    /// The documents, each with the number of its first page, counted from 0.
+    documents: Vec<(PartId, u32)>,
 }
 
 /// A part's name, which of its pieces this is, and whether it is the last.
@@ -217,7 +220,7 @@ fn look_up(list: &Listed, name: &[u8]) -> Option<Kind> {
 }
 
 /// The elements of a small part that has one element and simple ones in it, each given to `each`.
-fn read_list(
+pub(crate) fn read_list(
     data: &[u8],
     (namespace, root, known): (&str, &str, &[&str]),
     meter: &mut Meter,
@@ -263,11 +266,11 @@ fn read_list(
     result
 }
 
-fn attribute<'r>(start: &Start<'r, '_>, name: &str) -> Result<&'r str, Error> {
+pub(crate) fn attribute<'r>(start: &Start<'r, '_>, name: &str) -> Result<&'r str, Error> {
     start.attribute(None, name).ok_or(Error::Refused("a list of the package that lacks something"))
 }
 
-fn owned(text: &str) -> Result<String, Error> {
+pub(crate) fn owned(text: &str) -> Result<String, Error> {
     let mut out = String::new();
     out.try_reserve_exact(text.len()).map_err(|_e| Error::OutOfMemory)?;
     out.push_str(text);
@@ -283,7 +286,13 @@ impl<'a> Package<'a> {
         let archive = Archive::open(data, meter)?;
         let (parts, pieces) = parts(&archive, meter)?;
         drop(archive);
-        let mut package = Self { dialect: Dialect::Microsoft, parts, pieces, pages: Vec::new() };
+        let mut package = Self {
+            dialect: Dialect::Microsoft,
+            parts,
+            pieces,
+            pages: Vec::new(),
+            documents: Vec::new(),
+        };
         package.types(meter)?;
         let start = package.start(meter)?;
         package.find_pages(start, meter)?;
@@ -299,6 +308,19 @@ impl<'a> Package<'a> {
     #[must_use]
     pub fn pages(&self) -> &[Option<PartId>] {
         &self.pages
+    }
+
+    pub(crate) fn documents(&self) -> &[(PartId, u32)] {
+        &self.documents
+    }
+
+    /// The pages of the document that has this one: the first, and the one after the last.
+    pub(crate) fn document_of(&self, page: u32) -> (u32, u32) {
+        let after = self.documents.partition_point(|(_, first)| *first <= page);
+        let first =
+            |at: Option<usize>| at.and_then(|at| self.documents.get(at)).map(|known| known.1);
+        let count = u32::try_from(self.pages.len()).unwrap_or(u32::MAX);
+        (first(after.checked_sub(1)).unwrap_or(0), first(Some(after)).unwrap_or(count))
     }
 
     /// The part of this name, as [`crate::resolve`] gives it.
@@ -467,7 +489,7 @@ impl<'a> Package<'a> {
         Ok(())
     }
 
-    fn build(
+    pub(crate) fn build(
         &self,
         part: PartId,
         data: &[u8],
@@ -494,7 +516,9 @@ impl<'a> Package<'a> {
         })?;
         check_once(&documents)?;
         let mut pages = Vec::new();
+        let mut firsts = Vec::new();
         for &document in &documents {
+            push(&mut firsts, (document, number(pages.len())?))?;
             self.listing(document, (Kind::Document, Element::FixedDocument), meter, |page| {
                 if pages.len() >= MAX_PAGES {
                     return Err(Error::Limit("the number of pages"));
@@ -509,6 +533,7 @@ impl<'a> Package<'a> {
         meter.spend(units(there.len(), PART_WORK))?;
         check_once(&there)?;
         self.pages = pages;
+        self.documents = firsts;
         Ok(())
     }
 

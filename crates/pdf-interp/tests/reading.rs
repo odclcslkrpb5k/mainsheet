@@ -4,8 +4,9 @@
 #[expect(dead_code, reason = "this file uses only part of the shared test writer")]
 mod support;
 
-use mainsheet_pdf_interp::{PageText, Unit};
+use mainsheet_pdf_interp::page_text;
 use mainsheet_pdf_syntax::{Document, Limits};
+use mainsheet_text::{PageText, Unit};
 use support::{document_from, stream};
 
 /// The text of a page 400 points wide and 200 high that shows `content`. F1 is Courier, whose letters are
@@ -18,7 +19,7 @@ fn page_with(content: &str, font: &str, more: &[Vec<u8>]) -> PageText {
     let page = format!("/MediaBox [0 0 400 200] /Contents 4 0 R /Resources << {resources} >>");
     let bytes = document_from(&page, &objects);
     let doc = Document::open(&bytes, Limits::default()).unwrap();
-    PageText::of(&doc, doc.pages().unwrap().first().unwrap())
+    page_text(&doc, doc.pages().unwrap().first().unwrap())
 }
 
 fn page(content: &str) -> PageText {

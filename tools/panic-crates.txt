@@ -24,6 +24,7 @@ mainsheet-ipc
 mainsheet-sandbox
 mainsheet-pdf-render
 mainsheet-xps-render
+mainsheet-text except=alloc::raw_vec::handle_error except=alloc::alloc::handle_alloc_error
 # These draw: they allocate throughout, in proportion to work already charged, and an allocation
 # that fails ends only the helper (docs/plan.md §5). Theirs are left out so that the parsers' and
 # decoders' above can be read (owner, 2026-12-22).

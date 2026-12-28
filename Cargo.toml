@@ -32,6 +32,7 @@ default-members = [
     "crates/red-helper",
     "crates/sandbox",
     "crates/sandbox-proof",
+    "crates/text",
     "crates/viewer",
     "crates/xps",
     "crates/xps-page",
@@ -67,6 +68,7 @@ mainsheet-jbig2 = { path = "crates/jbig2" }
 mainsheet-jpx = { path = "crates/jpx" }
 mainsheet-mq = { path = "crates/mq" }
 mainsheet-display = { path = "crates/display" }
+mainsheet-text = { path = "crates/text" }
 mainsheet-viewer = { path = "crates/viewer" }
 mainsheet-xps-page = { path = "crates/xps-page" }
 mainsheet-xps-syntax = { path = "crates/xps-syntax" }

@@ -19,6 +19,7 @@ test = false
 [dependencies]
 mainsheet-sandbox.workspace = true
 mainsheet-ipc.workspace = true
+mainsheet-text.workspace = true
 mainsheet-xps-page.workspace = true
 
 [dev-dependencies]

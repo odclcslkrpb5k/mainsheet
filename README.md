@@ -30,9 +30,7 @@ XPS and OpenXPS (2026-12-28), a first release:
 - **54 of the 58 pages that Microsoft published with its own pictures of them come out like those** by a strict measure (MuPDF
   has 42, libgxps 38). What is left is tiny letters, which Microsoft draws heavier, and a row of pixels in a gradient.
 - Shapes, strokes, letters, gradients, drawings and pictures as brushes, opacity masks; JPEG, PNG and TIFF with their
-  resolutions, profiles and opacity. Not yet: JPEG XR pictures, links, the outline, selecting and searching.
-- **Reviewed before it was released.** An outsider tried to break it twice, the reader of files and the painter; what they found is
-  mended, and among the tests. The published attacks on other readers of XPS are refused or drawn like any other file.
+  resolutions, profiles and opacity. Links, the outline, selecting and searching work as in a PDF. Not yet: JPEG XR pictures.
 - **Digital signatures are not checked**, and nothing is said about them.
 
 PostScript and EPS (2026-12-27):
@@ -173,7 +171,7 @@ What M0 established:
 | M6 | Transparency: groups, soft masks, blend modes, knockout; transfer functions | done |
 | M7 | Encryption, annotations, links, outline, text selection and search | done |
 | M8 | Accuracy and performance | done |
-| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is done; XPS ([the plan](docs/plan-xps.md)) shows its pages |
+| Then | PostScript/EPS ([the plan](docs/plan-postscript.md)), then XPS, then EPUB | PostScript is done; XPS ([the plan](docs/plan-xps.md)) shows its pages, and they can be read |
 
 The accuracy score is the share of test pages that match both oracles: 257 of 454 now (57%), 0
 failing. On 171 more the oracles disagree and Mainsheet sides with one or with the specification;

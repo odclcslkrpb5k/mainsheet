@@ -20,6 +20,7 @@
 
 mod markup;
 mod names;
+mod navigate;
 mod package;
 mod schema;
 pub mod values;
@@ -27,6 +28,7 @@ pub mod values;
 pub use mainsheet_zip::{Error as ZipError, Meter};
 pub use markup::{NodeId, Tree, Value};
 pub use names::resolve;
+pub use navigate::{Bookmark, Places, Target};
 pub use package::{Kind, Package, Page, PartId};
 pub use schema::{Attribute, Element};
 

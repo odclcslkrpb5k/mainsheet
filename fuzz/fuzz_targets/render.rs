@@ -7,10 +7,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use mainsheet_pdf_interp::{
-    Links, Options, PageText, Switched, Unit, Viewport, layers, outline, render_page,
-    render_switched,
+    Links, Options, Switched, Viewport, layers, outline, page_text, render_page, render_switched,
 };
 use mainsheet_pdf_syntax::{Document, Limits};
+use mainsheet_text::Unit;
 
 fuzz_target!(|data: &[u8]| {
     let limits = Limits {
@@ -41,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
     let zoomed =
         Viewport { x: tail(1) * 7, y: tail(2) * 7, width: tail(3) + 1, height: tail(4) + 1 };
     for (i, page) in pages.iter().take(4).enumerate() {
-        let text = PageText::of(&doc, page);
+        let text = page_text(&doc, page);
         let corner = (f64::from(tail(1)), f64::from(tail(2)));
         let part = text.between(corner, (f64::from(tail(3)), f64::from(tail(4))), Unit::Words);
         let _boxes = text.bounds(part.clone());

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::Error;
 use crate::fonts::Font;
-use mainsheet_raster::{Budget, Path, Segment, Transform};
+use mainsheet_raster::{Budget, Path, Point, Segment, Transform};
 use mainsheet_xps_syntax::values::{self, Glyph, MAX_GLYPHS};
 use mainsheet_xps_syntax::{Attribute, Error as SyntaxError, NodeId, Tree};
 
@@ -53,9 +53,20 @@ pub(crate) struct Letters {
 }
 
 /// One glyph of a run, and what is said of it.
-struct Placed {
+struct Placed<'t> {
     glyph: u16,
     said: Glyph,
+    /// What of the text it shows; nothing for the further glyphs of a cluster.
+    says: &'t str,
+}
+
+/// Where the letters of a run stand that are shown together, in the element's own units.
+pub(crate) struct Stand {
+    /// Where they begin on their line, on the left, and how far they go along it.
+    pub(crate) at: Point,
+    pub(crate) wide: f64,
+    /// How far they reach below and above that line.
+    pub(crate) reach: (f64, f64),
 }
 
 impl<'t> Run<'t> {
@@ -95,18 +106,19 @@ impl<'t> Run<'t> {
         &self,
         mut find: impl FnMut(char, &mut Budget) -> Result<u16, Error>,
         budget: &mut Budget,
-    ) -> Result<Vec<Placed>, Error> {
+    ) -> Result<Vec<Placed<'t>>, Error> {
         let refused = |what| Error::Syntax(SyntaxError::Refused(what));
         budget.spend_usize(self.text.len().saturating_add(self.indices.len()))?;
-        let mut out: Vec<Placed> = Vec::new();
+        let mut out: Vec<Placed<'t>> = Vec::new();
         let mut text = self.text.chars();
         // Glyphs that still belong to the cluster begun last.
         let mut inside = 0u32;
         let none = Glyph { cluster: None, index: None, advance: None, offset: (0.0, 0.0) };
-        let mut place = |said: Glyph, text: &mut std::str::Chars<'_>| {
+        let mut place = |said: Glyph, text: &mut std::str::Chars<'t>| {
             if out.len() >= MAX_GLYPHS {
                 return Err(Error::Syntax(SyntaxError::Limit("the letters of a run")));
             }
+            let before = text.as_str();
             let character = if inside > 0 {
                 if said.cluster.is_some() {
                     return Err(refused("a cluster of letters within another"));
@@ -124,7 +136,8 @@ impl<'t> Run<'t> {
                 (None, Some(character)) => find(character, budget)?,
                 (None, None) => 0,
             };
-            out.push(Placed { glyph, said });
+            let taken = before.len().saturating_sub(text.as_str().len());
+            out.push(Placed { glyph, said, says: before.get(..taken).unwrap_or_default() });
             Ok(inside)
         };
         let mut left = Ok(0);
@@ -170,7 +183,7 @@ impl<'t> Run<'t> {
         let more = if self.is_bold { BOLD_ADVANCE } else { 0.0 };
         let (mut x, y) = self.origin;
         let mut letters = Letters { shape: Path::new(), is_whole: true };
-        for Placed { glyph, said } in glyphs {
+        for Placed { glyph, said, .. } in glyphs {
             let across = font.advance(glyph) + more;
             // The place in the letter that goes to the place on the page.
             let (from, usual) = if self.is_sideways {
@@ -204,6 +217,66 @@ impl<'t> Run<'t> {
             x += forwards * advance * self.size;
         }
         Ok(letters)
+    }
+
+    /// What the letters say and where they stand, as [`Run::shape`] and [`Run::boxes`] put them, for selecting and searching.
+    /// Glyphs of which the text says nothing are left out.
+    pub(crate) fn letters(
+        &self,
+        mut font: Option<&mut Font>,
+        budget: &mut Budget,
+        mut each: impl FnMut(&str, Stand),
+    ) -> Result<(), Error> {
+        /// How far letters reach below and above their line, in parts of their size: as for PDF, where a font does not say.
+        const REACH: (f64, f64) = (0.2, 0.8);
+        let glyphs = self.glyphs(
+            |character, budget| match font.as_deref_mut() {
+                Some(font) => font.glyph(character.into(), budget),
+                None => Ok(0),
+            },
+            budget,
+        )?;
+        budget.spend_usize(glyphs.len().saturating_mul(GLYPH_WORK))?;
+        let forwards = if self.is_leftwards { -1.0 } else { 1.0 };
+        let more = if self.is_bold { BOLD_ADVANCE } else { 0.0 };
+        let (mut x, y) = self.origin;
+        // The letters of the cluster met last, and where it begins.
+        let mut open: Option<(&str, Stand)> = None;
+        for Placed { glyph, said, says } in glyphs {
+            let (across, usual) = match font.as_deref_mut() {
+                None => (BOX_ADVANCE, BOX_ADVANCE),
+                Some(font) if self.is_sideways => {
+                    (font.advance(glyph), font.sideways(glyph, budget)?.advance + more)
+                }
+                Some(font) => (font.advance(glyph), font.advance(glyph) + more),
+            };
+            let advance = said.advance.map_or(usual, |hundredths| hundredths / 100.0) * self.size;
+            if !says.is_empty() {
+                if let Some((says, stand)) = open.take() {
+                    each(says, stand);
+                }
+                let (u, v) = said.offset;
+                let (below, above) =
+                    if self.is_sideways { (across / 2.0, across / 2.0) } else { REACH };
+                let at =
+                    Point::new(x + forwards * u / 100.0 * self.size, y - v / 100.0 * self.size);
+                open = Some((
+                    says,
+                    Stand { at, wide: 0.0, reach: (below * self.size, above * self.size) },
+                ));
+            }
+            if let Some((_, stand)) = &mut open {
+                stand.wide += advance;
+                if self.is_leftwards {
+                    stand.at.x -= advance;
+                }
+            }
+            x += forwards * advance;
+        }
+        if let Some((says, stand)) = open {
+            each(says, stand);
+        }
+        Ok(())
     }
 
     /// Boxes in place of the letters, where there is no font; and how wide their lines are.

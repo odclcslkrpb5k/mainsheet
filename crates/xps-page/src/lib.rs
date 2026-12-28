@@ -24,18 +24,20 @@ mod directory;
 mod fonts;
 mod paint;
 mod pictures;
+mod reading;
 mod shapes;
 mod text;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fmt;
 
 use fonts::Fonts;
 use mainsheet_raster::{Budget, Pixmap, Transform};
-use mainsheet_xps_syntax::{Attribute, Meter, Package, Page, values};
+use mainsheet_xps_syntax::{Attribute, Meter, Package, Page, Places, values};
 use pictures::Pictures;
 
-pub use mainsheet_xps_syntax::{Error as SyntaxError, ZipError};
+pub use mainsheet_xps_syntax::{Bookmark, Error as SyntaxError, Target, ZipError};
+pub use reading::Said;
 
 /// Units of the format to the inch.
 const UNITS_PER_INCH: f64 = 96.0;
@@ -144,6 +146,8 @@ pub struct Document<'a> {
     read: RefCell<Option<(usize, Page)>>,
     fonts: RefCell<Fonts>,
     pictures: RefCell<Pictures>,
+    /// The names that links and bookmarks lead to, once one was asked for.
+    places: OnceCell<Places>,
 }
 
 impl<'a> Document<'a> {
@@ -158,6 +162,7 @@ impl<'a> Document<'a> {
             read: RefCell::new(None),
             fonts: RefCell::default(),
             pictures: RefCell::default(),
+            places: OnceCell::new(),
         })
     }
 
@@ -195,6 +200,42 @@ impl<'a> Document<'a> {
         self.with_page(number, &mut Meter::new(PAGE_WORK), |page, _| {
             size_of(page).map(|(width, height)| (width * points, height * points))
         })
+    }
+
+    /// What a page says and where it leads.
+    ///
+    /// # Errors
+    /// Any [`Error`]: a page that cannot be drawn may still be read, and the other way round.
+    pub fn read(&self, number: usize) -> Result<Said, Error> {
+        self.with_page(number, &mut Meter::new(PAGE_WORK), |page, _| {
+            let mut fonts = self.fonts.try_borrow_mut().map_err(|_e| Error::OutOfMemory)?;
+            reading::read(&self.package, page, &mut fonts, &mut Budget::new(DRAW_WORK))
+        })
+    }
+
+    fn places(&self) -> Result<&Places, SyntaxError> {
+        if self.places.get().is_none() {
+            // Not set yet, as just seen.
+            let _ignored = self.places.set(self.package.places(&mut Meter::new(OPEN_WORK))?);
+        }
+        self.places.get().ok_or(SyntaxError::OutOfMemory)
+    }
+
+    /// Where a link of a page leads; `None` if there is no such link.
+    ///
+    /// # Errors
+    /// As for opening the document: its lists are read once more.
+    pub fn target(&self, said: &Said, link: usize) -> Result<Option<Target>, Error> {
+        let Some(link) = said.links.get(link) else { return Ok(None) };
+        Ok(Some(self.package.target(self.places()?, link.from, &link.reference)?))
+    }
+
+    /// The document's bookmarks, in their order.
+    ///
+    /// # Errors
+    /// As [`Document::target`].
+    pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
+        Ok(self.package.bookmarks(self.places()?, &mut Meter::new(OPEN_WORK))?)
     }
 
     /// Draws a part of a page, on white paper.

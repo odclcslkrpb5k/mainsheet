@@ -20,6 +20,7 @@ mainsheet-font.workspace = true
 mainsheet-pdf-syntax.workspace = true
 mainsheet-raster.workspace = true
 paranoid-jpeg.workspace = true
+mainsheet-text.workspace = true
 
 [dev-dependencies]
 mainsheet-crypt.workspace = true

@@ -105,7 +105,8 @@ the installer prints the command.
 | `mainsheet-pdf`, `mainsheet-pdf-render` | The two PDF binaries | — |
 | `mainsheet-zip` | Zip files with one meaning only (`plan-xps.md` §5) | yes |
 | `mainsheet-xps-syntax` | The package of an XPS document, its markup checked against the schema, values | yes |
-| `mainsheet-xps-page` | Draws the pages of XPS | yes |
+| `mainsheet-xps-page` | Draws the pages of XPS, and reads their letters and links | yes |
+| `mainsheet-text` | Letters and their places into words and lines, selecting, searching: for every format | letters and places |
 | `mainsheet-xps`, `mainsheet-xps-render` | The two XPS binaries | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 

@@ -78,6 +78,19 @@ fn read(data: &[u8]) {
         assert!(count(&page.tree, page.root) < 1_000_000);
     }
     let Ok(document) = Document::open(data) else { return };
+    let _ = document.bookmarks();
+    for page in 0..document.pages().min(4) {
+        let Ok(said) = document.read(page) else { continue };
+        let all = said.text.find("a b");
+        assert!(all.iter().all(|part| part.end <= said.text.len()));
+        for (x, y) in [(0.0, 0.0), (30.0, 40.0), (74.0, 140.0)] {
+            let part = said.text.between((0.0, 0.0), (x, y), mainsheet_text::Unit::Words);
+            let _ = (said.text.text(part.clone()), said.text.bounds(part));
+            if let Some(link) = said.link_at(x, y) {
+                assert!(matches!(document.target(&said, link), Ok(Some(_)) | Err(_)));
+            }
+        }
+    }
     for (page, dpi) in (0..document.pages().min(4)).zip([24.0, 96.0, 10.0, 200.0]) {
         let viewport = Viewport { x: 3, y: 5, width: 40, height: 30 };
         if let Ok(drawn) = document.render_within(page, dpi, viewport, ALLOWED) {

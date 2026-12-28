@@ -292,7 +292,7 @@ plant_outline_outlives_the_viewer() {
 }
 plant_words_run_together() {
   # The gap that makes a space is half a letter's size: words set close become one.
-  sed -i 's/^const SPACE: f64 = 0\.15;$/const SPACE: f64 = 0.5;/' crates/pdf-interp/src/reading.rs
+  sed -i 's/^const SPACE: f64 = 0\.15;$/const SPACE: f64 = 0.5;/' crates/text/src/letters.rs
 }
 plant_selection_copied_as_written() {
   # What the helper says is selected goes to other programs with its control characters.
@@ -1088,4 +1088,20 @@ plant_xps_sideways_leans_up() {
 plant_picture_part_bleeds() {
   # A part of a picture is made smaller together with what lies beside it.
   sed -i 's/^const FEWEST: f64 = 8\.0;/const FEWEST: f64 = 0.0;/' crates/raster/src/brush.rs
+}
+plant_xps_bottom_link_counts() {
+  # Of links over each other the lowest is followed, which nobody sees.
+  sed -i 's/self\.links\.iter()\.rposition(|link| {/self.links.iter().position(|link| {/' crates/xps-page/src/reading.rs
+}
+plant_xps_name_of_another_document() {
+  # A name is looked for in all documents, though the one that is meant has it.
+  sed -i 's/places\.named(fragment, range)\.or_else/places.named(fragment, (0, range.0)).or_else/' crates/xps-syntax/src/navigate.rs
+}
+plant_xps_cluster_is_narrow() {
+  # A letter shown by two glyphs is only as wide as the last of them for who selects it.
+  sed -i 's/stand\.wide += advance;/stand.wide = advance;/' crates/xps-page/src/text.rs
+}
+plant_text_of_the_page_before() {
+  # What was asked of one page is answered with the text of the one before.
+  sed -i 's/if !reading\.is_of(page) {/if !reading.is_of(page) \&\& reading.text.is_empty() {/' crates/xps-render/src/lib.rs
 }

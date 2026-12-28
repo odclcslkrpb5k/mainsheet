@@ -14,7 +14,7 @@ use std::io::Write;
 use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::Path;
 
-use mainsheet_pdf_interp::{Options, PageText, render_page};
+use mainsheet_pdf_interp::{Options, page_text, render_page};
 use mainsheet_pdf_syntax::{Document, Limits};
 
 /// What the kernel gives and takes memory by.
@@ -106,7 +106,7 @@ fn use_bytes(bytes: &[u8]) {
     let doc = Document::open(bytes, Limits::default()).unwrap();
     for page in doc.pages().unwrap() {
         let _drawn = render_page(&doc, &page, &Options::default()).unwrap();
-        let _read = PageText::of(&doc, &page);
+        let _read = page_text(&doc, &page);
     }
 }
 

@@ -155,7 +155,7 @@ fn may_end_between(one: char, next: char) -> bool {
     let space = |c: char| matches!(c, ' ' | '\u{3000}');
     let joins = |c: char| matches!(c, '-' | '\'');
     let money = |c: char| matches!(c, '$' | '£' | '¥' | '¢' | '€' | '₩' | '№');
-    let ideograph = crate::reading::is_ideograph;
+    let ideograph = mainsheet_text::is_ideograph;
     let mark = |c: char| c.is_ascii_punctuation() && !money(c);
     let word = |c: char| c.is_alphanumeric() && !ideograph(c);
     if (word(one) && word(next)) || space(next) || mark(next) || joins(one) || joins(next) {

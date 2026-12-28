@@ -5,7 +5,7 @@
 #[expect(dead_code, reason = "this file uses only part of the shared test writer")]
 mod support;
 
-use mainsheet_pdf_interp::{Feature, Options, PageText, Rendered};
+use mainsheet_pdf_interp::{Feature, Options, Rendered, page_text};
 use mainsheet_pdf_syntax::{Document, Limits};
 use support::{render, stream, whole};
 
@@ -52,14 +52,14 @@ fn at(r: &Rendered, x: u32, y: u32) -> [u8; 3] {
 /// The page's letters.
 fn letters(bytes: &[u8]) -> String {
     let doc = Document::open(bytes, Limits::default()).unwrap();
-    let text = PageText::of(&doc, doc.pages().unwrap().first().unwrap());
+    let text = page_text(&doc, doc.pages().unwrap().first().unwrap());
     text.text(0..text.len())
 }
 
 /// The page's letters, and where those of `part` lie.
 fn text(bytes: &[u8], part: &str) -> (String, [f64; 4]) {
     let doc = Document::open(bytes, Limits::default()).unwrap();
-    let text = PageText::of(&doc, doc.pages().unwrap().first().unwrap());
+    let text = page_text(&doc, doc.pages().unwrap().first().unwrap());
     let all = text.text(0..text.len());
     let start = all.find(part).unwrap();
     let start = all.get(..start).unwrap().chars().count();

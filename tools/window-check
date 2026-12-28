@@ -17,6 +17,7 @@
 # 7. `/` asks what to find, and Enter, `n` and `N` go from place to place, around the document's ends.
 # 8. `l` lists the layers; one is shown or hidden there by Space, Enter or a click, and stays so when the render
 #    helper dies and another takes over.
+# 9. the same of an XPS document, by its own viewer and helper: links, the outline, selecting and finding.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
 set -euo pipefail
 IFS=$'\n\t'
@@ -29,16 +30,19 @@ doc=corpus/raster/many-shapes.pdf
 links=corpus/fixtures/links.pdf
 words=corpus/fixtures/words.pdf
 layers=corpus/fixtures/layers.pdf
+xps=corpus/fixtures/reading.xps
+xps_viewer=$target_dir/release/mainsheet-xps
+xps_helper=${helper%/*}/mainsheet-xps-render
 # The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
 dash='.*'
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
 if [[ "${1:-}" != --inside ]]; then
-  [[ -x $viewer && -x $helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
+  [[ -x $viewer && -x $helper && -x $xps_viewer && -x $xps_helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
   # The toolkit remembers the fonts it found, in the user's cache: a home of its own.
   work=$(mktemp -d)
   # The desktop's settings daemon outlives its session by a moment, and may still write there.
   trap 'rm -rf "$work" 2>/dev/null || { sleep 1; rm -rf "$work"; }' EXIT
-  HOME=$work XDG_CACHE_HOME=$work timeout 170 tools/xrun "$0" --inside
+  HOME=$work XDG_CACHE_HOME=$work timeout 230 tools/xrun "$0" --inside
   exit
 fi
 
@@ -313,7 +317,55 @@ await unlisted || fail "Escape left the layers open"
 timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
+
+# XPS: a page 400 units square, whose upper quarter leads to an address and whose second to page 2; in the lowest, two words.
+rm -f "$opened"
+"$xps_viewer" --helper "$xps_helper" "$xps" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^reading.xps' | tail -n1)
+[[ -n $window ]] || fail "no window for the XPS document: $(cat "$said")"
+timeout 10 xdotool windowfocus --sync "$window"
+placed
+leaf() { [[ $(title) == 'reading.xps'*" $1/2"* ]]; }
+eighth() { xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT * $1 / 8)); }
+eighth 1
+await titled 'https://example.org/xps' || fail "over a link of an XPS page the title is: $(title)"
+xdotool click 1
+followed_out() { [[ -e $opened && $(cat "$opened") == '1|https://example.org/xps|' ]]; }
+await followed_out || fail "a click on the address opened: $(cat "$opened" 2>&1)"
+eighth 3
+await titled 'to page 2' || fail "over a link within an XPS document the title is: $(title)"
+xdotool click 1
+await leaf 2 || fail "a click on the link to page 2 led to: $(title)"
+xdotool mousemove 1 1 key alt+Left
+await leaf 1 || fail "Alt+Left led to: $(title)"
+xdotool key o
+list=$(timeout 20 xdotool search --sync --onlyvisible --name "^Contents $dash reading.xps\$" | tail -n1)
+[[ -n $list ]] || fail "o showed no outline of the XPS document: $(title)"
+timeout 10 xdotool windowfocus --sync "$list"
+xdotool key Down
+await leaf 2 || fail "the second bookmark led to: $(title)"
+xdotool key Home
+await leaf 1 || fail "the first bookmark led to: $(title)"
+xdotool key Escape
+await put_away || fail "Escape left the outline open"
+timeout 10 xdotool windowfocus --sync "$window"
+# The first word begins 20 units in, on a line 360 down, and its letters are 20 wide.
+xdotool mousemove $((X + WIDTH / 8)) $((Y + HEIGHT * 7 / 8)) click --repeat 2 --delay 50 1
+await primary 'brown' || fail "two presses on a word of an XPS page took: $(owned PRIMARY)"
+xdotool mousemove 1 1 key slash
+asked=$(timeout 20 xdotool search --sync --onlyvisible --name "^Find $dash reading.xps\$" | tail -n1)
+[[ -n $asked ]] || fail "/ asked nothing: $(title)"
+timeout 10 xdotool windowfocus --sync "$asked"
+xdotool type --delay 20 'ONE'
+xdotool key Return
+await leaf 2 || fail "the search in the XPS document led to: $(title)"
+xdotool key Escape
+await sought || fail "Escape left the search open"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
 rm -r "$scratch"
+printf 'window-check: an XPS document is read like a PDF: links, outline, text\n'
 printf 'window-check: layers are shown and hidden\n'
 printf 'window-check: text is selected, copied and found\n'
 printf 'window-check: links and the outline say where they lead, and lead there\n'

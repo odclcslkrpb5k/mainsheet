@@ -151,7 +151,7 @@ done
 graph() { cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$1" --prefix none --format '{p}'; }
 viewers=(mainsheet-pdf mainsheet-ps mainsheet-xps) helpers=(mainsheet-pdf-render mainsheet-ps-run mainsheet-xps-render)
 for viewer in "${viewers[@]}"; do
-  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq|zip|xps-[a-z]+)|paranoid-[^ ]+) ' | sort -u || true)
+  leaked=$(graph "$viewer" | grep -oE '^(mainsheet-(pdf-syntax|pdf-interp|pdf-render|raster|filters|ps-lang|ps-page|bytes|color|crypt|font|jbig2|jpx|mq|text|zip|xps-[a-z]+)|paranoid-[^ ]+) ' | sort -u || true)
   [[ -z "$leaked" ]] || bad "$viewer links document code: $(paste -sd ' ' <<<"$leaked")"
 done
 for helper in "${helpers[@]}"; do

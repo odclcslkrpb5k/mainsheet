@@ -222,6 +222,7 @@ dependencies = [
  "mainsheet-jpx",
  "mainsheet-pdf-syntax",
  "mainsheet-raster",
+ "mainsheet-text",
  "paranoid-jpeg",
 ]
 
@@ -240,6 +241,7 @@ dependencies = [
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
  "mainsheet-sandbox",
+ "mainsheet-text",
  "mainsheet-viewer",
  "miniz_oxide",
 ]
@@ -335,6 +337,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-text"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-ipc",
+ "mainsheet-raster",
+]
+
+[[package]]
 name = "mainsheet-viewer"
 version = "0.1.0"
 dependencies = [
@@ -358,6 +368,7 @@ dependencies = [
  "mainsheet-color",
  "mainsheet-font",
  "mainsheet-raster",
+ "mainsheet-text",
  "mainsheet-xps-syntax",
  "miniz_oxide",
  "paranoid-jpeg",
@@ -372,6 +383,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-ipc",
  "mainsheet-sandbox",
+ "mainsheet-text",
  "mainsheet-viewer",
  "mainsheet-xps-page",
  "miniz_oxide",

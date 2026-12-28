@@ -569,18 +569,8 @@ impl<'p> Painter<'p, '_> {
             return Err(Error::Syntax(SyntaxError::Refused("letters that say nothing")));
         }
         let Some(value) = tree.value(node, Attribute::Fill) else { return Ok(()) };
-        let uri = tree.attribute(node, Attribute::FontUri).unwrap_or_default();
-        // Of a collection, the font by its number (§9.1.7.2).
-        let number = uri.split_once('#').map_or(Some(0), |(_, number)| number.parse().ok());
-        let part = match tree.part(node) {
-            Some(from) => self.package.follow(from, uri)?,
-            None => None,
-        };
         let ctm = &place.ctm;
-        let font = match part.zip(number) {
-            Some(which) => self.fonts.get(self.package, which, &mut self.budget)?,
-            None => None,
-        };
+        let font = self.fonts.of(self.package, tree, node, &mut self.budget)?;
         let Some(font) = font else {
             self.features.font_missing = true;
             let (boxes, width) = run.boxes(&mut self.budget)?;

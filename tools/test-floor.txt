@@ -74,9 +74,12 @@ mainsheet-viewer::view 30
 mainsheet-xps-page::attacks 8
 mainsheet-xps-page::draw 16
 mainsheet-xps-page::pictures 8
+mainsheet-xps-page::reading 6
 mainsheet-xps-page::review 10
 mainsheet-xps-render::end_to_end 3
+mainsheet-xps-render::session 3
 mainsheet-xps-syntax::hostile 12
+mainsheet-xps-syntax::navigate 6
 mainsheet-xps-syntax::packages 10
 mainsheet-xps-syntax::pages 14
 mainsheet-xps-syntax::values 8

@@ -21,9 +21,9 @@ use crate::features::{Feature, Features};
 use crate::fonts::LoadedFont;
 use crate::image::{Axis, Image, Region, Shape, Source, Unread};
 use crate::layers::{Layers, Switched};
-use crate::reading::{Letter, Reader};
 use crate::resources::{PatternEntry, Resources};
 use crate::shading::Shading;
+use mainsheet_text::{Letter, Reader};
 
 pub(crate) mod annots;
 mod fields;

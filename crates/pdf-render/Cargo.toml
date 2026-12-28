@@ -21,6 +21,7 @@ mainsheet-sandbox.workspace = true
 mainsheet-ipc.workspace = true
 mainsheet-pdf-syntax.workspace = true
 mainsheet-pdf-interp.workspace = true
+mainsheet-text.workspace = true
 
 [dev-dependencies]
 mainsheet-viewer.workspace = true

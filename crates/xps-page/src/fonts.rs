@@ -8,7 +8,9 @@ use crate::shapes::moved;
 use mainsheet_font::opentype::{Face, Sideways};
 use mainsheet_font::{Fuel, Op, Point as FontPoint};
 use mainsheet_raster::{Budget, Path, Point, Transform};
-use mainsheet_xps_syntax::{Error as SyntaxError, Kind, MAX_PART, Meter, Package, PartId};
+use mainsheet_xps_syntax::{
+    Attribute, Error as SyntaxError, Kind, MAX_PART, Meter, NodeId, Package, PartId, Tree,
+};
 
 /// The most bytes of fonts and of their outlines that are kept; the largest document of the corpus has 13 MB of fonts on
 /// one page. Beyond it all are let go, and read again when they are needed.
@@ -76,6 +78,27 @@ impl Fonts {
             self.known.insert((part, number), font.map(|(font, _)| font));
         }
         Ok(self.known.get_mut(&(part, number)).and_then(Option::as_mut))
+    }
+
+    /// The font that a run of letters names; `None` if there is none that can be used.
+    pub(crate) fn of(
+        &mut self,
+        package: &Package<'_>,
+        tree: &Tree,
+        run: NodeId,
+        budget: &mut Budget,
+    ) -> Result<Option<&mut Font>, Error> {
+        let uri = tree.attribute(run, Attribute::FontUri).unwrap_or_default();
+        // Of a collection, the font by its number (§9.1.7.2).
+        let number = uri.split_once('#').map_or(Some(0), |(_, number)| number.parse().ok());
+        let part = match tree.part(run) {
+            Some(from) => package.follow(from, uri)?,
+            None => None,
+        };
+        match part.zip(number) {
+            Some(which) => self.get(package, which, budget),
+            None => Ok(None),
+        }
     }
 
     /// Counts what a font took more.

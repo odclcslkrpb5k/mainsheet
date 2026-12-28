@@ -16,6 +16,9 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
 - `page.xps`: one page of 400 by 300 units (300×225 pt) with a filled shape, a stroked one, a gradient and a PNG of 16 by 16
   pixels; its parts are stored as they are, so it can be read in an editor. For the dispatcher, the first frame and the
   installer.
+- `reading.xps`: two pages of 400 by 400 units; on the first a band that leads to an address, one that leads to the second
+  page, and two words; on the second two more, and bookmarks to both, for `tools/window-check`. Its font is not in it: what a
+  page says does not hang on that.
 
 The accuracy corpus itself is not committed: `corpus/manifest.tsv` names each file by sha256 and
 `tools/corpus-fetch` downloads it into `.cache/corpus/`.

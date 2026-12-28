@@ -14,20 +14,18 @@
 //! the viewer's requests one at a time, and render pages into the shared framebuffer. Nothing
 //! here makes a syscall; `main` does the lockdown and the reading and writing of frames.
 
-mod reading;
-
 use std::cell::{OnceCell, RefCell};
 
-use crate::reading::{Reading, points, unit_of};
 use mainsheet_ipc::{
     Failure, LayerState, MAX_ADDRESS, MAX_NAME, MAX_TITLE, Piece, Place, Refusal, Reply, Request,
     feature_bit,
 };
 use mainsheet_pdf_interp::{
-    Entry, Features, Layer, Links, Listed, Options, PageText, RenderError, Switched, Target,
-    Viewport, layers, outline, page_extent, render_switched,
+    Entry, Features, Layer, Links, Listed, Options, RenderError, Switched, Target, Viewport,
+    layers, outline, page_extent, page_text_switched, render_switched,
 };
 use mainsheet_pdf_syntax::{Document, Error, Limits, Page};
+use mainsheet_text::{Reading, milli, points, unit_of};
 
 /// How far into the file `%PDF-` may start: the first KiB, as Acrobat, `PDFium` and `MuPDF`
 /// accept (docs/plan.md §5).
@@ -120,25 +118,6 @@ pub fn feature_bits(features: Features) -> u32 {
 /// The answer to request `id` that makes no sense.
 fn bad(id: u32) -> Reply {
     Reply::Failed { id, why: Failure::BadRequest }
-}
-
-/// A length in points as thousandths, saturating.
-fn milli(points: f64) -> u32 {
-    let scaled = (points * 1000.0).round();
-    if scaled >= f64::from(u32::MAX) {
-        u32::MAX
-    } else if scaled > 0.0 {
-        #[expect(
-            clippy::as_conversions,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "checked above to be positive and below u32::MAX"
-        )]
-        let v = scaled as u32;
-        v
-    } else {
-        0
-    }
 }
 
 impl Session<'_> {
@@ -243,7 +222,7 @@ impl Session<'_> {
         let (Some(place), (Ok(mut reading), Ok(switched))) = (self.page(page), busy) else {
             return nowhere;
         };
-        reading.turn_to(page, || PageText::switched(&self.doc, place, &switched));
+        reading.turn_to(page, || page_text_switched(&self.doc, place, &switched));
         answer(&mut reading)
     }
 

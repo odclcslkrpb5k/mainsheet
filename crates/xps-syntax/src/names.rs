@@ -58,7 +58,7 @@ pub fn resolve(base: &str, reference: &str) -> Result<Option<String>, Error> {
 }
 
 /// Whether it begins as `http:` does.
-fn has_scheme(reference: &str) -> bool {
+pub(crate) fn has_scheme(reference: &str) -> bool {
     let end = reference.find([':', '/', '?']);
     let scheme = end.filter(|&end| reference.get(end..).is_some_and(|rest| rest.starts_with(':')));
     let Some(scheme) = scheme.and_then(|end| reference.get(..end)) else { return false };

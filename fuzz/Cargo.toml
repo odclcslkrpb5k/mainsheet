@@ -31,6 +31,7 @@ mainsheet-color = { path = "../crates/color" }
 mainsheet-xps-page = { path = "../crates/xps-page" }
 mainsheet-xps-syntax = { path = "../crates/xps-syntax" }
 mainsheet-zip = { path = "../crates/zip" }
+mainsheet-text = { path = "../crates/text" }
 
 [[bin]]
 name = "reader"

@@ -15,8 +15,8 @@ use mainsheet_raster::{Exhausted, FillRule, Path, Point, Transform};
 use super::{Interp, MAX_PATH_SEGMENTS, numbers};
 use crate::features::Feature;
 use crate::fonts::{Downwards, LoadedFont};
-use crate::reading::Letter;
 use crate::resources::Resources;
+use mainsheet_text::Letter;
 
 /// What showing one glyph costs beyond what the raster core charges for its segments, cells
 /// and pixels: placing it (a path built from the cached outline), its matrix, and the fixed

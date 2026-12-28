@@ -4,7 +4,9 @@
 #[expect(dead_code, reason = "this file uses only part of the shared test writer")]
 mod support;
 
-use mainsheet_pdf_interp::{Links, Options, PageText, Switched, layers, render_switched};
+use mainsheet_pdf_interp::{
+    Links, Options, Switched, layers, page_text, page_text_switched, render_switched,
+};
 use mainsheet_pdf_syntax::{Document, Limits};
 use support::{render, stream, whole};
 
@@ -37,7 +39,7 @@ fn hidden_text_is_not_read_and_what_follows_it_stays_in_its_place() {
     let content = "BT /F 10 Tf 10 50 Td (a) Tj /OC /B BDC (hidden) Tj EMC (b) Tj 0 -12 Td /OC /A BDC (shown) Tj EMC ET";
     let bytes = page(content, "", &[]);
     let doc = Document::open(&bytes, Limits::default()).unwrap();
-    let text = PageText::of(&doc, doc.pages().unwrap().first().unwrap());
+    let text = page_text(&doc, doc.pages().unwrap().first().unwrap());
     assert_eq!(text.text(0..text.len()), "a b\nshown");
     // Seven letters of 6 points each lie between the start of "a" and that of "b".
     let [b] = *text.bounds(2..3).as_slice() else { panic!("no b") };
@@ -181,7 +183,7 @@ fn what_is_switched_is_drawn_read_and_a_link_or_not() {
     let page = pages.first().unwrap();
     let seen = |switched: &Switched| {
         let drawn = render_switched(&doc, page, &Options::default(), switched).unwrap();
-        let text = PageText::switched(&doc, page, switched);
+        let text = page_text_switched(&doc, page, switched);
         let link = Links::switched(&doc, page, switched).at(50.0, 50.0);
         let drawn = drawn.pixmap.pixel(90, 10).unwrap().0 != [255; 3];
         (drawn, text.text(0..text.len()), link.is_some())
