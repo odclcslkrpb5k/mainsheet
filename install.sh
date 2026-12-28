@@ -30,6 +30,13 @@ main() {
 
   say() { printf '%s\n' "$*" >&2; }
   die() { say "mainsheet install: $*"; exit 1; }
+  # fetch PROTOCOLS URL FILE. A connection that takes 20 seconds to open, or then carries less than
+  # 1000 bytes a second for 30, is given up and tried again, 3 times: one that stalls would
+  # otherwise hold the installer for ever (seen 2026-12-28).
+  fetch() {
+    curl -fsSL --proto "$1" --tlsv1.2 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+      --retry 3 --retry-all-errors -o "$3" "$2" || die "download failed: $2"
+  }
 
   # The prefix goes verbatim into the .desktop Exec line and a sed replacement: allow only
   # characters that need no quoting in either.
@@ -97,7 +104,7 @@ Or build from source: see https://github.com/$repo#development"
     trap "rm -rf '$src'" EXIT
     local f
     for f in SHA256SUMS SHA256SUMS.sig; do
-      curl -fsSL --proto "$proto" --tlsv1.2 -o "$src/$f" "$base/$f" || die "download failed: $base/$f"
+      fetch "$proto" "$base/$f" "$src/$f"
     done
     printf 'mainsheet-release %s\n' "$signer_key" >"$src/.signers"
     ssh-keygen -Y verify -f "$src/.signers" -I mainsheet-release -n mainsheet-release \
@@ -106,8 +113,7 @@ Or build from source: see https://github.com/$repo#development"
     local name
     while read -r _sum name; do
       [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "unexpected file name in SHA256SUMS: $name"
-      curl -fsSL --proto "$proto" --tlsv1.2 -o "$src/$name" "$base/$name" \
-        || die "download failed: $base/$name"
+      fetch "$proto" "$base/$name" "$src/$name"
     done <"$src/SHA256SUMS"
     (cd "$src" && sha256sum --quiet --strict -c SHA256SUMS) || die "checksum mismatch"
   fi

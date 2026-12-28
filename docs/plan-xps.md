@@ -189,7 +189,7 @@ them. It is asked at the pixel's centre, so a brush that is tiled has no seams a
 
 | XPS | What is built |
 |---|---|
-| Linear and radial gradients | Each pixel worked out, opacity apart from colour, in sRGB or linear light, the standard's rules for stops. Where circles overlap the *smallest* that holds the point counts: MuPDF and libgxps both have it wrong. Not PDF's painter, which reads a table of 256 colours at the pixel's corner |
+| Linear and radial gradients | Each pixel worked out, opacity apart from colour, in sRGB or linear light, the standard's rules for stops. Where circles overlap the *smallest* that holds the point counts: MuPDF and libgxps both have it wrong. Not PDF's painter, which reads a table of 256 colours at the pixel's corner. **A gradient is transformed with its shape**, as Microsoft draws it, and not measured on the page afterwards as §18.3.2 (8) has it: on `RenderTransforms` the two can be told apart at a glance |
 | Pictures | Placed by their resolution; averaged where they are made smaller, smooth at any enlargement; tiled and mirrored in the brush |
 | Drawings as brushes | Drawn once at the size needed, if that is not more than what shows; else straight onto the page. Every use costs something, shown or not |
 | Edges | A path filled with any brush has the same edge as with a plain colour. PDF's habit of growing rectangles to whole pixels is not used, for here every picture is a filled path |
@@ -225,7 +225,8 @@ Microsoft's own pictures exist for 47 of the sample files: 58 pages drawn at 96 
 1. **The standard comes first, and Microsoft's pictures say how it is meant.** Where they differ it is decided by hand and written
    down; the first entry is bold letters (§6).
 2. **MuPDF is followed except where it is known to be wrong**, a list kept in the repository. It begins with: overlapping radial
-   gradients, miters that turn back, lines of width 0, seams between tiles, sideways letters, the spacing of bold ones.
+   gradients, miters that turn back, lines of width 0, seams between tiles, sideways letters, the spacing of bold ones, radial
+   gradients many repeats from their origin (`mb05`: a colour worked out by hand).
 3. For `.oxps`, MuPDF is given the same file with the older dialect's names; libgxps is the second opinion.
 4. **The measure is made in X0, before anything is judged by it.** That of PostScript gave MuPDF full marks on two pages where the
    difference can be seen (`Strokes`, `ImageBrush`). The new one must find MuPDF wrong on both and must pass a
@@ -256,18 +257,26 @@ It is local only: Microsoft's licence allows testing on one's own computers and 
 ## 9. First frame
 
 Target: a simple page within 25 ms by `tools/ttff-check`, where a PDF takes 20.2 and an EPS 22.5. One process, as for PDF; to read are the directory, four small XML parts, the page and its fonts. Those are
-unpacked whole: 112 KB in the median, 5.5 MB at most in the corpus. What that costs is measured in X0, and not guessed here.
+unpacked whole: 112 KB in the median, 5.5 MB at most in the corpus. That costs 0.3 ms in the median and
+3.5 ms at most (601 fonts, X0), and nine pages in ten need less than 450 KB of fonts: nothing is built to avoid it.
 
 ## 10. Milestones
 
 | | Milestone | Done when |
 |---|---|---|
-| X0 | What could sink it | The measure of §7. A throwaway reader passes it on Microsoft's pictures of `Mitered`, `XPS_in_strokes`, `Shape`, `Strokes`, `RadialGradientBrush`, `ImageBrush`, `IsSideWays_and_BidiLevel`, and one picture that is not at 96 dpi. The three codecs reviewed, and the resolution settled. A font's cost measured. A page that runs out of memory is asked for again, for PDF first |
+| X0 | What could sink it | The measure of §7. A throwaway reader passes it on Microsoft's pictures of `Mitered`, `XPS_in_strokes`, `Shape`, `Strokes`, `RadialGradientBrush`, `ImageBrush`, `IsSideWays_and_BidiLevel`, and one picture that is not at 96 dpi. The three codecs reviewed, and the resolution settled. A font's cost measured. A page that runs out of memory is asked for again, for PDF first. **Done 2026-12-28** (below) |
 | X1 | The container | Zip, package, schema, markup compatibility; every conformance file has a verdict; attack classes; fuzzed; **reviewed by an outsider** |
 | X2 | Pages on the screen | Paths, strokes, plain colours, clips, transforms, text with everything fonts need for it; viewer, protocol, dispatcher |
 | X3 | Brushes | The new painter; gradients, pictures, drawings, opacity and masks. The outsider's second review, published attacks, desktop entry. **The first release** |
 | X4 | Reading | The text module moved with no PDF page or selection changed; links, bookmarks, selecting, searching; thumbnails |
 | X5 | Accuracy | The corpus and the owner's documents judged; JPEG XR decided; first frame |
+
+**What X0 found.** The rules of §6, written down in a throwaway reader of some 500 lines, agree with Microsoft on **54 of 58 pages**
+by the new measure, where MuPDF agrees on 42 and libgxps on 38; all seven files named are among them. The four that are left:
+small letters, which Microsoft draws heavier (3), and one row of pixels where a gradient starts again (1). Pictures at 72, 75, 150,
+200, 220, 300, 600 and 1200 dpi come out as in MuPDF or libgxps with their stated resolution, and nearly all differ without it.
+paranoid-xml was read and no fault found; -png and -tiff are read at the commit that brings the resolution, which their project has
+promised. A document of small strings did spoil the next page of a PDF; that is mended and released (d5500c0).
 
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,
