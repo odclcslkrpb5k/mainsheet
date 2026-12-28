@@ -15,14 +15,20 @@
 //!
 //! [`Book::open`] fails for the whole book: its container, its package or its order cannot be made out, or say two
 //! things. What a single chapter is like is not looked at there; one that is missing is told by [`Book::chapters`].
+//! [`Tree::read`] reads one.
 
+mod contents;
+mod entities;
 mod names;
 mod package;
 mod scramble;
+mod tree;
 
+pub use contents::Heading;
 pub use mainsheet_zip::{Error as ZipError, Meter};
 pub use names::resolve;
 pub use package::{Book, Chapter, Contents, Kind, PartId};
+pub use tree::{Cut, Language, MAX_CHAPTER, Node, NodeId, Tree};
 
 use std::fmt;
 
@@ -121,4 +127,20 @@ pub(crate) fn owned(text: &str) -> Result<String, Error> {
 /// Units of work for so many things at `each`.
 pub(crate) fn units(count: usize, each: u64) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX).saturating_mul(each)
+}
+
+/// Whether the document type that begins at a byte of a text brings rules of its own, in `[` and `]`. (The reader found it
+/// to be right.)
+pub(crate) fn has_own_rules(text: &str, at: usize) -> bool {
+    let mut quote = None;
+    for c in text.get(at..).unwrap_or_default().chars() {
+        match (quote, c) {
+            (None, '[') => return true,
+            (None, '>') => return false,
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(end), c) if c == end => quote = None,
+            _ => {}
+        }
+    }
+    false
 }

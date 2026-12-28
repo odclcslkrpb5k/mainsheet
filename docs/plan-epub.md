@@ -322,4 +322,5 @@ A chapter takes 7 ms in the median, 68 for nine of ten, 213 at worst; the larges
 with a byte order mark, and a float must not be placed again when a line is tried anew (that ran for ever in two chapters). Left: fixed pages, and the owner's books.
 
 **E1 so far (2026-12-28).** `mainsheet-zip` holds a file to the rules of XPS or of EPUB; `mainsheet-epub-syntax` finds the package, the order of the chapters, the contents and what is locked, and puts scrambled fonts right. All
-121 files open. Of 265 test books of others ten are refused, all broken on purpose, among them EPUBCheck's for names that are one but for accents and capitals. Left: a chapter as a tree, the contents' entries, fuzzing, attacks.
+121 files open. Of 265 test books of others ten are refused, all broken on purpose, among them EPUBCheck's for names that are one but for accents and capitals. A chapter becomes a tree at 5 ns a byte. Of the 3,826 chapters of the 121 files three are cut, those of the one page that is no XML; all files have contents that can be read. A chapter that is cut keeps what comes before its last whole block,
+however deep that stands, and says which elements were closed there, for the layout to look at. An XPS document that is a book too is refused, as the other way round. Fuzzed. Left: the outsider's look, which comes with that at E2.

@@ -311,3 +311,80 @@ fn limits_hold_and_all_work_is_paid_for() {
         assert_eq!(less, Error::WorkLimit, "{part}/16");
     }
 }
+
+/// The headings of a book whose contents are this, each as `level text > part#place`.
+fn headings(name: &str, text: &str) -> Vec<String> {
+    let mut parts = plain();
+    if name == "toc.ncx" {
+        // Without the newer ones.
+        parts[1].1 =
+            String::from_utf8(parts[1].1.clone()).unwrap().replace("scripted nav", "").into();
+    }
+    let full = format!("OEBPS/{name}");
+    parts.iter_mut().find(|part| part.0 == full).unwrap().1 = text.into();
+    let data = book(&parts);
+    let mut meter = Meter::new(1 << 30);
+    let open = Book::open(&data, &mut meter).unwrap();
+    let to = |to: &Option<_>| match to {
+        Some((part, place)) => format!("{}#{place}", open.name(*part)),
+        None => "-".to_owned(),
+    };
+    let found = open.headings(&mut meter).unwrap();
+    found.iter().map(|h| format!("{} {} > {}", h.level, h.text, to(&h.to))).collect()
+}
+
+#[test]
+fn the_contents_are_read_line_by_line() {
+    let nav = |lists: &str| {
+        format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><body>{lists}</body></html>"
+        )
+    };
+    let list = "<nav epub:type=\"page-list\"><ol><li><a href=\"x\">1</a></li></ol></nav><nav epub:type=\"x toc\"><h1>Contents</h1><ol>
+        <li><a href=\"text/one.xhtml#a\">One <i>and</i>\n  more</a><ol><li><a href=\"text/t%20w%C3%B6.xhtml\">Two</a></li><li><span>Only words</span></li></ol> not this</li>
+        <li><p><a href=\"http://a/b\">Out</a> <a href=\"nav.xhtml\">second</a></p></li><li><a href=\"text/one.xhtml\"> </a></li></ol></nav>";
+    assert_eq!(
+        headings("nav.xhtml", &nav(list)),
+        [
+            "0 One and more > OEBPS/text/one.xhtml#a",
+            "1 Two > OEBPS/text/t w\u{f6}.xhtml#",
+            "1 Only words > -",
+            "0 Out second > OEBPS/nav.xhtml#",
+        ]
+    );
+    let unnamed = "<nav><ol><li>a</li></ol></nav><nav><ol><li>b</li></ol></nav>";
+    assert_eq!(headings("nav.xhtml", &nav(unnamed)), ["0 a > -"]);
+    assert_eq!(headings("nav.xhtml", &nav("<p>a</p>")).len(), 0);
+
+    let ncx = "<!DOCTYPE ncx PUBLIC \"-//NISO//DTD ncx 2005-1//EN\" \"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd\"><ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><docTitle><text>The book</text></docTitle><navMap>
+        <navPoint><navLabel><text>One\n more</text></navLabel><content src=\"text/one.xhtml#a\"/><navPoint><navLabel><text>Two</text></navLabel><content src=\"gone\"/></navPoint></navPoint>
+        <navPoint><navLabel><text>Three</text></navLabel><content src=\"nav.xhtml\"/></navPoint></navMap><pageList><pageTarget><navLabel><text>1</text></navLabel><content src=\"x\"/></pageTarget></pageList></ncx>";
+    assert_eq!(
+        headings("toc.ncx", ncx),
+        ["0 One more > OEBPS/text/one.xhtml#a", "1 Two > -", "0 Three > OEBPS/nav.xhtml#"]
+    );
+}
+
+#[test]
+fn contents_have_an_end() {
+    let list = |items: &str| {
+        format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><nav><ol>{items}</ol></nav></body></html>"
+        )
+    };
+    let long = headings("nav.xhtml", &list(&format!("<li>{}</li>", "\u{e9}".repeat(300))));
+    assert_eq!(long, [format!("0 {} > -", "\u{e9}".repeat(200))]);
+    // Forty lists in each other are shown as 32.
+    let deep = "<li>a<ol>".repeat(40) + "<li>b</li>" + &"</ol></li>".repeat(40);
+    let deep = headings("nav.xhtml", &list(&deep));
+    assert_eq!((deep.len(), deep.last().unwrap().as_str()), (41, "31 b > -"));
+
+    let mut parts = plain();
+    let many = list(&"<li>a</li>".repeat(16_385));
+    parts.iter_mut().find(|part| part.0 == "OEBPS/nav.xhtml").unwrap().1 = many.into();
+    let data = book(&parts);
+    let mut meter = Meter::new(1 << 30);
+    let open = Book::open(&data, &mut meter).unwrap();
+    let error = open.headings(&mut meter).unwrap_err();
+    assert_eq!(error, Error::Limit("the number of headings"));
+}

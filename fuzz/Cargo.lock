@@ -86,6 +86,15 @@ name = "mainsheet-crypt"
 version = "0.1.0"
 
 [[package]]
+name = "mainsheet-epub-syntax"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+ "paranoid-unicode",
+ "paranoid-xml",
+]
+
+[[package]]
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [
@@ -109,6 +118,7 @@ dependencies = [
  "libfuzzer-sys",
  "mainsheet-bytes",
  "mainsheet-color",
+ "mainsheet-epub-syntax",
  "mainsheet-filters",
  "mainsheet-font",
  "mainsheet-ipc",
@@ -301,6 +311,11 @@ dependencies = [
  "paranoid-lzw",
  "paranoid-pixels",
 ]
+
+[[package]]
+name = "paranoid-unicode"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=f9851683573d12d0cace0d0b3dc44e576bee6519#f9851683573d12d0cace0d0b3dc44e576bee6519"
 
 [[package]]
 name = "paranoid-xml"

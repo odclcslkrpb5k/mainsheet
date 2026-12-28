@@ -295,6 +295,10 @@ impl<'a> Package<'a> {
         };
         package.types(meter)?;
         let start = package.start(meter)?;
+        // What a book in EPUB begins with (docs/plan-epub.md §5): one file must not be two.
+        if package.find("META-INF/container.xml").is_some() {
+            return refused("a package that is a book too");
+        }
         package.find_pages(start, meter)?;
         Ok(package)
     }

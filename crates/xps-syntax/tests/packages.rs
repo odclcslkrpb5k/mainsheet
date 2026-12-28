@@ -63,6 +63,16 @@ fn other_files_are_no_documents() {
 }
 
 #[test]
+fn a_document_is_not_a_book_too() {
+    let container = || file("META-INF/container.xml", b"<container/>");
+    let both = try_open(&changed(|p| p.others.push(container())));
+    assert_eq!(both, Err(Error::Refused("a package that is a book too")));
+    // One that is only a book is none of ours, and that is another thing to say.
+    let book = zip(&[file("mimetype", b"application/epub+zip"), container()]);
+    assert_eq!(Package::open(&book, &mut Meter::new(1 << 30)).unwrap_err(), Error::NotXps);
+}
+
+#[test]
 fn there_is_one_start_and_it_is_here() {
     let relationship = |id: &str, namespace: &str, more: &str| {
         format!(

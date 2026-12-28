@@ -11,7 +11,9 @@ mainsheet-color::icc 3
 mainsheet-cp3::bin/mainsheet-cp3 1
 mainsheet-crypt::tables 3
 mainsheet-crypt::vectors 8
-mainsheet-epub-syntax::books 11
+mainsheet-epub-syntax::books 13
+mainsheet-epub-syntax::chapters 5
+mainsheet-epub-syntax::hostile 4
 mainsheet-filters::filters 24
 mainsheet-filters::memory 1
 mainsheet-font::cff 31
@@ -80,7 +82,7 @@ mainsheet-xps-render::end_to_end 3
 mainsheet-xps-render::session 3
 mainsheet-xps-syntax::hostile 12
 mainsheet-xps-syntax::navigate 6
-mainsheet-xps-syntax::packages 10
+mainsheet-xps-syntax::packages 11
 mainsheet-xps-syntax::pages 14
 mainsheet-xps-syntax::values 8
 mainsheet-zip::hostile 5

@@ -2,7 +2,7 @@
 
 use crate::names::{folder, key};
 use crate::scramble::Scramble;
-use crate::{Error, MAX_PART, Meter, owned, push, resolve, units};
+use crate::{Error, MAX_PART, Meter, has_own_rules, owned, push, resolve, units};
 use mainsheet_zip::{Archive, Entry, Rules};
 use paranoid_xml::{Kind as Event, Limits, Options, Reader, Start};
 
@@ -12,7 +12,7 @@ const MAX_PARTS: usize = 65_535;
 const MAX_CHAPTERS: usize = 10_000;
 /// The most bytes of the container's own lists, and of the package. The largest package seen has 400 KB.
 const MAX_LIST: usize = 1 << 20;
-const MAX_PACKAGE: usize = 16 << 20;
+pub(crate) const MAX_PACKAGE: usize = 16 << 20;
 /// The most parts that are looked at for one that can be shown, each the fallback of the one before it.
 const MAX_FALLBACKS: usize = 16;
 /// The most bytes of the book's identifier, which some fonts are scrambled with. The longest seen has 50.
@@ -145,7 +145,7 @@ fn index(at: u32) -> usize {
 }
 
 /// Reads a list of the book: gives each element of the namespace that `take` is told of, and the text right within it.
-fn read_list<'n>(
+pub(crate) fn read_list<'n>(
     data: &[u8],
     namespaces: &[&'n str],
     meter: &mut Meter,
@@ -172,9 +172,11 @@ fn read_list<'n>(
                     }
                 }
                 Event::Text(text) if is_known => take(Said::Text(&text), meter)?,
-                Event::End(_) => {
+                Event::End(name) => {
                     is_known = false;
-                    take(Said::End, meter)?;
+                    if namespaces.iter().any(|uri| name.is(uri, name.local)) {
+                        take(Said::End(name.local), meter)?;
+                    }
                 }
                 // What a document type of its own says could change what is read; one that only names another is passed
                 // over, for nothing is fetched.
@@ -194,36 +196,21 @@ fn read_list<'n>(
     result
 }
 
-/// Whether the document type that begins at a byte of a text brings rules of its own, in `[` and `]`. (The reader found it
-/// to be right.)
-fn has_own_rules(text: &str, at: usize) -> bool {
-    let mut quote = None;
-    for c in text.get(at..).unwrap_or_default().chars() {
-        match (quote, c) {
-            (None, '[') => return true,
-            (None, '>') => return false,
-            (None, '"' | '\'') => quote = Some(c),
-            (Some(end), c) if c == end => quote = None,
-            _ => {}
-        }
-    }
-    false
-}
-
 /// What a list has.
-enum Said<'s, 'r, 'n> {
+pub(crate) enum Said<'s, 'r, 'n> {
     /// An element of this namespace.
     Start(&'n str, &'s Start<'r, 's>),
     Text(&'s str),
-    End,
+    /// An element of this name.
+    End(&'s str),
 }
 
 /// An attribute in no namespace; without white space around it.
-fn attribute<'r>(start: &Start<'r, '_>, name: &str) -> Option<&'r str> {
+pub(crate) fn attribute<'r>(start: &Start<'r, '_>, name: &str) -> Option<&'r str> {
     start.attribute(None, name).map(|value| value.trim_matches([' ', '\t', '\r', '\n']))
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split([' ', '\t', '\r', '\n']).filter(|word| !word.is_empty())
 }
 
@@ -412,7 +399,7 @@ impl<'a> Book<'a> {
         read_list(&data, &[PACKAGE, DUBLIN_CORE], meter, |said, meter| match said {
             Said::Start(namespace, start) => found.start(self, namespace, start, meter),
             Said::Text(text) => found.text(text),
-            Said::End => {
+            Said::End(_) => {
                 found.end();
                 Ok(())
             }

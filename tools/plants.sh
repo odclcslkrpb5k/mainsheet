@@ -1139,7 +1139,7 @@ plant_epub_two_parts_with_one_mark() {
   sed -i 's/\.any(|(a, b)| a\.id == b\.id)/.any(|(a, b)| a.id == b.id \&\& a.part == b.part)/' crates/epub-syntax/src/package.rs
 }
 plant_epub_lists_bring_rules() {
-  sed -i "s/^            (None, '\[') => return true,\$/            (None, '[') => return false,/" crates/epub-syntax/src/package.rs
+  sed -i "s/^            (None, '\[') => return true,\$/            (None, '[') => return false,/" crates/epub-syntax/src/lib.rs
 }
 plant_epub_is_an_xps_too() {
   sed -i 's/if book\.find("_rels\/\.rels")?\.is_some() {/if book.find("_rels\/none")?.is_some() {/' crates/epub-syntax/src/package.rs
@@ -1151,4 +1151,26 @@ plant_epub_fallbacks_not_followed() {
 plant_epub_address_leaves_the_book() {
   # A slash that is written as %2F makes two parts of one.
   sed -i "s/matches!(c, '\/' | '\\\\\\\\'))/matches!(c, '\\\\\\\\'))/" crates/epub-syntax/src/names.rs
+}
+plant_epub_scripts_are_text() {
+  sed -i 's/^    matches!(name, "script" | "template")$/    matches!(name, "template")/' crates/epub-syntax/src/tree.rs
+}
+plant_epub_fault_shows_half_a_block() {
+  # What was open where the fault is counts as whole. (What stands before it has a lower number.)
+  sed -i 's/take_while(|child| Some(\*child) != broken);$/take_while(|child| Some(*child) <= broken);/' crates/epub-syntax/src/tree.rs
+}
+plant_epub_part_of_a_table_shows() {
+  sed -i 's/^            | "fieldset"$/            | "table"\n            | "fieldset"/' crates/epub-syntax/src/tree.rs
+}
+plant_epub_chapter_brings_rules() {
+  sed -i 's/^                Event::Doctype(_) if crate::has_own_rules(text, event\.at) => {$/                Event::Doctype(_) if text.len() < event.at => {/' crates/epub-syntax/src/tree.rs
+}
+plant_epub_reading_is_free() {
+  sed -i 's/^            if reader\.work() > meter\.left() {$/            if reader.work() == u64::MAX {/' crates/epub-syntax/src/tree.rs
+}
+plant_epub_headings_without_end() {
+  sed -i 's/^        if self\.found\.len() >= MAX_HEADINGS {$/        if self.found.len() > 2 * MAX_HEADINGS {/' crates/epub-syntax/src/contents.rs
+}
+plant_xps_is_a_book_too() {
+  sed -i 's/if package\.find("META-INF\/container\.xml")\.is_some() {/if package.find("META-INF\/none").is_some() {/' crates/xps-syntax/src/package.rs
 }

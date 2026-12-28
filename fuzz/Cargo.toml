@@ -28,6 +28,7 @@ mainsheet-jpx = { path = "../crates/jpx" }
 mainsheet-ipc = { path = "../crates/ipc" }
 mainsheet-font = { path = "../crates/font" }
 mainsheet-color = { path = "../crates/color" }
+mainsheet-epub-syntax = { path = "../crates/epub-syntax" }
 mainsheet-xps-page = { path = "../crates/xps-page" }
 mainsheet-xps-syntax = { path = "../crates/xps-syntax" }
 mainsheet-zip = { path = "../crates/zip" }
@@ -165,6 +166,13 @@ bench = false
 [[bin]]
 name = "xps"
 path = "fuzz_targets/xps.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epub"
+path = "fuzz_targets/epub.rs"
 test = false
 doc = false
 bench = false
