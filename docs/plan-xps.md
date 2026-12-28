@@ -324,6 +324,12 @@ nine of ten, 248 at worst (it was 17, 47, 76 and 296). A path that is filled, st
 as the page; a drawing that is shown once is drawn in its place and not as a picture first, which is sharper too; pictures without an opacity
 no longer pay for one. What is left at the far end is decoding: 20 megapixels on one page.
 
+Gradients (2026-12-28) take 18 to 43 ns a pixel where they took 38 to 117, and are the same to the last bit, or to a rounding where two bytes are
+equally near: what holds for the whole gradient is worked out once, each pixel begins at the stops of the one before it, and linear light is
+turned into bytes by the 255 values at which the byte changes, not by powers. Pages with large ones are a fifth to a quarter faster. A shortcut
+for turned pictures was tried and brought nothing. **Colours of drawings by a matrix profile are not built**: of the 550 files 13 name a profile for
+one, and each of those is a printer's, made of tables. The owner's documents may show another picture.
+
 **What is an XPS file** to the dispatcher: a zip (`PK\3\4` at the start) goes to the XPS viewer, which looks inside and says "this
 is not an XPS file" to any other. EPUB will be told apart by the `mimetype` it begins with. `%PDF-` in the first KiB still means PDF,
 and the XPS viewer refuses such a file too, so that no file is two things.

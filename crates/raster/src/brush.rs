@@ -243,33 +243,22 @@ impl Gradient {
 
     /// The colour at a place along the gradient, which is 0 to 1.
     fn colour(&self, place: f64) -> Channels {
-        // The first stop past it, and the one before that: at a place with two stops the second counts.
-        let after = self.stops.partition_point(|stop| stop.0 <= place).max(1);
-        let before = self.stops.get(after.saturating_sub(1)).copied().unwrap_or_default();
-        let Some(next) = self.stops.get(after).copied() else { return before.1 };
-        let part = (place - before.0) / (next.0 - before.0);
-        mixed(before.1, next.1, if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.0 })
+        self.between(place).colour(place)
     }
 
-    fn at(&self, p: Point) -> Texel {
-        let place = self.place(p);
-        let colour = match (self.spread, place) {
-            // Before the first of two stops at 0 it is that one's colour, and not the second's.
-            (Spread::Pad, Some(place)) if place < 0.0 => self.end(false),
-            (Spread::Pad, Some(place)) if place > 1.0 => self.end(true),
-            (Spread::Pad, Some(place)) => self.colour(place),
-            (Spread::Repeat, Some(place)) => self.colour(place - place.floor()),
-            (Spread::Reflect, Some(place)) => {
-                self.colour((place - 2.0 * (place / 2.0 + 0.5).floor()).abs())
-            }
-            (Spread::Reflect, None) => self.end(false),
-            (Spread::Pad | Spread::Repeat, None) => self.end(true),
-        };
-        let [red, green, blue, opacity] = colour;
-        let shown = |value: f64| {
-            unit_to_u8(narrow(if self.is_linear { from_linear(value) } else { value }))
-        };
-        Texel::solid([shown(red), shown(green), shown(blue)], unit_to_u8(narrow(opacity)))
+    /// The two stops about a place: the first one past it, and the one before that. At a place with two stops the second
+    /// counts.
+    fn between(&self, place: f64) -> Step {
+        let after = self.stops.partition_point(|stop| stop.0 <= place).max(1);
+        let from = self.stops.get(after.saturating_sub(1)).copied().unwrap_or_default();
+        let to = self.stops.get(after).copied().unwrap_or((f64::INFINITY, from.1));
+        let share = 1.0 / (to.0 - from.0);
+        let share = if share.is_finite() { share } else { 0.0 };
+        let mut way = to.1;
+        for (way, from) in way.iter_mut().zip(from.1) {
+            *way = (*way - from) * share;
+        }
+        Step { start: from.0, end: to.0, from: from.1, way }
     }
 
     /// The colour and the opacity of all of it together, for where it is pressed flat (§18.1.3).
@@ -297,6 +286,144 @@ impl Gradient {
         let halvings = u64::from(usize::BITS.saturating_sub(self.stops.len().leading_zeros()));
         let linear = if self.is_linear { LINEAR_COST } else { 0 };
         GRADIENT_COST.saturating_add(halvings.saturating_mul(HALVING_COST)).saturating_add(linear)
+    }
+}
+
+/// The part of a gradient between two stops.
+#[derive(Debug, Clone, Copy)]
+struct Step {
+    /// Where it begins, and where the next one does.
+    start: f64,
+    end: f64,
+    from: Channels,
+    /// How far each channel goes for all of the gradient's length.
+    way: Channels,
+}
+
+impl Step {
+    fn holds(&self, place: f64) -> bool {
+        self.start <= place && place < self.end
+    }
+
+    fn colour(&self, place: f64) -> Channels {
+        let part = (place - self.start).max(0.0);
+        let [red, green, blue, opacity] = self.from;
+        let way = self.way.map(|way| way * part);
+        [red + way[0], green + way[1], blue + way[2], opacity + way[3]]
+    }
+}
+
+/// Linear light to bytes of sRGB.
+#[derive(Debug)]
+struct Light {
+    /// From which light on each byte is the nearest, but for the first.
+    from: [f64; 255],
+    /// What each channel was last: the next pixel's is mostly the same, or one beside it.
+    last: [u8; 3],
+}
+
+/// Units of work for making a [`Light`]: a power for each byte.
+const LIGHT_COST: u64 = 255 * 20;
+
+impl Light {
+    fn new() -> Self {
+        let mut from = [0.0; 255];
+        for (from, byte) in from.iter_mut().zip(0u8..) {
+            *from = to_linear((f64::from(byte) + 0.5) / 255.0);
+        }
+        Self { from, last: [0; 3] }
+    }
+
+    fn bytes(&mut self, light: [f64; 3]) -> [u8; 3] {
+        let from = &self.from;
+        for (last, light) in self.last.iter_mut().zip(light) {
+            let at = usize::from(*last);
+            let is_above = at == 0 || from.get(at.saturating_sub(1)).is_some_and(|v| *v <= light);
+            let is_below = from.get(at).is_none_or(|v| light < *v);
+            if !(is_above && is_below) {
+                *last = u8::try_from(from.partition_point(|v| *v <= light)).unwrap_or(u8::MAX);
+            }
+        }
+        self.last
+    }
+}
+
+/// How far along a gradient the middle of a pixel is.
+#[derive(Debug)]
+enum Lay {
+    /// So much, and so much more for each pixel across and down.
+    Line { at: f64, across: f64, down: f64 },
+    /// By the ellipses, in the brush's own space, which this takes the device's to.
+    Ellipse(Transform),
+}
+
+/// A gradient as its pixels are gone through, one after another.
+#[derive(Debug)]
+struct Going<'g> {
+    gradient: &'g Gradient,
+    lay: Lay,
+    step: Step,
+    /// If the colours are in linear light.
+    light: Option<Light>,
+    /// The colours before its beginning and past its end.
+    ends: [Texel; 2],
+}
+
+impl<'g> Going<'g> {
+    /// `back` takes the device's space to the brush's.
+    fn new(gradient: &'g Gradient, back: &Transform) -> Self {
+        let place = |x: f64, y: f64| gradient.place(back.apply(Point::new(x + 0.5, y + 0.5)));
+        let lay = match gradient.along {
+            Along::Line { start, end } => {
+                let way = end - start;
+                let length = way.dot(way);
+                let along = |x: f64, y: f64| {
+                    if length > 0.0 { Point::new(x, y).dot(way) / length } else { 0.0 }
+                };
+                let at = place(0.0, 0.0).unwrap_or(1.0);
+                Lay::Line { at, across: along(back.a, back.b), down: along(back.c, back.d) }
+            }
+            Along::Ellipse { .. } => Lay::Ellipse(*back),
+        };
+        let light = gradient.is_linear.then(Light::new);
+        let ends = [Texel::default(); 2];
+        let mut going = Self { gradient, lay, step: gradient.between(0.0), light, ends };
+        going.ends = [going.shown(gradient.end(false)), going.shown(gradient.end(true))];
+        going
+    }
+
+    fn shown(&mut self, [red, green, blue, opacity]: Channels) -> Texel {
+        let colour = match &mut self.light {
+            Some(light) => light.bytes([red, green, blue]),
+            None => [red, green, blue].map(|value| unit_to_u8(narrow(value))),
+        };
+        Texel::solid(colour, unit_to_u8(narrow(opacity)))
+    }
+
+    /// The colour of a pixel of the device.
+    fn at(&mut self, x: i32, y: i32) -> Texel {
+        let [before, past] = self.ends;
+        let place = match &self.lay {
+            Lay::Line { at, across, down } => Some(at + across * f(x) + down * f(y)),
+            Lay::Ellipse(back) => {
+                self.gradient.place(back.apply(Point::new(f(x) + 0.5, f(y) + 0.5)))
+            }
+        };
+        let place = match (self.gradient.spread, place) {
+            // Before the first of two stops at 0 it is that one's colour, and not the second's.
+            (Spread::Pad, Some(place)) if place < 0.0 => return before,
+            (Spread::Pad, Some(place)) if place > 1.0 => return past,
+            (Spread::Pad, Some(place)) => place,
+            (Spread::Repeat, Some(place)) => place - floor(place),
+            (Spread::Reflect, Some(place)) => (place - 2.0 * floor(place / 2.0 + 0.5)).abs(),
+            (Spread::Reflect, None) => return before,
+            (Spread::Pad | Spread::Repeat, None) => return past,
+        };
+        if !self.step.holds(place) {
+            self.step = self.gradient.between(place);
+        }
+        let colour = self.step.colour(place);
+        self.shown(colour)
     }
 }
 
@@ -843,10 +970,11 @@ pub fn paint_with(
     match brush {
         Brush::Plain(_) => Ok(()),
         Brush::Gradient(gradient) => {
-            pixmap.paint_image(&spans, ink, clip, gradient.cost(), budget, |x, y| {
-                let (x, y) = middle(x, y);
-                gradient.at(back.apply(Point::new(x, y)))
-            })
+            if gradient.is_linear {
+                budget.spend(LIGHT_COST)?;
+            }
+            let mut going = Going::new(gradient, &back);
+            pixmap.paint_image(&spans, ink, clip, gradient.cost(), budget, |x, y| going.at(x, y))
         }
         Brush::Tiles(tiles) => {
             let (wide, high) = tiles.samples;

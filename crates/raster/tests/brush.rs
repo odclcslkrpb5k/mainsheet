@@ -116,6 +116,43 @@ fn colours_mix_in_linear_light_if_asked() {
     assert_eq!((light.first(), light.last()), (Some(&[0; 3]), Some(&[255; 3])));
 }
 
+/// What a pixel remembers of the one before it must not show: there and back through nine stops, 400 times in 2000 pixels
+/// and then slowly, each colour is the byte nearest to the one worked out alone.
+#[test]
+fn each_pixel_is_worked_out_as_if_it_were_alone() {
+    let place = |i: u8| f64::from(i) / 8.0;
+    // Colours that jump about: multiples of 5 and 3 of eighths, cut to one.
+    let of = |i: u8, by: u8| f64::from(i.wrapping_mul(by) % 9) / 8.0;
+    let stops: Vec<(f64, Channels)> =
+        (0..9).map(|i| (place(i), [of(i, 5), of(i, 2), of(i, 7), 1.0])).collect();
+    for (is_linear, length) in [(false, 5.0), (true, 5.0), (false, 1900.0), (true, 1900.0)] {
+        let line = Along::Line { start: Point::new(0.0, 0.0), end: Point::new(length, 0.0) };
+        // The stops' colours are given in sRGB, and mixed in light.
+        let gradient = Gradient::new(line, Spread::Reflect, &stops, is_linear);
+        let shown = strip(2000, Brush::Gradient(&gradient), &Transform::IDENTITY);
+        let light =
+            |v: f64| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let back =
+            |v: f64| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        for (x, pixel) in (0u32..).zip(row(&shown, 0)) {
+            let along = (f64::from(x) + 0.5) / length;
+            let along = 1.0 - (along.rem_euclid(2.0) - 1.0).abs();
+            let pair = stops.windows(2).find(|pair| along <= pair[1].0).unwrap();
+            let part = (along - pair[0].0) / (pair[1].0 - pair[0].0);
+            for (channel, byte) in pixel.into_iter().enumerate() {
+                let (from, to) = (pair[0].1[channel], pair[1].1[channel]);
+                let value = if is_linear {
+                    back(light(from) + (light(to) - light(from)) * part)
+                } else {
+                    from + (to - from) * part
+                };
+                let off = (f64::from(byte) - value * 255.0).abs();
+                assert!(off <= 0.5001, "{is_linear} {length} {x} {channel}: {byte}, {value}");
+            }
+        }
+    }
+}
+
 #[test]
 fn opacity_changes_beside_the_colour() {
     // From blue that is not there to red that is: half way, half of a colour half way between, on white.

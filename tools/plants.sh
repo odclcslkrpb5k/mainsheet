@@ -1111,3 +1111,10 @@ plant_place_not_gone_to() {
 plant_place_of_a_page_to_come_lost() {
   sed -i 's/^    let awaited = left\.filter(.*);$/    let awaited = None;/' crates/viewer/src/run.rs
 }
+plant_gradient_keeps_its_stops() {
+  # Never the next two, only those before.
+  sed -i 's/^        self\.start <= place && place < self\.end$/        self.start <= place \&\& self.start < self.end/' crates/raster/src/brush.rs
+}
+plant_gradient_light_keeps_its_byte() {
+  sed -i 's/^            if !(is_above && is_below) {$/            if !(is_above || is_below) {/' crates/raster/src/brush.rs
+}

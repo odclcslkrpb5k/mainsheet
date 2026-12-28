@@ -328,3 +328,5 @@ place_file_read_whole|tests|what_cannot_be_read_in_the_file_is_passed_over
 place_file_for_everybody|tests|the_file_says_no_more_than_it_must_and_to_nobody_else
 place_of_a_page_to_come_lost|a program's pages (under Xvfb)|opened again, it is at
 place_not_gone_to|keys and mouse (under Xvfb)|opened again, it is at
+gradient_keeps_its_stops|tests|each_pixel_is_worked_out_as_if_it_were_alone
+gradient_light_keeps_its_byte|tests|each_pixel_is_worked_out_as_if_it_were_alone
