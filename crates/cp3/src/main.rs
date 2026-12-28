@@ -50,7 +50,7 @@ fn run(mode: Mode) -> ExitCode {
         Mode::DoublePanic => {
             // The abort below is the fixture. Not dumpable: the host may pipe cores to
             // systemd-coredump, which ignores `ulimit -c 0`, and would keep one per gate run.
-            if mainsheet_sandbox::lockdown::set_not_dumpable().is_err() {
+            if paranoid_sandbox::lockdown::set_not_dumpable().is_err() {
                 return ExitCode::from(5);
             }
             let survived = std::panic::catch_unwind(|| {

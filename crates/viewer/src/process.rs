@@ -11,8 +11,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use mainsheet_ipc::{FRAME, Frame};
-use mainsheet_sandbox::lockdown;
-use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
+use paranoid_sandbox::lockdown;
+use paranoid_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::{Instant, remaining_ms};
 use crate::helper::{Fault, sanitize};

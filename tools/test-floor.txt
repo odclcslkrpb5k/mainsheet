@@ -67,8 +67,6 @@ mainsheet-raster::nib 11
 mainsheet-raster::outline 5
 mainsheet-raster::raster 55
 mainsheet-red-helper::supervision 18
-mainsheet-sandbox 17
-mainsheet-sandbox-proof::bin/mainsheet-sandbox-proof 4
 mainsheet-viewer::address 4
 mainsheet-viewer::view 30
 mainsheet-xps-page::attacks 8

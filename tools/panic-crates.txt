@@ -1,5 +1,5 @@
 # The builds whose panics are listed (panic-sites; the reviewed list is docs/panic-sites.txt): every
-# crate the render helper links. tools/check-structure refuses one missing here.
+# crate of ours the render helper links (paranoid-sandbox's own gate lists its). tools/check-structure refuses one missing here.
 #
 # An abort inside std that no input chooses: mostly a BTreeMap caught half changed by another
 # panic, or a reference count that overflowed. The helper dies either way, and one page fails.
@@ -21,7 +21,6 @@ mainsheet-jbig2
 mainsheet-jpx
 mainsheet-mq
 mainsheet-ipc
-mainsheet-sandbox
 mainsheet-pdf-render
 mainsheet-xps-render
 mainsheet-text except=alloc::raw_vec::handle_error except=alloc::alloc::handle_alloc_error

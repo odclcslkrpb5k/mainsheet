@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# The render helper's confinement, proved at run time (docs/plan.md §5): builds the sandbox proof
-# for glibc and for static musl (the helper's release target) and runs every case of each.
+# The confinement, proved at run time (docs/plan.md §5): runs the proof of paranoid-sandbox, at the commit that
+# Cargo.toml pins, built with this project's compiler, on glibc and on static musl (the helpers' release target).
 #   tools/sandbox-proof           the suite, both targets (gate step)
 #   tools/sandbox-proof timing N  spawn-to-ready timings, both targets
 set -euo pipefail
 IFS=$'\n\t'
 cd "$(dirname "$0")/.."
-target_dir=${CARGO_TARGET_DIR:-target}
+rev=$(sed -nE 's|^paranoid-sandbox = \{ git = .*, rev = "([0-9a-f]{40})" \}$|\1|p' Cargo.toml)
+[[ -n "$rev" ]] || { printf 'sandbox-proof: Cargo.toml pins no commit of paranoid-sandbox\n' >&2; exit 1; }
+cargo fetch --locked --quiet
+sources=("${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/paranoid-sandbox-*/"${rev:0:7}")
+[[ -d "${sources[0]}" ]] || { printf 'sandbox-proof: %s is not there\n' "${sources[0]}" >&2; exit 1; }
+target_dir=${CARGO_TARGET_DIR:-target}/sandbox-proof
 mode=(suite)
 if [[ "${1:-}" == timing ]]; then mode=(timing "${2:?timing needs a count}"); fi
 fail=0
 for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl; do
-  cargo build --release --locked --quiet -p mainsheet-sandbox-proof --target "$target"
+  # From here, not from its folder: rustup and cargo then take this project's compiler and settings.
+  cargo build --release --locked --quiet --manifest-path "${sources[0]}/Cargo.toml" --target-dir "$target_dir" \
+    -p paranoid-sandbox-proof --bin paranoid-sandbox-proof --target "$target"
   printf -- '-- %s\n' "$target"
-  "$target_dir/$target/release/mainsheet-sandbox-proof" "${mode[@]}" || fail=1
+  "$target_dir/$target/release/paranoid-sandbox-proof" "${mode[@]}" || fail=1
 done
 exit "$fail"

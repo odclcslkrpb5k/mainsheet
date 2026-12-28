@@ -197,15 +197,11 @@ dependencies = [
  "mainsheet-ipc",
  "mainsheet-ps-lang",
  "mainsheet-ps-page",
- "mainsheet-sandbox",
+ "paranoid-sandbox",
 ]
 
 [[package]]
 name = "mainsheet-raster"
-version = "0.1.0"
-
-[[package]]
-name = "mainsheet-sandbox"
 version = "0.1.0"
 
 [[package]]
@@ -288,6 +284,11 @@ dependencies = [
  "paranoid-inflate",
  "paranoid-pixels",
 ]
+
+[[package]]
+name = "paranoid-sandbox"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=bf86acc6c9981eaa6cd5fb94e48d313b250562f4#bf86acc6c9981eaa6cd5fb94e48d313b250562f4"
 
 [[package]]
 name = "paranoid-tiff"

@@ -15,7 +15,7 @@ use mainsheet_ipc::{
     Failure, LayerState, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit,
     feature_names,
 };
-use mainsheet_sandbox::memfd;
+use paranoid_sandbox::memfd;
 
 use crate::ask::Password;
 use crate::clock;

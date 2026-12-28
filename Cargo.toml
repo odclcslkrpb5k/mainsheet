@@ -30,8 +30,6 @@ default-members = [
     "crates/ps-run",
     "crates/raster",
     "crates/red-helper",
-    "crates/sandbox",
-    "crates/sandbox-proof",
     "crates/text",
     "crates/viewer",
     "crates/xps",
@@ -51,7 +49,9 @@ publish = false
 # Every requirement is an exact `=` pin (TC-3); tools/check-structure refuses any other. Each is
 # justified in docs/dependencies.md (TC-7).
 [workspace.dependencies]
-mainsheet-sandbox = { path = "crates/sandbox" }
+# The confinement of the programs that read documents: once a crate here, now the family's, and kept by this
+# project's session. Moving it is a review of its diff.
+paranoid-sandbox = { git = "https://github.com/odclcslkrpb5k/paranoid-sandbox", rev = "bf86acc6c9981eaa6cd5fb94e48d313b250562f4" }
 mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-cmap = { path = "crates/cmap" }
 mainsheet-color = { path = "crates/color" }
@@ -104,7 +104,7 @@ miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-
 unknown_lints = { level = "deny", priority = -100 }
 rust_2018_idioms = { level = "deny", priority = -1 }
 # deny, not forbid: an `#[expect]` cannot override a forbid (E0453). The exceptions are the
-# syscall and allocator modules of crates/sandbox, counted by tools/check-structure.
+# starts of the confined programs, counted by tools/check-structure.
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"

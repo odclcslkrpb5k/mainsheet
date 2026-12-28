@@ -8,7 +8,7 @@
 # or not the policy holds, so it proves nothing (Rust appendix).
 plant_unsafe_call() {
   printf '\n/// # Safety\n/// None.\npub unsafe fn raw() {}\npub fn planted() {\n    // SAFETY: none needed.\n    unsafe { raw() }\n}\n' \
-    >> crates/sandbox/src/memfd.rs
+    >> crates/ipc/src/lib.rs
 }
 plant_constant_unexplained() {
   printf '\npub const PLANTED_SEED: u64 = 0x9e37_79b9_7f4a_7c15;\n' >> crates/bytes/src/lib.rs
@@ -32,7 +32,7 @@ plant_infallible_allocation() {
   sed -i 's/^                let mut data = image\.data;$/&\n                if cfg!(not(debug_assertions)) {\n                    data.append(\&mut vec![0u8; image.stride]);\n                }/' crates/filters/src/fax.rs
 }
 plant_unsafe_exception() {
-  printf '\n#[expect(unsafe_code, reason = "planted")]\npub fn planted() {}\n' >> crates/sandbox/src/lockdown.rs
+  printf '\n#[expect(unsafe_code, reason = "planted")]\npub fn planted() {}\n' >> crates/viewer/src/address.rs
 }
 plant_no_panic_block_weakened() {
   sed -i '/^    clippy::arithmetic_side_effects,$/d' crates/bytes/src/lib.rs
@@ -61,10 +61,6 @@ plant_runtime_dependency() {
 }
 plant_expired_waiver() {
   sed -i 's/^ignore = \[\]$/ignore = [\n    { id = "RUSTSEC-2020-0071", reason = "expires 2020-01-01: planted" },\n]/' deny.toml
-}
-plant_lockdown_reordered() {
-  sed -i '/^    lockdown::prepare_panics(2);$/d' crates/sandbox-proof/src/main.rs
-  sed -i 's/^    lockdown::confine().map_err(|e| e.to_string())?;$/&\n    lockdown::prepare_panics(2);/' crates/sandbox-proof/src/main.rs
 }
 plant_lockfile_drift() {
   sed -i 's/^proptest = { version = "=1.12.0"/proptest = { version = "=1.11.0"/' Cargo.toml
@@ -107,14 +103,14 @@ plant_indexing_in_bytes() {
 plant_arithmetic_in_bytes() {
   printf '\n#[must_use]\npub fn planted(a: u32, b: u32) -> u32 {\n    a + b\n}\n' >> crates/bytes/src/lib.rs
 }
-plant_unwrap_in_sandbox() {
-  printf '\n#[must_use]\npub fn planted(v: Option<u32>) -> u32 {\n    v.unwrap()\n}\n' >> crates/sandbox/src/lockdown.rs
+plant_unwrap_in_viewer() {
+  printf '\n#[must_use]\npub fn planted(v: Option<u32>) -> u32 {\n    v.unwrap()\n}\n' >> crates/viewer/src/address.rs
 }
 plant_hashmap_in_bytes() {
   printf '\n#[must_use]\npub fn planted() -> usize {\n    std::collections::HashMap::<u8, u8>::new().len()\n}\n' >> crates/bytes/src/lib.rs
 }
-plant_println_in_sandbox() {
-  printf '\npub fn planted() {\n    println!("planted");\n}\n' >> crates/sandbox/src/lockdown.rs
+plant_println_in_viewer() {
+  printf '\npub fn planted() {\n    println!("planted");\n}\n' >> crates/viewer/src/address.rs
 }
 plant_misspelled_lint() {
   sed -i 's/^dbg_macro = "deny"$/dbg_macroo = "deny"/' Cargo.toml
@@ -154,13 +150,6 @@ plant_deleted_test() {
 plant_take_reads_one_short() {
   # In debug builds only, as the tests run: a release build would first show in the panic sites.
   sed -i 's/^            \.split_at_checked(count)$/            .split_at_checked(count.saturating_sub(usize::from(cfg!(debug_assertions))))/' crates/bytes/src/lib.rs
-}
-plant_filter_allows_fd3() {
-  sed -i 's/^pub const HIGHEST_FD: u32 = 2;$/pub const HIGHEST_FD: u32 = 3;/' crates/sandbox/src/filter.rs
-}
-plant_arena_reuses_across_classes() {
-  sed -i 's/^        let Some(class) = class_of(layout) else { return ptr::null_mut() };$/        let Some(class) = class_of(layout).map(|_| 0) else { return ptr::null_mut() };/' \
-    crates/sandbox/src/arena.rs
 }
 # --- M1: codecs and PDF structure ------------------------------------------------------------
 # Inflate's own plants moved to paranoid-codecs with it (2026-12-20); this one checks that
@@ -629,24 +618,6 @@ plant_panic_abort() {
   # sites; in every program, in the first frame: the helper panics once, on purpose, as it starts.)
   sed -i 's/^cargo build --release --locked -p mainsheet-cp3 --quiet$/CARGO_PROFILE_RELEASE_PANIC=abort &/' tools/cp3
 }
-plant_unwinder_not_warmed() {
-  # The proof's program never prepares for panics. (In the sandbox crate it would first show in the
-  # panic sites; the call stays in its place, or it would show in the order of the steps.)
-  sed -i 's/^    lockdown::prepare_panics(2);$/    if std::env::args().len() > 99 {\n        lockdown::prepare_panics(2);\n    }/' crates/sandbox-proof/src/main.rs
-}
-plant_filter_never_installed() {
-  # In the glibc release build only: the end-to-end tests would find it in their debug build.
-  sed -i 's/^    sys::install_seccomp_filter(&crate::filter::PROGRAM).map_err(Error::Seccomp)$/    if cfg!(all(target_env = "gnu", not(debug_assertions))) {\n        return Ok(());\n    }\n&/' \
-    crates/sandbox/src/lockdown.rs
-}
-plant_descriptors_not_closed() {
-  # In the glibc release build only: the end-to-end tests would find it in their debug build.
-  sed -i 's/^    match highest_kept\.checked_add(1) {$/    if cfg!(all(target_env = "gnu", not(debug_assertions))) {\n        return Ok(());\n    }\n&/' \
-    crates/sandbox/src/sys.rs
-}
-plant_descriptor_kinds_ignored() {
-  sed -i 's/^    if found == wanted { Ok(()) }/    if found.len() == wanted.len() { Ok(()) }/' crates/sandbox/src/lockdown.rs
-}
 plant_broken_fuzz_target() {
   sed -i 's/mainsheet_bytes::exercise(data)/mainsheet_bytes::exercise(data, 1)/' fuzz/fuzz_targets/reader.rs
 }
@@ -673,10 +644,6 @@ plant_unsafe_crate_unreviewed() {
   # shellcheck disable=SC2016 # the backticks are literal: the table's code span
   sed -i '/^| `gethostname` | /d' docs/dependencies.md
 }
-plant_helper_lockdown_reordered() {
-  sed -i '/^    lockdown::prepare_panics(2);$/d' crates/sandbox/src/confined.rs
-  sed -i 's/^    lockdown::confine().map_err(|_e| ())?;$/    lockdown::confine().map_err(|_e| ())?;\n    lockdown::prepare_panics(2);/' crates/sandbox/src/confined.rs
-}
 plant_frame_before_expose() {
   sed -i 's/^    let (mut shown, mut title) = desk\.render();$/&\n    show(\&mut display, shown)?;/' crates/viewer/src/run.rs
 }
@@ -694,9 +661,6 @@ plant_reply_id_unchecked() {
 }
 plant_respawns_unbounded() {
   sed -i 's/^const MAX_RESPAWNS: u32 = 3;$/const MAX_RESPAWNS: u32 = 1000;/' crates/viewer/src/document.rs
-}
-plant_framebuffer_unsealed() {
-  sed -i '/^    sys::add_seals(fd.as_raw_fd(), FRAMEBUFFER_SEALS)?;$/d' crates/sandbox/src/memfd.rs
 }
 plant_references_in_a_list_unread() {
   # The parameters of a list of filters are read only where the whole list is a reference.
@@ -959,10 +923,6 @@ plant_ps_no_room_no_word() {
 plant_ps_pattern_takes_anothers_drawing() {
   sed -i 's/= self\.patterns\.get_mut(number)\.and_then(Rc::get_mut) {/= self.patterns.get_mut(number ^ 1).and_then(Rc::get_mut) {/' crates/ps-lang/src/graphics.rs
 }
-plant_starved_helper_says_nothing() {
-  # A helper that ran out of memory shows half a page, though the pages before it are to blame.
-  sed -i 's/^            self\.refused = true;$/            self.refused = false;/' crates/sandbox/src/arena.rs
-}
 plant_replaced_helper_counts_as_crashed() {
   # Four hungry pages, and every page after them is given up.
   sed -i 's/^            if !std::mem::take(&mut self\.is_replaced) {$/            if !std::mem::take(\&mut self.is_replaced) || self.respawns < u32::MAX {/' crates/viewer/src/document.rs
@@ -1116,4 +1076,19 @@ plant_picture_squeezed_is_blurred() {
 plant_xps_layer_misses_the_stroke() {
   # The layer a path is painted on has room for its filling only.
   sed -i 's/^        for within in both {$/        for within in both.into_iter().take(1) {/' crates/xps-page/src/paint.rs
+}
+plant_sandbox_not_pinned() {
+  # Seven digits are enough for cargo, and for whoever finds another commit that begins so.
+  sed -i -E 's/^(paranoid-sandbox = .* rev = "[0-9a-f]{7})[0-9a-f]{33}"/\1"/' Cargo.toml
+}
+plant_helper_starts_its_own_way() {
+  sed -i 's/^    unsafe { confined::run(&ARENA, serve) }$/    unsafe { confined::run(\&ARENA, |c| if c.fds == 0 { Ok(()) } else { serve(c) }) }/' crates/ps-run/src/main.rs
+}
+plant_starved_helper_says_nothing() {
+  # A helper that ran out of memory shows half a page, though the pages before it are to blame.
+  sed -i 's/^                is_used |= alone\.is_some();$/                is_used \&= alone.is_some();/' crates/pdf-render/src/main.rs
+}
+plant_panic_aborts_on_musl() {
+  # Only what ships loses its unwinding: CP-3 and the tests are built for glibc.
+  printf '\n[target.x86_64-unknown-linux-musl]\nrustflags = ["-Cpanic=abort"]\n' >> .cargo/config.toml
 }

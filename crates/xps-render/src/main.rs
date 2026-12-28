@@ -22,8 +22,8 @@
 //! the lockdown fails, 4 when the viewer breaks the protocol, 70 after a contained panic.
 
 use mainsheet_ipc::{FRAME, Failure, Reply, Request};
-use mainsheet_sandbox::Arena;
-use mainsheet_sandbox::confined::{self, Breach, Confined, read_frame, send_frame};
+use paranoid_sandbox::Arena;
+use paranoid_sandbox::confined::{self, Breach, Confined, read_frame, send_frame};
 
 #[global_allocator]
 static ARENA: Arena = Arena::new();

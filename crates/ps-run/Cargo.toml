@@ -20,7 +20,7 @@ test = false
 mainsheet-ipc.workspace = true
 mainsheet-ps-lang.workspace = true
 mainsheet-ps-page.workspace = true
-mainsheet-sandbox.workspace = true
+paranoid-sandbox.workspace = true
 
 [dev-dependencies]
 mainsheet-viewer.workspace = true

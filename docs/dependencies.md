@@ -11,11 +11,11 @@ add one. Each entry names:
 ## Runtime crates
 
 The crates that touch document bytes (`mainsheet-bytes`, `-filters`, `-pdf-syntax`,
-`-pdf-interp`, `-raster`, `-ipc`, `-pdf-render`) and the sandbox depend on nothing outside the
-workspace. The render helper links no third-party code at all. `tools/check-structure` rule 5
+`-pdf-interp`, `-raster`, `-ipc`, `-pdf-render`) depend on nothing outside the
+workspace but the family's own crates, named below. The render helper links no third-party code at all. `tools/check-structure` rule 5
 enforces this; rule 5b keeps x11rb inside `mainsheet-display` and out of every helper.
 
-Raw syscalls are made with inline `asm!` in `crates/sandbox/src/sys.rs`, not through `libc` or
+Raw syscalls are made with inline `asm!` in `paranoid-sandbox` (`crates/sandbox/src/sys.rs` there), not through `libc` or
 `rustix`. That code covers the calls the helper and the viewer's supervision need: read, write,
 exit, prctl, close_range, prlimit64, memfd_create, fcntl, ftruncate, lseek, mmap, poll and dup2.
 
@@ -48,6 +48,15 @@ THIRD-PARTY-NOTICES.
 | `paranoid-lzw` | `f9851683` | `mainsheet-filters` | LZW, PDF's variant (`Variant::pdf(EarlyChange)`): Mainsheet's own, moved and generalised for GIF and TIFF. | Keeping a second copy here |
 | `paranoid-ccitt` | `f9851683` | `mainsheet-filters` | CCITT fax, Group 3 and Group 4 (`CCITTFaxDecode`), written there for Mainsheet and checked against libtiff; metered, and damaged data decoded as far as it goes. | A second fax decoder here; libtiff's, in C |
 | `paranoid-xml` | `f9851683` | `mainsheet-xps-syntax` | The markup of XPS, and later of EPUB: names, namespaces and values, with every limit before the memory it bounds and all work charged; nothing outside the document is ever read. Its code was read before it was taken (2026-12-28), and no fault found. | `quick-xml` and `roxmltree`: third-party, neither with a meter; the first leaves well-formedness to its user |
+
+**The family's sandbox (owner, 2026-12-28)**, `paranoid-sandbox`, is this project's own confinement in a repository of its own, so
+that other programs of the family can use it; this project's session keeps it. It is pinned to one full commit, has no dependency, and
+is held to the same gate: its `unsafe` counted, its panics listed, its proof run on glibc and on musl. `tools/sandbox-proof` runs that proof here
+as well, with this project's compiler. Moving the pin is a review of the diff.
+
+| Crate | Pinned commit | Used by | Why | Alternatives rejected |
+|---|---|---|---|---|
+| `paranoid-sandbox` | `bf86acc6` | the viewers, the confined programs, `mainsheet-ask` | The filter, the lockdown, the heap that needs no system call, sealed memory | A second copy in each program that needs one; `libc`, `rustix` and `seccompiler`: more code in the program that must not go wrong |
 
 The viewer side has one dependency: the X11 protocol.
 
@@ -87,6 +96,7 @@ one cannot slip in unreviewed.
 | `bitflags` | unsafe impls for `bytemuck`, behind a feature that is off |
 | `gethostname` | Windows API calls, compiled out on Linux |
 | `linux-raw-sys` | generated FFI type definitions (unions, raw pointers in structs) |
+| `paranoid-sandbox` | ours: the syscall instruction, the allocator, and one promise asked of `main`; each block says why it is sound, and its gate counts them |
 | `rustix` | the raw syscall layer itself (inline asm, pointer arguments); reviewed upstream, used by the X socket only |
 | `x11rb` | the libxcb binding, behind `allow-unsafe-code`, which is off |
 <!-- reviewed-unsafe: end -->

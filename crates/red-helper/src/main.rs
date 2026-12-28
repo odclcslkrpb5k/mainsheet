@@ -15,9 +15,9 @@ use mainsheet_ipc::run::{Answer, End, Order};
 use mainsheet_ipc::{
     FRAME, Failure, Frame, LayerState, Piece, Place, Refusal, Reply, Request, Spot,
 };
-use mainsheet_sandbox::lockdown::{self, Limits};
-use mainsheet_sandbox::memfd::{Framebuffer, SealedDocument};
-use mainsheet_sandbox::sys;
+use paranoid_sandbox::lockdown::{self, Limits};
+use paranoid_sandbox::memfd::{Framebuffer, SealedDocument};
+use paranoid_sandbox::sys;
 
 // The pages it claims (more in `crash-always`, to outlast the viewer's respawns), and the page
 // whose render it sabotages in the `-on-page-2` modes (the second).

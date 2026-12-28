@@ -83,7 +83,7 @@ the installer prints the command.
 | Crate | Purpose | Touches document bytes |
 |---|---|---|
 | `mainsheet-bytes` | Bounded, checked reader primitives | yes |
-| `mainsheet-sandbox` | Lockdown, arena allocator, memfd and seals, raw exit, and **every** `mmap`, including the viewer's and display's view of the framebuffer. This is the only crate with `unsafe`: it uses `unsafe_code = "deny"`, because `forbid` can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]` | no |
+| `paranoid-sandbox` (its own repository since 2026-12-28, kept by this project) | Lockdown, arena allocator, memfd and seals, raw exit, and **every** `mmap`, including the viewer's and display's view of the framebuffer. This is the only crate with `unsafe` of any size: it uses `unsafe_code = "deny"`, because `forbid` can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]` | no |
 | `mainsheet-ipc` | The viewer–helper protocol: fixed frames, fuzzed | yes (helper output) |
 | `mainsheet-display` | x11rb window, MIT-SHM, input. The only crate allowed to use x11rb | no |
 | `mainsheet-viewer` | Helper supervision, navigation, zoom, layout, chrome, `--check` and `--render`. Shared by every format's viewer (planned as `mainsheet-ui`) | no |
@@ -299,7 +299,7 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Writing:** documents are never written or saved.
 - **Helper syscalls:** after lockdown the helper can call only read and write on descriptors
   0–2, exit, exit_group and rt_sigreturn; anything else, or another syscall ABI, kills it with
-  SIGSYS (`crates/sandbox/src/filter.rs`, verified by a BPF interpreter in its tests, and on the
+  SIGSYS (`filter.rs` in `paranoid-sandbox`, verified by a BPF interpreter in its tests, and on the
   real kernel by the sandbox proof's syscall matrix). It cannot open files, create sockets, map
   memory, exec or clone. The one exception is the kernel's, not ours: `uretprobe` (335) and
   `uprobe` (336) bypass every seccomp filter by design, for uprobe trampolines. Called from
@@ -311,8 +311,9 @@ access, no lasting effect, and no denial of service beyond the page being poison
 - **Lints.** Every crate that touches document bytes carries the no-panic block: deny
   `indexing_slicing`, `arithmetic_side_effects`, `unwrap_used`, `expect_used`, `panic`,
   `string_slice`, `unreachable`, `todo`, `unimplemented` and `as_conversions`. All workspace
-  crates forbid `unsafe_code`, except `mainsheet-sandbox`. That crate denies it, because `forbid`
-  can't be overridden by `#[expect]`, and the gate counts each `#[expect(unsafe_code, reason)]`.
+  crates forbid `unsafe_code`, except the confined programs' `main.rs`, each with the one call that
+  starts it by `paranoid_sandbox::confined::run`; the gate counts them (`#[expect(unsafe_code, reason)]`). What they
+  call is in `paranoid-sandbox`, whose own gate counts its exceptions.
   Every crate must opt in with `[lints] workspace = true`, and the gate enforces it.
 - **Banned in render crates** (`disallowed_types` and `disallowed_methods`): `HashMap` and
   `RandomState` (they call `getrandom`), `Instant` and `SystemTime`, `process::exit`, `std::env`
@@ -401,7 +402,7 @@ would (descriptors 0–2 only). `exit_group` is allowed, which removes the "a no
 hazard. The first unwind of a process makes one `futex` call (seen with strace), so the lockdown
 catches one silent panic before confining.
 
-`tools/sandbox-proof` runs 14 cases and the syscall matrix on glibc and on static musl, in the gate:
+`tools/sandbox-proof` (since 2026-12-28 the proof is in `paranoid-sandbox`, and runs in both gates) runs 14 cases and the syscall matrix on glibc and on static musl, in the gate:
 
 - **Survive as designed:** `catch_unwind`, `RUST_BACKTRACE=1`, overflow panic, `try_reserve` past
   the arena, a leaked inherited fd (closed), `exit_group`, the clock (vDSO).

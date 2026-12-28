@@ -11,7 +11,7 @@ license.workspace = true
 test = false
 
 [dependencies]
-mainsheet-sandbox.workspace = true
+paranoid-sandbox.workspace = true
 mainsheet-ipc.workspace = true
 mainsheet-display.workspace = true
 

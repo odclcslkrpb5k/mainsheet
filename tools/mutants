@@ -18,7 +18,7 @@ args=()
 for p in "${packages[@]}"; do args+=(--package "$p"); done
 # Some crates are tested from other crates too: a mutant must run those tests as well as its own
 # crate's. The raster and interpreter crates through the pinned fixture renders (pdf-draw); the
-# viewer core, the protocol and the sandbox through the red helper's supervision tests, the real
+# viewer core and the protocol through the red helper's supervision tests, the real
 # helper's end-to-end tests and the viewer's CLI tests, which spawn and lock down helpers. (The
 # sandbox proof, a gate step, is not a cargo test: it is no extra here.) (Loops, not patterns on "${packages[*]}": IFS is newline and tab here.)
 extras=()
@@ -26,7 +26,7 @@ add_extra() { local e; for e in "${extras[@]}"; do [[ $e == "$1" ]] && return; d
 for p in "${packages[@]}"; do
   case $p in
     mainsheet-raster | mainsheet-pdf-interp) add_extra mainsheet-pdf-draw ;;
-    mainsheet-viewer | mainsheet-ipc | mainsheet-sandbox)
+    mainsheet-viewer | mainsheet-ipc)
       add_extra mainsheet-red-helper
       add_extra mainsheet-pdf-render
       add_extra mainsheet-pdf

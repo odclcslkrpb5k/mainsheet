@@ -100,7 +100,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "mainsheet-ask"
 version = "0.1.0"
 dependencies = [
- "mainsheet-sandbox",
+ "paranoid-sandbox",
  "paranoid-ui",
 ]
 
@@ -123,7 +123,7 @@ version = "0.1.0"
 name = "mainsheet-cp3"
 version = "0.1.0"
 dependencies = [
- "mainsheet-sandbox",
+ "paranoid-sandbox",
 ]
 
 [[package]]
@@ -240,10 +240,10 @@ dependencies = [
  "mainsheet-ipc",
  "mainsheet-pdf-interp",
  "mainsheet-pdf-syntax",
- "mainsheet-sandbox",
  "mainsheet-text",
  "mainsheet-viewer",
  "miniz_oxide",
+ "paranoid-sandbox",
 ]
 
 [[package]]
@@ -305,8 +305,8 @@ dependencies = [
  "mainsheet-ipc",
  "mainsheet-ps-lang",
  "mainsheet-ps-page",
- "mainsheet-sandbox",
  "mainsheet-viewer",
+ "paranoid-sandbox",
 ]
 
 [[package]]
@@ -321,19 +321,8 @@ name = "mainsheet-red-helper"
 version = "0.1.0"
 dependencies = [
  "mainsheet-ipc",
- "mainsheet-sandbox",
  "mainsheet-viewer",
-]
-
-[[package]]
-name = "mainsheet-sandbox"
-version = "0.1.0"
-
-[[package]]
-name = "mainsheet-sandbox-proof"
-version = "0.1.0"
-dependencies = [
- "mainsheet-sandbox",
+ "paranoid-sandbox",
 ]
 
 [[package]]
@@ -350,7 +339,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-display",
  "mainsheet-ipc",
- "mainsheet-sandbox",
+ "paranoid-sandbox",
  "proptest",
 ]
 
@@ -382,11 +371,11 @@ name = "mainsheet-xps-render"
 version = "0.1.0"
 dependencies = [
  "mainsheet-ipc",
- "mainsheet-sandbox",
  "mainsheet-text",
  "mainsheet-viewer",
  "mainsheet-xps-page",
  "miniz_oxide",
+ "paranoid-sandbox",
 ]
 
 [[package]]
@@ -491,6 +480,11 @@ dependencies = [
  "paranoid-inflate",
  "paranoid-pixels",
 ]
+
+[[package]]
+name = "paranoid-sandbox"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-sandbox?rev=bf86acc6c9981eaa6cd5fb94e48d313b250562f4#bf86acc6c9981eaa6cd5fb94e48d313b250562f4"
 
 [[package]]
 name = "paranoid-svg"

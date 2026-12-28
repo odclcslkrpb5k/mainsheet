@@ -8,7 +8,7 @@ use std::path::Path;
 
 use mainsheet_ipc::Frame;
 use mainsheet_ipc::run::{Allowance, Answer, End, Order};
-use mainsheet_sandbox::memfd;
+use paranoid_sandbox::memfd;
 
 use crate::clock::{self, Instant};
 use crate::helper::{Deadlines, Fault};
@@ -188,7 +188,7 @@ impl Making {
 
     /// Lets the program run until there are as many pages as are wanted, or until `by`.
     pub(crate) fn wait(&mut self, by: Option<Instant>) {
-        use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
+        use paranoid_sandbox::sys::{self, POLLIN, PollFd};
         loop {
             self.advance();
             let left = by.map_or(Some(i32::MAX), clock::remaining_ms);

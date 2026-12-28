@@ -10,15 +10,15 @@
     clippy::unimplemented
 )]
 //! `mainsheet-ps-run`: the confined PostScript runner (docs/plan-postscript.md §4). It starts and is confined as every
-//! helper is (`mainsheet_sandbox::confined`); the memory it shares with the viewer is where it writes each page. It
+//! helper is (`paranoid_sandbox::confined`); the memory it shares with the viewer is where it writes each page. It
 //! says READY, reads the document only once the viewer has checked the lockdown and said GO, and then runs one slice
 //! for every ON.
 
 use mainsheet_ipc::FRAME;
 use mainsheet_ipc::run::{Answer, Order};
 use mainsheet_ps_run::Run;
-use mainsheet_sandbox::Arena;
-use mainsheet_sandbox::confined::{self, Breach, Confined, read_frame, send_frame};
+use paranoid_sandbox::Arena;
+use paranoid_sandbox::confined::{self, Breach, Confined, read_frame, send_frame};
 
 #[global_allocator]
 static ARENA: Arena = Arena::new();

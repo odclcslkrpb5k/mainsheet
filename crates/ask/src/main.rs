@@ -35,7 +35,7 @@ mod outline;
 
 use std::process::ExitCode;
 
-use mainsheet_sandbox::sys;
+use paranoid_sandbox::sys;
 use paranoid_ui::{
     App, Button, Entry, Id, Key, Label, Options, Program, Row, UiError, Window, WindowId, run,
 };

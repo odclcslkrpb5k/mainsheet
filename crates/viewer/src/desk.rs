@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use mainsheet_display::{Display, Event, Key, Owned, Tint};
-use mainsheet_sandbox::sys::{self, POLLIN, PollFd};
+use paranoid_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::{self, Instant};
 use crate::contents::{Contents, Said};

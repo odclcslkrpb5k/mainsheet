@@ -17,7 +17,7 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
-mainsheet-sandbox.workspace = true
+paranoid-sandbox.workspace = true
 mainsheet-ipc.workspace = true
 mainsheet-pdf-syntax.workspace = true
 mainsheet-pdf-interp.workspace = true

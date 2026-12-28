@@ -21,10 +21,8 @@ places: crate_without_workspace_lints > 2
 places: disallowed_license_in_dev_dependency > 2
 places: offscreen_cells_free > 2
 places: truetype_composites_unlimited > 2
-places: helper_lockdown_reordered > 2
 places: jpx_budget_ends_the_page > 2
 places: layer_opacity_lost > 2
-places: lockdown_reordered > 2
 places: mesh_vertices_uncharged > 3
 places: path_default_not_finite > 2
 places: unsafe_crate_unreviewed > 2
@@ -38,12 +36,13 @@ unsafe_exception|structure|expected [0-9]+ unsafe_code exception\(s\), found [0-
 no_panic_block_weakened|structure|crates/bytes/src/lib.rs: does not start with the no-panic block
 crate_without_workspace_lints|workspace lints|crates/planted/Cargo.toml: has no
 crate_not_in_default_members|structure|crates/bytes is not in default-members
+sandbox_not_pinned|structure|Cargo.toml: paranoid-sandbox is not pinned to a full commit
+helper_starts_its_own_way|structure|mainsheet-ps-run does not start by confined::run
 member_profile|workspace lints|crates/bytes/Cargo.toml: sets a profile
 inexact_pin|structure|not an exact pin: proptest
 member_own_version|structure|crates/bytes/Cargo.toml: dependency not inherited
 runtime_dependency|structure|mainsheet-bytes depends on third-party crates at run time
 expired_waiver|structure|waiver expired
-lockdown_reordered|structure|lockdown steps out of order
 lockfile_drift|structure|cannot update the lock file .* because --locked was passed
 hidden_character|hidden characters|crates/bytes/src/lib.rs:[0-9]+: a literal U\+200B
 nul_in_source|hidden characters|crates/bytes/src/lib.rs:[0-9]+: a literal U\+0000
@@ -55,9 +54,9 @@ push_guard_allows_force|push guard|FAIL: expected deny, got allow: git push --fo
 unformatted|format|^Diff in .*/crates/bytes/src/lib.rs
 indexing_in_bytes|clippy|indexing may panic
 arithmetic_in_bytes|clippy|arithmetic operation that can potentially result in unexpected side-effects
-unwrap_in_sandbox|clippy|used .unwrap\(\). on an .Option. value
+unwrap_in_viewer|clippy|used .unwrap\(\). on an .Option. value
 hashmap_in_bytes|clippy|use of a disallowed type .std::collections::HashMap.
-println_in_sandbox|clippy|use of .println!.
+println_in_viewer|clippy|use of .println!.
 misspelled_lint|clippy|unknown lint: .clippy::dbg_macroo.
 lint_without_canary|lint canary|configured lints \(<\) and canary markers \(>\) differ
 lint_group_without_priority|lint canary|lint groups need a negative priority
@@ -67,8 +66,6 @@ stale_third_party_notices|third-party notices|THIRD-PARTY-NOTICES.md is out of d
 failing_test|tests|planted
 deleted_test|tests|has [0-9]+ tests and a floor of [0-9]+
 take_reads_one_short|tests|reads_in_order_and_reports_the_end|any_sequence_of_reads_stays_in_bounds
-filter_allows_fd3|tests|allows_only_reads_and_writes_on_the_three_standard_descriptors
-arena_reuses_across_classes|tests|blocks_are_aligned_reused_and_bounded
 lzw_early_change_ignored|tests|round_trips
 flate_blocks_uncharged|tests|empty_deflate_blocks_are_charged_for_the_tables_they_build
 cmyk_correction_reversed|tests|cmyk_matches_what_pdfium_rendered
@@ -144,22 +141,17 @@ predictor_copy_infallible|tests|a_predictor_without_memory_says_so
 infallible_allocation|panic sites (reviewed inventory)|new: .*fax::Fax>::decode -> alloc::raw_vec::handle_error \(through alloc::vec::from_elem\)
 overflow_checks_off|panic and overflow behaviour (CP-3)|overflow +exit 44, wanted 101
 panic_abort|panic and overflow behaviour (CP-3)|contained +exit 134, wanted 0
-unwinder_not_warmed|sandbox proof (glibc and static musl)|FAIL  catch-unwind
-filter_never_installed|sandbox proof (glibc and static musl)|not under its seccomp filter
-descriptor_kinds_ignored|sandbox proof (glibc and static musl)|FAIL  stderr-null
-descriptors_not_closed|sandbox proof (glibc and static musl)|FAIL  leaked-fd +ready line was .lockdown failed: unexpected descriptors
+panic_aborts_on_musl|sandbox proof (glibc and static musl)|FAIL  catch-unwind
 broken_fuzz_target|fuzz targets (check, cargo-deny)|this function takes 1 argument but 2 arguments were supplied
 installer_ignores_signature|install (signed release, into a throwaway prefix, and out)|a release signed by another key: the install succeeded
 viewer_links_raster|structure|mainsheet-pdf links document code: mainsheet-raster
 x11rb_outside_display|structure|crates/viewer/Cargo.toml: only crates/display may use x11rb
 unsafe_crate_unreviewed|structure|reviewed-unsafe lists .*, linked with unsafe: .*gethostname
-helper_lockdown_reordered|structure|crates/sandbox: lockdown steps out of order
 frame_before_expose|time to first frame (counters, under Xvfb)|2 frames presented, not 1
 dispatcher_reads_past_a_kib|dispatcher|%PDF- past the first KiB was accepted
 confinement_unchecked|tests|a_helper_that_is_not_confined_is_never_given_the_go_ahead
 reply_id_unchecked|tests|answers_that_do_not_match_the_question_end_the_helper
 respawns_unbounded|tests|a_helper_that_crashes_every_time_is_not_restarted_for_ever
-framebuffer_unsealed|tests|a_framebuffer_is_writable_and_its_size_is_fixed
 truetype_composites_unlimited|tests|a_glyph_that_includes_itself_stops_at_the_depth_limit
 cff_subrs_unlimited|tests|recursion_and_overflow_are_refused
 type1_subrs_unlimited|tests|hostile_fonts_are_refused_or_bounded
