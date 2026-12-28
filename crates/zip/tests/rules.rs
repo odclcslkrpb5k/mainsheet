@@ -2,6 +2,8 @@
 
 #![expect(
     clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic_in_result_fn,
     clippy::panic,
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
@@ -13,13 +15,13 @@
 mod common;
 
 use common::{File, crc32, end, end64, file, parts, stored, zip};
-use mainsheet_zip::{Archive, Error, Meter, compare_names, may_both_be};
+use mainsheet_zip::{Archive, Error, Meter, Rules, compare_names, may_both_be};
 
 /// Bit 3 of the flags: the sizes follow the data.
 const FOLLOW: u16 = 8;
 
 fn open(data: &[u8]) -> Result<Archive<'_>, Error> {
-    Archive::open(data, &mut Meter::new(1 << 30))
+    Archive::open(data, Rules::Opc, &mut Meter::new(1 << 30))
 }
 
 /// The rule that `data` is refused by.
@@ -407,9 +409,12 @@ fn limits_hold() {
         assert_eq!((meter.used(), meter.left()), (work, 0));
     }
     let mut opened = Meter::new(1 << 20);
-    Archive::open(&data, &mut opened).unwrap();
+    Archive::open(&data, Rules::Opc, &mut opened).unwrap();
     for work in 0..opened.used() {
-        assert_eq!(Archive::open(&data, &mut Meter::new(work)).unwrap_err(), Error::WorkLimit);
+        assert_eq!(
+            Archive::open(&data, Rules::Opc, &mut Meter::new(work)).unwrap_err(),
+            Error::WorkLimit
+        );
     }
     assert!(open(&zip(&[file(&"n".repeat(1024), TEXT)])).is_ok());
     let long = file(&"n".repeat(1025), TEXT);
@@ -510,5 +515,78 @@ fn errors_say_what_is_wrong() {
         (Error::OutOfMemory, "out of memory"),
     ] {
         assert_eq!(error.to_string(), wanted);
+    }
+}
+
+/// Opened by the rules of EPUB: the names there are, or the rule that it is refused by.
+fn epub(files: &[File]) -> Result<Vec<String>, &'static str> {
+    let data = zip(files);
+    match Archive::open(&data, Rules::Epub, &mut Meter::new(1 << 30)) {
+        Ok(archive) => {
+            let names = archive.entries().iter().map(|e| String::from_utf8(e.name().to_vec()));
+            Ok(names.collect::<Result<_, _>>().unwrap())
+        }
+        Err(Error::Refused(rule)) => Err(rule),
+        Err(other) => panic!("neither opened nor refused: {other}"),
+    }
+}
+
+#[test]
+fn names_of_books_are_utf8() {
+    // Marked as such, or not, as Asciidoctor's are; and `%41` is not an A.
+    let marked = File { flags: 1 << 11, ..file("OEBPS/\u{524d}\u{66f8}.xhtml", TEXT) };
+    let names = ["OEBPS/\u{e9}t\u{e9} 1;2.xhtml", "%41", "a", "100%"].map(|n| file(n, TEXT));
+    let all = [&[marked][..], &names].concat();
+    let found = epub(&all).unwrap();
+    assert_eq!(
+        found,
+        ["%41", "100%", "a", "OEBPS/\u{e9}t\u{e9} 1;2.xhtml", "OEBPS/\u{524d}\u{66f8}.xhtml"]
+    );
+    // A package may have none of these.
+    assert!(rule(&zip(&all)).starts_with("a name with other characters"));
+
+    let mut latin = file("x", TEXT);
+    latin.name = b"\xe9t\xe9".to_vec();
+    assert_eq!(epub(&[latin]).unwrap_err(), "a name that is no UTF-8");
+    for name in ["a\\b", "c:x", "a\u{0}b", "a\u{85}b", "a\u{7f}"] {
+        let refused = epub(&[file(name, TEXT)]).unwrap_err();
+        assert_eq!(refused, "a name with a control character, \\ or :", "{name:?}");
+    }
+    for name in ["../a", "a/./b", "a//b", "/a", "a./b", "a "] {
+        let refused = epub(&[file(name, TEXT)]).unwrap_err();
+        assert!(refused.starts_with("a name with a part that is empty"), "{name:?}: {refused}");
+    }
+    assert_eq!(epub(&["Ab", "aB"].map(|n| file(n, TEXT))).unwrap_err(), "two entries of one name");
+    let both = epub(&["ab", "Ab/c"].map(|n| file(n, TEXT))).unwrap_err();
+    assert_eq!(both, "a name that is a file's and a folder's");
+}
+
+#[test]
+fn books_may_have_two_more_extra_fields() {
+    let named = |name: &str, own: &str, version: u8| {
+        let mut f = file(name, TEXT);
+        let field = [&[version][..], &crc32(name.as_bytes()).to_le_bytes(), own.as_bytes()];
+        f.extra[1] = extra(0x7075, &field.concat());
+        f
+    };
+    let marked = |body: &[u8]| {
+        let mut f = file("a", TEXT);
+        f.extra[0] = extra(0xCAFE, body);
+        f
+    };
+    assert!(epub(&[named("\u{e9}", "\u{e9}", 1)]).is_ok());
+    assert!(epub(&[marked(b"")]).is_ok());
+    // Another name than the header's, of which some readers take the one and some the other.
+    for wrong in [named("a", "b", 1), named("a", "a", 2), named("a", "", 1)] {
+        assert_eq!(epub(&[wrong]).unwrap_err(), "an entry with a second name");
+    }
+    let mut stale = named("a", "a", 1);
+    stale.extra[1][5] ^= 1;
+    assert_eq!(epub(&[stale]).unwrap_err(), "an entry with a second name");
+    let full = epub(&[marked(b"x")]).unwrap_err();
+    assert_eq!(full, "something in an extra field that is only a mark");
+    // Neither is known in a package.
+    for f in [named("a", "a", 1), marked(b"")] {
+        assert_eq!(rule(&zip(&[f])), "an extra field of another kind");
     }
 }

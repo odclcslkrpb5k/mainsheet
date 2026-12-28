@@ -1118,3 +1118,37 @@ plant_gradient_keeps_its_stops() {
 plant_gradient_light_keeps_its_byte() {
   sed -i 's/^            if !(is_above && is_below) {$/            if !(is_above || is_below) {/' crates/raster/src/brush.rs
 }
+plant_zip_book_has_a_second_name() {
+  sed -i 's/ == crc && own == name) {$/ == crc \&\& own <= name) {/' crates/zip/src/local.rs
+}
+plant_zip_book_names_any_bytes() {
+  # Control characters in a name are let through.
+  sed -i 's/if name\.chars()\.any(|c| c\.is_control() || /if name.chars().any(|c| /' crates/zip/src/names.rs
+}
+plant_epub_lock_passed_over() {
+  sed -i 's/Some(Scramble::of(algorithm)\.ok_or(Error::Locked)?);$/Some(Scramble::of(algorithm).unwrap_or(Scramble::Idpf));/' crates/epub-syntax/src/package.rs
+}
+plant_epub_scrambled_chapter_passes() {
+  sed -i 's/!matches!(part\.kind, Kind::Font | Kind::Other)/matches!(part.kind, Kind::Style)/' crates/epub-syntax/src/package.rs
+}
+plant_epub_accents_make_two_names() {
+  # Names are compared as if all were ASCII.
+  sed -i 's/^    if name\.is_ascii() {$/    if !name.is_empty() {/' crates/epub-syntax/src/names.rs
+}
+plant_epub_two_parts_with_one_mark() {
+  sed -i 's/\.any(|(a, b)| a\.id == b\.id)/.any(|(a, b)| a.id == b.id \&\& a.part == b.part)/' crates/epub-syntax/src/package.rs
+}
+plant_epub_lists_bring_rules() {
+  sed -i "s/^            (None, '\[') => return true,\$/            (None, '[') => return false,/" crates/epub-syntax/src/package.rs
+}
+plant_epub_is_an_xps_too() {
+  sed -i 's/if book\.find("_rels\/\.rels")?\.is_some() {/if book.find("_rels\/none")?.is_some() {/' crates/epub-syntax/src/package.rs
+}
+plant_epub_fallbacks_not_followed() {
+  # The first alone is looked at, and none of its fallbacks.
+  sed -i 's/^const MAX_FALLBACKS: usize = 16;$/const MAX_FALLBACKS: usize = 1;/' crates/epub-syntax/src/package.rs
+}
+plant_epub_address_leaves_the_book() {
+  # A slash that is written as %2F makes two parts of one.
+  sed -i "s/matches!(c, '\/' | '\\\\\\\\'))/matches!(c, '\\\\\\\\'))/" crates/epub-syntax/src/names.rs
+}

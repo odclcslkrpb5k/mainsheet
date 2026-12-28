@@ -1,7 +1,7 @@
 //! The end of a zip file: the records that say where the directory is, and the directory
 //! (APPNOTE 4.3.12 to 4.3.16).
 
-use crate::{Error, MAX_ENTRIES, MAX_NAME, Meter, Method};
+use crate::{Error, MAX_ENTRIES, MAX_NAME, Meter, Method, Rules};
 use mainsheet_bytes::Reader;
 
 /// Bytes of the end record, without a comment.
@@ -127,6 +127,7 @@ impl Directory {
     pub(crate) fn entries<'a>(
         &self,
         data: &'a [u8],
+        rules: Rules,
         meter: &mut Meter,
     ) -> Result<Vec<Listed<'a>>, Error> {
         // (Its place was found to be within the data.)
@@ -139,7 +140,7 @@ impl Directory {
         let mut entries = Vec::new();
         entries.try_reserve_exact(self.count).map_err(|_e| Error::OutOfMemory)?;
         for _ in 0..self.count {
-            let entry = Listed::read(&mut r)
+            let entry = Listed::read(&mut r, rules)
                 .map_err(|_e| Error::Refused("the directory holds fewer entries than it says"))??;
             entries.push(entry);
         }
@@ -202,7 +203,10 @@ fn is_plain(attributes: u32, is_folder: bool) -> bool {
 
 impl<'a> Listed<'a> {
     /// One entry of the directory: the outer error is that of the data's end.
-    fn read(r: &mut Reader<'a>) -> Result<Result<Self, Error>, mainsheet_bytes::Error> {
+    fn read(
+        r: &mut Reader<'a>,
+        rules: Rules,
+    ) -> Result<Result<Self, Error>, mainsheet_bytes::Error> {
         if r.array::<4>()? != *b"PK\x01\x02" {
             return Ok(refused("something other than an entry in the directory"));
         }
@@ -242,7 +246,7 @@ impl<'a> Listed<'a> {
             if name_len > MAX_NAME {
                 return Err(Error::Limit("the length of a name"));
             }
-            let [size, packed, at] = crate::local::in_64(extra, [size, packed, at])?;
+            let [size, packed, at] = crate::local::in_64(extra, (rules, name), [size, packed, at])?;
             Ok(Self { name, flags, method: method(number)?, crc, packed, size, at })
         })())
     }

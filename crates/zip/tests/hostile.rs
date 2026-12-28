@@ -12,7 +12,7 @@
 mod common;
 
 use common::{File, end, end64, file, parts, stored, zip};
-use mainsheet_zip::{Archive, Error, MAX_ENTRIES, Meter};
+use mainsheet_zip::{Archive, Error, MAX_ENTRIES, Meter, Rules};
 
 /// As many entries as may be, their names as alike as they can be.
 fn many(count: usize) -> Vec<u8> {
@@ -42,14 +42,14 @@ fn many(count: usize) -> Vec<u8> {
 fn the_most_entries_open_for_what_they_are_charged() {
     let data = many(MAX_ENTRIES);
     let mut meter = Meter::new(u64::MAX);
-    let archive = Archive::open(&data, &mut meter).unwrap();
+    let archive = Archive::open(&data, Rules::Opc, &mut meter).unwrap();
     assert_eq!(archive.entries().len(), MAX_ENTRIES);
     assert!(archive.find(format!("{}262143", "N".repeat(40)).as_bytes()).is_some());
     // In proportion to the file, 40 MB of it.
     assert!(meter.used() < 20 * data.len() as u64, "{} of {}", meter.used(), data.len());
     // One fewer than there are: the directory is read no further than it says.
     assert_eq!(
-        Archive::open(&many(MAX_ENTRIES + 1), &mut Meter::new(u64::MAX)).unwrap_err(),
+        Archive::open(&many(MAX_ENTRIES + 1), Rules::Opc, &mut Meter::new(u64::MAX)).unwrap_err(),
         Error::Limit("the number of entries")
     );
 }
@@ -61,7 +61,7 @@ fn a_directory_that_claims_much_takes_no_memory() {
     let start = entries.len() as u64;
     let long = end64(MAX_ENTRIES as u64, start, start + directory.len() as u64);
     let data = [entries, directory, long, end(u16::MAX, u32::MAX, u32::MAX)].concat();
-    let error = Archive::open(&data, &mut Meter::new(u64::MAX)).unwrap_err();
+    let error = Archive::open(&data, Rules::Opc, &mut Meter::new(u64::MAX)).unwrap_err();
     assert_eq!(error, Error::Refused("the directory holds fewer entries than it says"));
 }
 
@@ -75,7 +75,7 @@ fn a_bomb_is_held_to_what_it_says() {
         [(small, Error::Damaged("its packed data")), (bomb, Error::Limit("the size of an entry"))]
     {
         let data = zip(&[f]);
-        let archive = Archive::open(&data, &mut Meter::new(u64::MAX)).unwrap();
+        let archive = Archive::open(&data, Rules::Opc, &mut Meter::new(u64::MAX)).unwrap();
         let mut meter = Meter::new(u64::MAX);
         assert_eq!(Archive::read(&archive.entries()[0], 1 << 20, &mut meter), Err(wanted));
         assert!(meter.used() < 1_000_000, "{}", meter.used());
@@ -88,7 +88,7 @@ fn blocks_with_nothing_in_them_are_charged() {
     let mut packed = [0u8, 0, 0, 0xFF, 0xFF].repeat(1_000_000);
     packed.extend([1, 0, 0, 0xFF, 0xFF]);
     let data = zip(&[File { packed, ..file("a", b"") }]);
-    let archive = Archive::open(&data, &mut Meter::new(u64::MAX)).unwrap();
+    let archive = Archive::open(&data, Rules::Opc, &mut Meter::new(u64::MAX)).unwrap();
     let mut meter = Meter::new(u64::MAX);
     assert_eq!(Archive::read(&archive.entries()[0], 0, &mut meter), Ok(vec![]));
     assert!(meter.used() > 16_000_000, "{}", meter.used());
@@ -103,7 +103,7 @@ fn names_and_extra_fields_are_charged() {
     let cost = |files: &[File]| {
         let data = zip(files);
         let mut meter = Meter::new(u64::MAX);
-        Archive::open(&data, &mut meter).unwrap();
+        Archive::open(&data, Rules::Opc, &mut meter).unwrap();
         meter.used()
     };
     let named = |letters: usize| {

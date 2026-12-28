@@ -11,6 +11,7 @@ default-members = [
     "crates/cp3",
     "crates/crypt",
     "crates/display",
+    "crates/epub-syntax",
     "crates/filters",
     "crates/font",
     "crates/ipc",
@@ -87,6 +88,7 @@ paranoid-inflate = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", r
 paranoid-brotli = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 paranoid-lzw = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 paranoid-ccitt = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
+paranoid-unicode = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 paranoid-xml = { git = "https://github.com/odclcslkrpb5k/paranoid-codecs", rev = "f9851683573d12d0cace0d0b3dc44e576bee6519" }
 # The one run-time third-party crate: X11 for the display crate only (docs/dependencies.md).
 x11rb = { version = "=0.14.0", default-features = false, features = ["shm", "render"] }

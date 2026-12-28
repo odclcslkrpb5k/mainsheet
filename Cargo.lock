@@ -141,6 +141,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-epub-syntax"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-zip",
+ "miniz_oxide",
+ "paranoid-unicode",
+ "paranoid-xml",
+]
+
+[[package]]
 name = "mainsheet-filters"
 version = "0.1.0"
 dependencies = [

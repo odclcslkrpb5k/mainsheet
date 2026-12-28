@@ -16,6 +16,9 @@
 # - panic_on_ord_violation: sorts by integers and tuples of integers, which are totally ordered.
 # - split_off in the charstring machines: at checked_sub of the length.
 #
+# Reviewed 2026-12-28, the container of EPUB: as that of XPS. handle_error in names: `replace` on a name of 1,024 bytes at most, and lists that
+# reserved their room just before. The sorts are by names, by marks and their places, and by classes: total orders.
+#
 # Reviewed 2026-12-28, the zip reader and the package and markup of XPS: handle_error, where a list or a text grows: each
 # reserves its room fallibly just before (`push`, `copied`, `owned`, `add_text`, `resolve` for three times the name), so that std's
 # own growth is never reached. Sorts: by names, by numbers and by both, all total orders. `insert`: at the place a search gave.
@@ -280,6 +283,22 @@ mainsheet-color: mainsheet_color::function::string_to_float -> alloc::raw_vec::h
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <[[u32; 4]]>::to_vec)
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-crypt: <mainsheet_crypt::aes::Aes>::new -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-epub-syntax: <alloc::raw_vec::RawVec<mainsheet_epub_syntax::package::Chapter>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-syntax: <mainsheet_epub_syntax::package::Found>::text -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-epub-syntax: <mainsheet_epub_syntax::package::Item as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_epub_syntax::package::Item]>::sort_unstable_by<<mainsheet_epub_syntax::package::Book>::read_package::{closure#1}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-epub-syntax: <mainsheet_epub_syntax::package::Kind>::of -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
+mainsheet-epub-syntax: <mainsheet_epub_syntax::package::Part as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<[mainsheet_epub_syntax::package::Part]>::sort_unstable_by<mainsheet_epub_syntax::package::parts::{closure#2}>::{closure#0}> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)
+mainsheet-epub-syntax: mainsheet_epub_syntax::add -> alloc::raw_vec::handle_error (through <alloc::string::String>::push)
+mainsheet-epub-syntax: mainsheet_epub_syntax::names::decoded -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-syntax: mainsheet_epub_syntax::names::key -> alloc::raw_vec::handle_error (through <str>::replace)
+mainsheet-epub-syntax: mainsheet_epub_syntax::names::resolve -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-epub-syntax: mainsheet_epub_syntax::names::resolve -> core::panicking::panic (through <alloc::string::String>::truncate)
+mainsheet-epub-syntax: mainsheet_epub_syntax::names::settle -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u8, usize, char)]>::sort_unstable)
+mainsheet-epub-syntax: mainsheet_epub_syntax::owned -> alloc::raw_vec::handle_error (through <alloc::string::String>::push_str)
+mainsheet-epub-syntax: mainsheet_epub_syntax::package::parts -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-syntax: mainsheet_epub_syntax::push::<(mainsheet_epub_syntax::package::PartId, mainsheet_epub_syntax::scramble::Scramble)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-syntax: mainsheet_epub_syntax::push::<mainsheet_epub_syntax::package::Item> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-syntax: mainsheet_epub_syntax::push::<mainsheet_epub_syntax::package::Listed> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-filters: <mainsheet_filters::Output>::extend -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)
 mainsheet-filters: <mainsheet_filters::Output>::push -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-filters: <mainsheet_filters::predictor::Predictor>::undo_png -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::extend_from_slice)

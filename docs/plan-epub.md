@@ -313,3 +313,13 @@ findings; three of them were made by the answers to pass 1. All changed the plan
 | The test of time contradicted the cost of matching | §9 |
 | Missing parts, `data:` pictures, odd style sheets, `<base>` | §3, §5 |
 | Prices not told: fractions in a row, the fingerprint, small tables, waiting for books | D1, D5, D6, D8 |
+
+## 13. What was built and measured
+
+**E0 so far (2026-12-28).** A throwaway engine of some 700 lines lays out 400 chapters of all 121 files. Of Chrome's 284,155 line ends it has 98.9%: of prose 99.0, of `pre` 98.2, of tables 92.7 (all misses
+in four tables: how spanning cells and percent share out the columns), of floats 99.5 in only 304 lines. Books in Hebrew and Arabic, and one with fonts of its own, are above 99. Of 2,498 page ends 87.5% are at the same word, 95% within two lines.
+A chapter takes 7 ms in the median, 68 for nine of ten, 213 at worst; the largest, of 2 MB, 0.13 s. So §9 of the goals holds: no browser's engine is needed. Two things were learned that the plan had not: a style sheet may begin
+with a byte order mark, and a float must not be placed again when a line is tried anew (that ran for ever in two chapters). Left: fixed pages, and the owner's books.
+
+**E1 so far (2026-12-28).** `mainsheet-zip` holds a file to the rules of XPS or of EPUB; `mainsheet-epub-syntax` finds the package, the order of the chapters, the contents and what is locked, and puts scrambled fonts right. All
+121 files open. Of 265 test books of others ten are refused, all broken on purpose, among them EPUBCheck's for names that are one but for accents and capitals. Left: a chapter as a tree, the contents' entries, fuzzing, attacks.

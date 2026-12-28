@@ -4,7 +4,7 @@
 use crate::markup::{Builder, NodeId, Tree};
 use crate::schema::{Attribute, Element};
 use crate::{Dialect, Error, Meter, names, push, units};
-use mainsheet_zip::{Archive, Entry, compare_names, may_both_be};
+use mainsheet_zip::{Archive, Entry, Rules, compare_names, may_both_be};
 use paranoid_xml::{Kind as Event, Limits, Namespace, Options, Reader, Start};
 use std::cmp::Ordering;
 
@@ -283,7 +283,7 @@ impl<'a> Package<'a> {
     /// # Errors
     /// Any [`Error`]: a fault here is one of the whole file.
     pub fn open(data: &'a [u8], meter: &mut Meter) -> Result<Self, Error> {
-        let archive = Archive::open(data, meter)?;
+        let archive = Archive::open(data, Rules::Opc, meter)?;
         let (parts, pieces) = parts(&archive, meter)?;
         drop(archive);
         let mut package = Self {

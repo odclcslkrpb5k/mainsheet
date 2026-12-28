@@ -110,6 +110,16 @@ impl Meter {
     }
 }
 
+/// Whose rules a file is held to, where those of the formats kept in zip files differ: what a name may be, and which
+/// extra fields are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rules {
+    /// The packages of XPS (ECMA-376 part 2): names are visible ASCII, and `%XX` in one stands for the character.
+    Opc,
+    /// The containers of EPUB (EPUB 3.3 §4): names are UTF-8, whether marked as such or not, and `%XX` is just that.
+    Epub,
+}
+
 /// How an entry's data is packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Method {
@@ -128,8 +138,8 @@ pub struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
-    /// Its name as written: visible ASCII and spaces, in parts between `/` that are neither empty nor
-    /// `.` nor `..`; a folder's ends with `/`.
+    /// Its name as written: visible ASCII and spaces, or by the rules of EPUB any UTF-8 without control characters, in
+    /// parts between `/` that are neither empty nor `.` nor `..`; a folder's ends with `/`.
     #[must_use]
     pub fn name(&self) -> &'a [u8] {
         self.name
@@ -153,24 +163,28 @@ impl<'a> Entry<'a> {
 pub struct Archive<'a> {
     /// In the order of [`names::order`].
     entries: Vec<Entry<'a>>,
+    rules: Rules,
 }
 
 impl<'a> Archive<'a> {
     /// Checks the layout of the whole of `data`: both headers of every entry, that nothing lies between
     /// or behind them, and the names. Nothing is unpacked.
     ///
+    /// Names that differ only in capitals are one, but by the rules of EPUB only in those of ASCII: of the others, and of
+    /// accents that may be written in two ways, the caller knows more.
+    ///
     /// # Errors
     /// Any [`Error`] but [`Error::Damaged`].
-    pub fn open(data: &'a [u8], meter: &mut Meter) -> Result<Self, Error> {
+    pub fn open(data: &'a [u8], rules: Rules, meter: &mut Meter) -> Result<Self, Error> {
         if !data.starts_with(local::MAGIC) {
             return Err(Error::NotAZip);
         }
         let directory = directory::Directory::find(data)?;
-        let mut listed = directory.entries(data, meter)?;
-        let mut entries = local::check(data, directory.start(), &mut listed, meter)?;
+        let mut listed = directory.entries(data, rules, meter)?;
+        let mut entries = local::check(data, directory.start(), &mut listed, rules, meter)?;
         drop(listed);
-        names::sort_and_check(&mut entries, meter)?;
-        Ok(Self { entries })
+        names::sort_and_check(&mut entries, rules, meter)?;
+        Ok(Self { entries, rules })
     }
 
     /// All entries, folders too, in the order of their names.
@@ -182,7 +196,10 @@ impl<'a> Archive<'a> {
     /// The entry of this name, whatever its capitals.
     #[must_use]
     pub fn find(&self, name: &[u8]) -> Option<&Entry<'a>> {
-        let at = self.entries.binary_search_by(|entry| names::order(entry.name, name)).ok()?;
+        let at = self
+            .entries
+            .binary_search_by(|entry| names::order(self.rules, entry.name, name))
+            .ok()?;
         self.entries.get(at)
     }
 
@@ -263,10 +280,10 @@ pub(crate) fn fills(packed: &[u8], size: u64, meter: &mut Meter) -> Result<bool,
     }
 }
 
-/// The order entries stand in: capitals are the same as small letters, and `/` comes before all else.
+/// The order the entries of a package ([`Rules::Opc`]) stand in: capitals are the same as small letters, and `/` comes before all else.
 #[must_use]
 pub fn compare_names(a: &[u8], b: &[u8]) -> Ordering {
-    names::order(a, b)
+    names::order(Rules::Opc, a, b)
 }
 
 /// Whether two names, one behind the other in that order, may both be in one file.
@@ -274,5 +291,5 @@ pub fn compare_names(a: &[u8], b: &[u8]) -> Ordering {
 /// # Errors
 /// [`Error::Refused`] if they are one name, or one is a file's and a folder's.
 pub fn may_both_be(before: &[u8], after: &[u8]) -> Result<(), Error> {
-    names::may_both_be(before, after)
+    names::may_both_be(Rules::Opc, before, after)
 }

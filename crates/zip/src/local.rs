@@ -2,7 +2,7 @@
 //! stand one behind the other without a gap.
 
 use crate::directory::{IN_64_32, Listed, SIZES_FOLLOW, method_of, u64_le};
-use crate::{Entry, Error, Meter, Method};
+use crate::{Entry, Error, Meter, Method, Rules};
 use mainsheet_bytes::Reader;
 
 /// What an entry's own header begins with, and so the file.
@@ -21,11 +21,18 @@ enum Extra {
     Times,
     /// Zeros of Microsoft's, that a part may grow in place.
     Padding,
+    /// The name in UTF-8 (Info-ZIP): it must be the same name.
+    Name,
+    /// A mark of Java's, that has nothing in it.
+    Mark,
 }
 
 impl Extra {
-    fn of(kind: u16) -> Option<Self> {
+    fn of(rules: Rules, kind: u16) -> Option<Self> {
         match kind {
+            // Known of the programs that books are made with (docs/plan-epub.md §5).
+            0x7075 if rules == Rules::Epub => Some(Self::Name),
+            0xCAFE if rules == Rules::Epub => Some(Self::Mark),
             0x0001 => Some(Self::Sizes),
             0x000A | 0x5455 | 0x5855 | 0x7855 | 0x7875 => Some(Self::Times),
             0xA220 => Some(Self::Padding),
@@ -39,11 +46,15 @@ const MAX_TIMES: usize = 64;
 
 /// `fields` with those that hold [`IN_64_32`] read from the 64-bit extra field, in its order: size, packed
 /// size, place. That field must hold just those. All extra fields are checked.
-pub(crate) fn in_64<const N: usize>(extra: &[u8], fields: [u64; N]) -> Result<[u64; N], Error> {
+pub(crate) fn in_64<const N: usize>(
+    extra: &[u8],
+    (rules, name): (Rules, &[u8]),
+    fields: [u64; N],
+) -> Result<[u64; N], Error> {
     let mut r = Reader::new(extra);
     let mut long: Option<Reader<'_>> = None;
-    // Kinds seen. (There are 7, and each may stand once.)
-    let mut seen = [0u16; 7];
+    // Kinds seen. (There are 9, and each may stand once.)
+    let mut seen = [0u16; 9];
     let mut free = seen.iter_mut();
     while !r.is_at_end() {
         let (Ok(kind), Ok(len)) = (r.u16_le(), r.u16_le()) else {
@@ -52,7 +63,9 @@ pub(crate) fn in_64<const N: usize>(extra: &[u8], fields: [u64; N]) -> Result<[u
         let Ok(body) = r.take(usize::from(len)) else {
             return refused("an extra field that is cut short");
         };
-        let Some(known) = Extra::of(kind) else { return refused("an extra field of another kind") };
+        let Some(known) = Extra::of(rules, kind) else {
+            return refused("an extra field of another kind");
+        };
         // Those before the first free place are taken; the rest still hold zero, which is no kind.
         let Some(place) = free.next() else { return refused("an extra field given twice") };
         *place = kind;
@@ -61,7 +74,19 @@ pub(crate) fn in_64<const N: usize>(extra: &[u8], fields: [u64; N]) -> Result<[u
             Extra::Times if usize::from(len) > MAX_TIMES => {
                 return refused("more than times in an extra field for them");
             }
-            Extra::Times => {}
+            // Its version, 1, the checksum of the name in the header, and the name.
+            Extra::Name => {
+                let same =
+                    body.strip_prefix(b"\x01").and_then(|rest| rest.split_first_chunk::<4>());
+                let crc = paranoid_inflate::crc32(&[name]);
+                if !same.is_some_and(|(sum, own)| u32::from_le_bytes(*sum) == crc && own == name) {
+                    return refused("an entry with a second name");
+                }
+            }
+            Extra::Mark if !body.is_empty() => {
+                return refused("something in an extra field that is only a mark");
+            }
+            Extra::Times | Extra::Mark => {}
             // Its signature, a number that says how much was meant, and then nothing.
             Extra::Padding => {
                 let zeros = body.strip_prefix(&[0x28, 0xA0]).and_then(|rest| rest.get(2..));
@@ -102,7 +127,10 @@ struct Header<'a> {
 
 impl<'a> Header<'a> {
     /// The outer error is that of the data's end.
-    fn read(r: &mut Reader<'a>) -> Result<Result<Self, Error>, mainsheet_bytes::Error> {
+    fn read(
+        r: &mut Reader<'a>,
+        rules: Rules,
+    ) -> Result<Result<Self, Error>, mainsheet_bytes::Error> {
         if r.take(MAGIC.len())? != MAGIC {
             return Ok(refused("an entry is not where it is said to be"));
         }
@@ -117,7 +145,7 @@ impl<'a> Header<'a> {
         let name = r.take(name_len)?;
         let extra = r.take(extra_len)?;
         Ok((|| {
-            let [size, packed] = in_64(extra, [size, packed])?;
+            let [size, packed] = in_64(extra, (rules, name), [size, packed])?;
             Ok(Self { flags, method: method_of(number)?, crc, packed, size, name })
         })())
     }
@@ -181,6 +209,7 @@ pub(crate) fn check<'a>(
     data: &'a [u8],
     directory: usize,
     listed: &mut [Listed<'a>],
+    rules: Rules,
     meter: &mut Meter,
 ) -> Result<Vec<Entry<'a>>, Error> {
     listed.sort_unstable_by_key(|entry| entry.at);
@@ -197,7 +226,7 @@ pub(crate) fn check<'a>(
         let Some(mine) = mine else {
             return refused("a gap before an entry, or two in one place");
         };
-        entries.push(check_one(mine, entry, meter)?);
+        entries.push(check_one(mine, entry, rules, meter)?);
         at = next;
     }
     if at != directory {
@@ -210,11 +239,12 @@ pub(crate) fn check<'a>(
 fn check_one<'a>(
     mine: &'a [u8],
     listed: &Listed<'a>,
+    rules: Rules,
     meter: &mut Meter,
 ) -> Result<Entry<'a>, Error> {
     let short = |_e| Error::Refused("an entry reaches into the next, or behind the last");
     let mut r = Reader::new(mine);
-    let header = Header::read(&mut r).map_err(short)??;
+    let header = Header::read(&mut r, rules).map_err(short)??;
     // Extra fields and names are read in both places.
     meter.spend_for(r.position(), 1)?;
     if header.name != listed.name || header.flags != listed.flags || header.method != listed.method
