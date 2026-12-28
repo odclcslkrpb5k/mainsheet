@@ -1399,7 +1399,6 @@ mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panic
 mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-xps-page: <mainsheet_xps_page::pictures::Pictures>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-xps-page: <mainsheet_xps_page::shapes::Shape>::strokes_of -> <alloc::vec::Vec<_, _>>::remove::assert_failed (through <alloc::vec::Vec>::remove)
-mainsheet-xps-page: mainsheet_xps_page::pictures::png::{closure#1} -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-xps-render: <mainsheet_xps_render::Session>::bookmark -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-xps-render: mainsheet_xps_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-xps-syntax: <(mainsheet_xps_syntax::package::PartId, (u32, u32)) as core::slice::sort::shared::smallsort::UnstableSmallSortFreezeTypeImpl>::small_sort::<<(mainsheet_xps_syntax::package::PartId, (u32, u32)) as core::cmp::PartialOrd>::lt> -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through core::slice::sort::shared::smallsort::small_sort_general)

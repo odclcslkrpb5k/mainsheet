@@ -190,6 +190,7 @@ highlight_covers_the_text|tests|lines_and_marks_without_an_appearance_are_given_
 cmaps_read_for_every_font|tests|the_predefined_cmaps_stay_out_of_memory_until_a_document_names_one
 password_in_a_message|tests|a_password_goes_in_pieces_and_comes_out_whole
 wrong_password_not_asked_again|asking for a password (under Xvfb)|does not say that the password was wrong
+password_window_on_the_bus|asking for a password (under Xvfb)|the window that asks for a password connected to the session's bus
 window_outlives_the_viewer|asking for a password (under Xvfb)|the window outlived the viewer
 toolkit_in_the_viewer|structure|only crates/ask may use the toolkit
 aes_rows_shifted_one_way|tests|aes_matches_fips_197

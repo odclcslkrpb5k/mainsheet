@@ -33,8 +33,6 @@ const INCHES_PER_METRE: f64 = 1.0 / 0.0254;
 
 /// Units of work for each byte of a picture's file that is looked through for what is said beside its samples.
 const LOOK_WORK: usize = 8;
-/// And for each profile or description packed in a PNG: the decoder unpacks up to 16 MB of it, at two units a byte.
-const UNPACK_WORK: usize = 1 << 25;
 /// Units of work for each byte of a picture whose colours are changed: from ink, by a profile, or by an opacity. (Measured:
 /// 2.8 ns, 1.3 ns and 0.4 ns.)
 const INK_WORK: usize = 3;
@@ -76,6 +74,8 @@ struct Decoded {
     channels: usize,
     has_opacity: bool,
     data: Vec<u8>,
+    /// How opaque each pixel is, where that is not among its bytes: beside ink.
+    beside: Option<Vec<u8>>,
     dpi: Option<(f64, f64)>,
     profile: Option<Vec<u8>>,
     /// As stored, and which part of that it was decoded at.
@@ -93,6 +93,7 @@ fn whole(raster: paranoid_pixels::Raster) -> Decoded {
         channels: channels.count(),
         has_opacity: channels.alpha(),
         data: raster.into_samples(),
+        beside: None,
         dpi: None,
         profile: None,
         full: (size.width(), size.height()),
@@ -204,13 +205,11 @@ fn png(data: &[u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> {
             Fault::Truncated | Fault::Unsupported(_) | Fault::Corrupt(_) | Fault::TooLarge { .. },
         ) => return Ok(None),
     };
-    // Walked once more for what is said beside the samples. The decoder does not tell what that costs: no more than decoding
-    // did, for that began the same way; and no more than the walk and all there is to unpack.
-    let packed = |name: &[u8]| data.windows(name.len()).filter(|at| *at == name).count();
-    let unpacked = packed(b"iCCP").saturating_add(packed(b"iTXt")).saturating_mul(UNPACK_WORK);
-    let most = data.len().saturating_mul(LOOK_WORK).saturating_add(unpacked);
-    budget.spend(work.min(u64::try_from(most).unwrap_or(u64::MAX)))?;
-    let info = match paranoid_png::probe(data, limits(work)) {
+    // Walked once more for what is said beside the samples.
+    let mut work = 0;
+    let info = paranoid_png::probe_metered(data, limits(budget.remaining()), &mut work);
+    budget.spend(work)?;
+    let info = match info {
         Ok(info) => info,
         Err(Fault::OutOfMemory) => return Err(Error::OutOfMemory),
         Err(_) => return Ok(None),
@@ -238,7 +237,7 @@ fn tiff(data: &mut [u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> 
     let image = paranoid_tiff::decode_metered(data, limits(budget.remaining()), &mut work);
     budget.spend(work)?;
     let mut decoded = match image {
-        Ok(image) if image.complete => whole(image.raster),
+        Ok(image) if image.complete => Decoded { beside: image.alpha, ..whole(image.raster) },
         Err(Fault::WorkLimit) => return Err(Error::Exhausted),
         Err(Fault::OutOfMemory) => return Err(Error::OutOfMemory),
         Ok(_)
@@ -317,9 +316,18 @@ fn convert(decoded: &mut Decoded, profile: &[u8], budget: &mut Budget) -> Result
     Ok(true)
 }
 
-/// Four inks to three colours, in place.
+/// Four inks to three colours, in place; and to four bytes where there is an opacity beside them.
 fn from_ink(decoded: &mut Decoded) {
     let count = decoded.data.len() / 4;
+    if let Some(beside) = decoded.beside.take() {
+        for (pixel, opacity) in decoded.data.as_chunks_mut::<4>().0.iter_mut().zip(beside) {
+            let [cyan, magenta, yellow, black] = *pixel;
+            let [red, green, blue] = cmyk_bytes_to_rgb(cyan, magenta, yellow, black);
+            *pixel = [red, green, blue, opacity];
+        }
+        decoded.has_opacity = true;
+        return;
+    }
     for pixel in 0..count {
         let (from, to) = (pixel.saturating_mul(4), pixel.saturating_mul(3));
         let ink = decoded.data.get(from..).and_then(<[u8]>::first_chunk::<4>).copied();

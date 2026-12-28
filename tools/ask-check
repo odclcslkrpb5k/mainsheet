@@ -5,6 +5,8 @@
 # 2. Escape closes the window, and the viewer with it, saying nothing;
 # 3. a viewer that is killed takes the window along;
 # 4. without a display, both say why and fail.
+# 5. no key of a password goes to an input method, which is another program: with one set up, the window that asks what to find
+#    connects to the session's bus, and the one that asks for a password never does.
 # The window is known by its title. xdotool waits for it, looking twice a second.
 set -euo pipefail
 IFS=$'\n\t'
@@ -78,4 +80,29 @@ last=$(asker)
 kill -KILL "$pid"
 wait "$pid" 2>/dev/null || true
 gone "$last" || fail "the window outlived the viewer"
+# A session bus that only writes down who connects.
+perl -MIO::Socket::UNIX -e '
+  my $bus = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die "no socket: $!";
+  $| = 1; print "listening\n";
+  while (my $who = $bus->accept) { print "connected\n"; push @all, $who }' "$work/bus" >"$work/heard" &
+bus=$!
+trap 'kill "$bus" 2>/dev/null || true' EXIT
+tools/wait-for 10 grep -qx listening "$work/heard" || fail "the bus of the test does not listen"
+heard() { grep -qx connected "$work/heard"; }
+export GTK_IM_MODULE=ibus DBUS_SESSION_BUS_ADDRESS="unix:path=$work/bus"
+start
+window=$(asked) || fail "nobody was asked with an input method set up: $(cat "$work/said")"
+typed "$window" reader
+xdotool key Return
+wait "$pid" || fail "the password did not open it with an input method set up: $(cat "$work/said")"
+if heard; then fail "the window that asks for a password connected to the session's bus"; fi
+"${viewer%/*}/mainsheet-ask" --find --parent $$ --name x </dev/null >"$work/found" 2>&1 &
+seeker=$!
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^Find ' | tail -n1)
+[[ -n $window ]] || fail "nobody asked what to find: $(cat "$work/found")"
+timeout 10 xdotool windowfocus --sync "$window"
+tools/wait-for 10 grep -qx connected "$work/heard" ||
+  fail "the window that asks what to find did not reach the input method: this check proves nothing"
+timeout 10 xdotool windowfocus --sync "$window" key Escape
+wait "$seeker" || true
 printf 'ask-check: a wrong and a right password, Escape, and a viewer that died\n'

@@ -1105,3 +1105,7 @@ plant_text_of_the_page_before() {
   # What was asked of one page is answered with the text of the one before.
   sed -i 's/if !reading\.is_of(page) {/if !reading.is_of(page) \&\& reading.text.is_empty() {/' crates/xps-render/src/lib.rs
 }
+plant_password_window_on_the_bus() {
+  # The window that asks for a password connects to an input method, which is another program.
+  sed -i 's/^const NO_INPUT_METHOD: &str = "none";$/const NO_INPUT_METHOD: \&str = "ibus";/' crates/viewer/src/ask.rs
+}

@@ -90,6 +90,8 @@ fn density(per_metre: u32, unit: u8) -> Vec<u8> {
 enum Entry {
     Short(u16, u16),
     Shorts(u16, [u16; 2]),
+    /// Five times the same.
+    Five(u16, u16),
     Long(u16, u32),
     Ratio(u16, u32),
 }
@@ -99,6 +101,9 @@ fn directory(file: &mut Vec<u8>, entries: &[Entry], next: u32) -> u32 {
     let mut places = Vec::new();
     for entry in entries {
         places.push(u32::try_from(file.len()).unwrap());
+        if let Entry::Five(_, value) = entry {
+            file.extend(value.to_le_bytes().repeat(5));
+        }
         if let Entry::Ratio(_, dots) = entry {
             file.extend(dots.to_le_bytes());
             file.extend(1u32.to_le_bytes());
@@ -113,6 +118,7 @@ fn directory(file: &mut Vec<u8>, entries: &[Entry], next: u32) -> u32 {
             Entry::Shorts(tag, [first, second]) => {
                 (tag, 3, 2, u32::from(first) | u32::from(second) << 16)
             }
+            Entry::Five(tag, _) => (tag, 3, 5, place),
             Entry::Long(tag, value) => (tag, 4, 1, value),
             Entry::Ratio(tag, _) => (tag, 5, 1, place),
         };
@@ -276,6 +282,29 @@ fn samples_of_every_kind_are_shown() {
     assert_eq!(half(0), [102; 3]);
     // And where the file does not say what it is, it is none (S2.11).
     assert_eq!(of("i.tif", &tiff(9, &[102, 51], &[])), [102; 3]);
+    // Ink with an opacity beside it: a fifth of black.
+    let ink_with = |extra: Option<u16>| {
+        let mut file = tiff_front(&[0, 0, 0, 255, 51].repeat(81));
+        let mut entries: Vec<Entry> = grey(9, 5, 8)
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Shorts(tag, _) => Entry::Five(tag, 8),
+                // What its samples are: ink.
+                Entry::Short(262, _) => Entry::Short(262, 5),
+                Entry::Short(..) | Entry::Five(..) | Entry::Long(..) | Entry::Ratio(..) => entry,
+            })
+            .collect();
+        entries.extend(extra.map(|extra| Entry::Short(338, extra)));
+        let start = directory(&mut file, &entries, 0);
+        file.get_mut(4..8).unwrap().copy_from_slice(&start.to_le_bytes());
+        of("i.tif", &file)
+    };
+    let black = cmyk_bytes_to_rgb(0, 0, 0, 255);
+    assert_eq!(ink_with(None), black);
+    assert_eq!(ink_with(Some(0)), black);
+    let seen = black.map(|v| 204 + (v + 2) / 5);
+    let found = ink_with(Some(2));
+    assert!(found.iter().zip(seen).all(|(a, b)| a.abs_diff(b) <= 1), "{found:?} {seen:?}");
     // Ink, written the other way round, as Adobe's mark says.
     let ink = of("i.jpg", INK);
     let told = cmyk_bytes_to_rgb(200, 60, 30, 20);

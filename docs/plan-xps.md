@@ -303,8 +303,8 @@ the colours as they are and a word in the title; ink by the table PDF uses. A JP
 allowance of work apart, 2^31 units, for one ordinary page has 21 megapixels of small ones. Those that stand upright are painted a row at
 a time, at 40 ns a pixel instead of 250. **54 of Microsoft's 58 pages are like Microsoft's**, the same as the throwaway reader's; of 357
 pages of ordinary files 313 are like MuPDF or libgxps. A file of 96 pictures in every format, each beside a screenshot of how it should
-look, has three that differ: TIFFs of ink with an opacity (2), whose opacity our decoder does not give yet, and one of Huffman data that its
-author calls special. MuPDF puts a grey profile on samples already multiplied by their opacity, and is wrong on the same file.
+look, has one that differs: Huffman data that its author calls special. (TIFFs of ink with an opacity were three more, until the
+decoder gave it.) MuPDF puts a grey profile on samples already multiplied by their opacity, and is wrong on the same file.
 
 **X4 as built (2026-12-28).** `mainsheet-text` holds what makes words and lines of letters, and what a helper remembers to answer about
 them; it was taken out of the PDF crates with their tests unchanged. An XPS page is gone through once for its letters and its links: letters

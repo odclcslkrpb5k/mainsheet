@@ -14,6 +14,12 @@ pub(crate) const PROGRAM: &str = "mainsheet-ask";
 /// Its exit status when the user closed the window without a password.
 const CLOSED: i32 = 1;
 
+/// Names the program that makes Chinese, Japanese and much else of the keys: GTK's variable, which the toolkit goes by first. Where
+/// one is set up a window connects to it, over the session's bus, as it opens. No key of a password would be sent there, but a window
+/// that asks for nothing else has no use for the line either: with a name that none has, it opens none.
+const INPUT_METHOD: &str = "GTK_IM_MODULE";
+const NO_INPUT_METHOD: &str = "none";
+
 /// A password, which nothing that prints may show.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Password(Vec<u8>);
@@ -44,6 +50,7 @@ pub(crate) fn password(
     let mut child = Command::new(program)
         .args(["--parent", &std::process::id().to_string(), "--name", name])
         .args(again.then_some("--again"))
+        .env(INPUT_METHOD, NO_INPUT_METHOD)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
