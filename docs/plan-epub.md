@@ -330,3 +330,6 @@ however deep that stands, and says which elements were closed there, for the lay
 apart. **What helps to read a word (`ruby`) stands behind it in brackets**, as HTML has it for readers that cannot set it above: above the line is for later. All readers show a typewriter's letters smaller, 13 for 16; so do we, or code would run wider than its book was made for. `mainsheet-epub-page` begins with this: which sheets
 count and in which order, each once however they name each other; what HTML's attributes say; and one style for all elements that are alike, some hundred in a chapter. Without its attributes nothing is left of the differences but
 formulas, upright text and `ruby`.
+
+**E2, boxes (2026-12-28).** What stands below what, and what stands in lines: blocks within what is in a line, spaces, first letters, quotations, marks and numbers of lists, tables with the parts that are missing. Of 400 chapters with 10.7
+million letters Chrome's words are ours in 386, letter for letter and in the same order; the others have drawings or formulas, or tell a reader without films what it misses, which we show. Some 0.3 to 0.9 µs a node.

@@ -14,6 +14,7 @@ mainsheet-crypt::vectors 8
 mainsheet-css::matching 7
 mainsheet-css::sheets 5
 mainsheet-css::styles 14
+mainsheet-epub-page::boxes 10
 mainsheet-epub-page::styled 9
 mainsheet-epub-syntax::books 13
 mainsheet-epub-syntax::chapters 5

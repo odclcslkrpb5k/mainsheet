@@ -1224,3 +1224,19 @@ plant_look_attributes_shared() {
 plant_look_cells_of_the_outer_table() {
   sed -i 's/^            if name == "table" {$/            if name == "table" \&\& open.len() < 4 {/' crates/epub-page/src/styled.rs
 }
+plant_boxes_line_goes_on_without_its_elements() {
+  # After a block within it an element is open no more.
+  sed -i 's/^        for (style, node) in \&flow\.open {$/        for (style, node) in flow.open.iter().skip(1) {/' crates/epub-page/src/boxes.rs
+}
+plant_boxes_spaces_pile_up() {
+  sed -i 's/^        (flow\.after_space, flow\.has_ink, flow\.at_word) = (true, false, true);$/        (flow.after_space, flow.has_ink, flow.at_word) = (true, true, true);/' crates/epub-page/src/boxes.rs
+}
+plant_boxes_text_is_free() {
+  sed -i 's/^const BYTE_WORK: u64 = 8;$/const BYTE_WORK: u64 = 0;/' crates/epub-page/src/boxes.rs
+}
+plant_boxes_styles_add_without_end() {
+  sed -i 's/^const MAX_ADDED_ALL: usize = 1 << 20;$/const MAX_ADDED_ALL: usize = 1 << 40;/' crates/epub-page/src/boxes.rs
+}
+plant_boxes_span_what_they_like() {
+  sed -i 's/^const MAX_COLUMNS: u32 = 1000;$/const MAX_COLUMNS: u32 = 100_000;/' crates/epub-page/src/boxes/tables.rs
+}

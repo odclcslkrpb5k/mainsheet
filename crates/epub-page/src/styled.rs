@@ -37,11 +37,17 @@ pub struct Looks<'s> {
     pub first_letter: Option<&'s Style>,
 }
 
+/// A style of a [`Styled`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StyleId(u32);
+
 /// A chapter with its styles.
 #[derive(Debug)]
 pub struct Styled {
     /// Those that differ. Elements that are styled alike have the same.
     styles: Vec<Style>,
+    /// That of what the root is in, which is the first of them too.
+    first: Style,
     /// The style of each node, by its number; of text there is none.
     of: Vec<u32>,
     parts: BTreeMap<u32, Parts>,
@@ -131,18 +137,19 @@ impl Styled {
     /// # Errors
     /// Any [`Error`]. Then nothing of the chapter may be shown.
     pub fn new(
-        (book, chapter): (&Book<'_>, PartId),
+        (book, part): (&Book<'_>, PartId),
         tree: &Tree,
         (own, base): (&Rules, Base),
         meter: &mut Meter,
     ) -> Result<Self, Error> {
         let Sheets { rules, fonts, parts: sheets } =
-            sheets(book, chapter, tree, (own, base.page), meter)?;
+            sheets(book, part, tree, (own, base.page), meter)?;
         let mut of = Vec::new();
         of.try_reserve_exact(tree.count()).map_err(|_e| Error::OutOfMemory)?;
-        let styled = Self { styles: Vec::new(), of, parts: BTreeMap::new(), fonts, sheets };
-        let mut making =
-            Making { rules: &rules, styler: Styler::new(base), styled, kept: BTreeMap::new() };
+        let styler = Styler::new(base);
+        let first = styler.first().clone();
+        let chapter = Self { styles: Vec::new(), first, of, parts: BTreeMap::new(), fonts, sheets };
+        let mut making = Making { rules: &rules, styler, styled: chapter, kept: BTreeMap::new() };
         making.chapter(tree, meter)?;
         Ok(making.styled)
     }
@@ -152,8 +159,7 @@ impl Styled {
     pub fn looks(&self, node: NodeId) -> Option<Looks<'_>> {
         let number = *self.of.get(node.index())?;
         let style = self.style(number)?;
-        let parts = u32::try_from(node.index()).ok().and_then(|at| self.parts.get(&at));
-        let parts = parts.copied().unwrap_or_default();
+        let parts = self.parts(node);
         let of = |number: Option<u32>| self.style(number?);
         Some(Looks {
             style,
@@ -166,6 +172,33 @@ impl Styled {
 
     fn style(&self, number: u32) -> Option<&Style> {
         self.styles.get(usize::try_from(number).ok()?)
+    }
+
+    /// A style by its number; of another chapter's, that of what the root is in.
+    #[must_use]
+    pub fn style_of(&self, id: StyleId) -> &Style {
+        self.style(id.0).unwrap_or(&self.first)
+    }
+
+    /// The style of an element, and its number.
+    pub(crate) fn of(&self, node: NodeId) -> (StyleId, &Style) {
+        let id = StyleId(self.of.get(node.index()).copied().unwrap_or(0));
+        (id, self.style_of(id))
+    }
+
+    fn parts(&self, node: NodeId) -> Parts {
+        let at = u32::try_from(node.index()).ok();
+        at.and_then(|at| self.parts.get(&at)).copied().unwrap_or_default()
+    }
+
+    /// The styles of what stands before and behind all that is in an element.
+    pub(crate) fn around(&self, node: NodeId) -> (Option<StyleId>, Option<StyleId>) {
+        let Parts { before, after, .. } = self.parts(node);
+        (before.map(StyleId), after.map(StyleId))
+    }
+
+    pub(crate) fn first_letter(&self, node: NodeId) -> Option<StyleId> {
+        self.parts(node).first_letter.map(StyleId)
     }
 
     /// The fonts that its sheets bring.

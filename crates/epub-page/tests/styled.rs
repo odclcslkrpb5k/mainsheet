@@ -1,62 +1,16 @@
 //! Which sheets count for a chapter, in which order, and what its elements look like by them and by HTML's attributes.
 
-#![expect(
-    clippy::unwrap_used,
-    clippy::unwrap_in_result,
-    clippy::indexing_slicing,
-    reason = "tests: a failure is a panic"
-)]
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests: a failure is a panic")]
 
-#[expect(dead_code, reason = "not all of it is used here")]
-#[path = "../../epub-syntax/tests/common/mod.rs"]
 mod common;
 
-use common::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
+use common::{parts, styled, styled_with};
 use mainsheet_css::{
-    Align, Base, BorderStyle, Clear, Colour, Content, Direction, Float, ListStyle, Meter, Paint,
-    Px, Rules, Size, Style, TextAlign, WhiteSpace,
+    Align, BorderStyle, Clear, Colour, Content, Direction, Float, ListStyle, Meter, Paint, Px,
+    Size, Style, TextAlign, WhiteSpace,
 };
 use mainsheet_epub_page::{Error, Styled};
-use mainsheet_epub_syntax::{Book, MAX_CHAPTER, Node, Tree};
-
-/// Letters of 16 pixels, on a page of four and a half inches by seven and a half.
-const BASE: Base =
-    Base { letters: Px::from_whole(16), page: (Px::from_whole(432), Px::from_whole(720)) };
-
-/// A book of one chapter, whose head and body these are, with sheets under their names.
-fn parts(head: &str, body: &str, sheets: &[(&str, &str)]) -> Parts {
-    let chapter = format!(
-        "<html xmlns='http://www.w3.org/1999/xhtml'><head>{head}</head><body>{body}</body></html>"
-    );
-    let mut items = item("c", "c.xhtml", "");
-    let mut parts: Parts = vec![
-        (CONTAINER.into(), container(&root(PACKAGE)).into()),
-        ("OEBPS/c.xhtml".into(), chapter.into()),
-    ];
-    for (i, (name, text)) in sheets.iter().enumerate() {
-        items += &item(&format!("s{i}"), name, "");
-        parts.push((format!("OEBPS/{name}"), (*text).into()));
-    }
-    let package = package("", &items, "<spine><itemref idref=\"c\"/></spine>");
-    parts.insert(1, (PACKAGE.into(), package.into()));
-    parts
-}
-
-fn styled_with(parts: &Parts, meter: &mut Meter) -> Result<(Tree, Styled), Error> {
-    let data = book(parts);
-    let mut plenty = Meter::new(1 << 40);
-    let book = Book::open(&data, &mut plenty).unwrap();
-    let chapter = book.chapters()[0].part.unwrap();
-    let tree =
-        Tree::read(&book.read(chapter, MAX_CHAPTER, &mut plenty).unwrap(), &mut plenty).unwrap();
-    let own = Rules::new(&mut plenty).unwrap();
-    let styled = Styled::new((&book, chapter), &tree, (&own, BASE), meter)?;
-    Ok((tree, styled))
-}
-
-fn styled(head: &str, body: &str, sheets: &[(&str, &str)]) -> (Tree, Styled) {
-    styled_with(&parts(head, body, sheets), &mut Meter::new(1 << 32)).unwrap()
-}
+use mainsheet_epub_syntax::{Node, Tree};
 
 /// The styles of all elements with a name, in the chapter's order.
 fn all(name: &str, (tree, styled): &(Tree, Styled)) -> Vec<Style> {

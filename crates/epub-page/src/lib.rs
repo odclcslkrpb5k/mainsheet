@@ -11,15 +11,20 @@
 )]
 //! The pages of a book (docs/plan-epub.md §6): a chapter and its style sheets go in.
 //!
-//! [`Styled`] says what each element looks like. (Boxes, lines and pages come next.)
+//! [`Styled`] says what each element looks like, and [`Boxes`] what stands below what and what stands in lines. (Lines and
+//! pages come next.)
 
+mod boxes;
+mod counting;
+mod formula;
 mod hints;
 mod sheets;
 mod styled;
 
 use std::fmt;
 
-pub use styled::{Looks, Styled};
+pub use boxes::{Block, BoxId, Boxes, Cell, Group, Inside, Item, Picture, Row, Table};
+pub use styled::{Looks, StyleId, Styled};
 
 /// Why a chapter cannot be laid out. A placeholder stands in its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
