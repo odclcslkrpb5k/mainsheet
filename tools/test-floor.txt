@@ -45,7 +45,7 @@ mainsheet-pdf-interp::text 33
 mainsheet-pdf-interp::tiling 10
 mainsheet-pdf-interp::transparency 16
 mainsheet-pdf-probe::bin/mainsheet-pdf-probe 2
-mainsheet-pdf-render::end_to_end 6
+mainsheet-pdf-render::end_to_end 7
 mainsheet-pdf-render::session 9
 mainsheet-pdf-syntax::content 14
 mainsheet-pdf-syntax::document 46

@@ -62,6 +62,8 @@ struct State {
     /// For each class, the address of the first free block (0 for none). A free block's first
     /// word holds the address of the next.
     free: [usize; CLASSES],
+    /// There was no room for something since it was last asked.
+    refused: bool,
 }
 
 impl State {
@@ -87,6 +89,7 @@ impl State {
         let start = align_up(self.next, size.min(MAX_ALIGN))?;
         let after = start.checked_add(size)?;
         if after > self.end {
+            self.refused = true;
             return None;
         }
         self.next = after;
@@ -130,6 +133,7 @@ impl Arena {
                 end: 0,
                 next: 0,
                 free: [0; CLASSES],
+                refused: false,
             }),
         }
     }
@@ -181,6 +185,12 @@ impl Arena {
     #[must_use]
     pub fn used(&self) -> usize {
         self.with(|s| s.next.saturating_sub(s.base.addr()))
+    }
+
+    /// Whether something had no room since this was last asked. Freed blocks are never joined, so it may be the fault of what
+    /// was held before and not of what asked.
+    pub fn take_refused(&self) -> bool {
+        self.with(|s| std::mem::take(&mut s.refused))
     }
 
     /// Bytes reserved (0 before [`Arena::reserve`]).

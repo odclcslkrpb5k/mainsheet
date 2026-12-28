@@ -21,7 +21,7 @@
 //! Every exit is `exit_group`: 0 when the viewer quits or hangs up, 2 for bad arguments, 3 when
 //! the lockdown fails, 4 when the viewer breaks the protocol, 70 after a contained panic.
 
-use mainsheet_ipc::{FRAME, MAX_PASSWORD, Reply, Request};
+use mainsheet_ipc::{FRAME, Failure, MAX_PASSWORD, Reply, Request};
 use mainsheet_sandbox::Arena;
 use mainsheet_sandbox::confined::{self, Breach, Confined, read_frame, send_frame};
 
@@ -62,11 +62,24 @@ fn serve(confined: &mut Confined) -> Result<(), Breach> {
         Err(why) => return send(&Reply::Refused(why)),
     };
     send(&session.opened())?;
+    // Whether a page was read or drawn before. What that leaves of the memory may be too little for one that is no larger.
+    let mut is_used = false;
+    ARENA.take_refused();
     while let Some(frame) = read_frame::<FRAME>() {
         match Request::decode(&frame) {
             Ok(Request::Quit) => return Ok(()),
             Ok(request) => {
-                if let Some(reply) = session.handle(request, shared.bytes_mut()) {
+                let alone = request.alone();
+                let mut reply = session.handle(request, shared.bytes_mut());
+                // The viewer asks a fresh helper then, whose answer stands.
+                if ARENA.take_refused()
+                    && is_used
+                    && let Some(id) = alone
+                {
+                    reply = Some(Reply::Failed { id, why: Failure::OutOfMemory });
+                }
+                is_used |= alone.is_some();
+                if let Some(reply) = reply {
                     send(&reply)?;
                 }
             }

@@ -959,3 +959,11 @@ plant_ps_no_room_no_word() {
 plant_ps_pattern_takes_anothers_drawing() {
   sed -i 's/= self\.patterns\.get_mut(number)\.and_then(Rc::get_mut) {/= self.patterns.get_mut(number ^ 1).and_then(Rc::get_mut) {/' crates/ps-lang/src/graphics.rs
 }
+plant_starved_helper_says_nothing() {
+  # A helper that ran out of memory shows half a page, though the pages before it are to blame.
+  sed -i 's/^            self\.refused = true;$/            self.refused = false;/' crates/sandbox/src/arena.rs
+}
+plant_replaced_helper_counts_as_crashed() {
+  # Four hungry pages, and every page after them is given up.
+  sed -i 's/^            if !std::mem::take(&mut self\.is_replaced) {$/            if !std::mem::take(\&mut self.is_replaced) || self.respawns < u32::MAX {/' crates/viewer/src/document.rs
+}

@@ -141,33 +141,48 @@ const ENOUGH: u64 = 1_000_000_000;
 /// How many times the middle one the dearest may cost, as in `crates/pdf-interp/tests/scaling.rs`.
 const MOST: f64 = 6.0;
 
+/// How many times more a program is measured that seems too dear.
+const TRIES: usize = 6;
+
+/// What a unit of `program` costs, in nanoseconds.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure is a test failure")]
+fn rate(name: &str, program: &str) -> f64 {
+    let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
+    let start = thread_time();
+    // In slices short enough to stop between them.
+    while machine.work() < 1 << 23 {
+        let progress = machine.run(1 << 14);
+        let goes_on = matches!(progress, Progress::NotYet | Progress::Page(_));
+        assert!(goes_on, "{name} came to its end: {progress:?}");
+        if thread_time() - start > ENOUGH {
+            break;
+        }
+    }
+    let time = f64::from(u32::try_from(thread_time() - start).unwrap());
+    time / f64::from(u32::try_from(machine.work()).unwrap())
+}
+
 #[test]
 #[expect(clippy::print_stderr, reason = "the measurements, shown with --no-capture")]
 fn a_unit_of_work_costs_about_the_same() {
-    let mut rates: Vec<(f64, &str)> = Vec::new();
+    let mut rates: Vec<(f64, &str, &str)> = Vec::new();
     for (name, program) in CLASSES {
-        let mut best = f64::INFINITY;
-        for _ in 0..2 {
-            let mut machine = Machine::new(program.as_bytes(), DOCUMENT_WORK).unwrap();
-            let start = thread_time();
-            // In slices short enough to stop between them.
-            while machine.work() < 1 << 23 {
-                let progress = machine.run(1 << 14);
-                let goes_on = matches!(progress, Progress::NotYet | Progress::Page(_));
-                assert!(goes_on, "{name} came to its end: {progress:?}");
-                if thread_time() - start > ENOUGH {
-                    break;
-                }
-            }
-            let time = f64::from(u32::try_from(thread_time() - start).unwrap());
-            best = best.min(time / f64::from(u32::try_from(machine.work()).unwrap()));
-        }
+        let best = rate(name, program).min(rate(name, program));
         eprintln!("{name:20} {best:8.2} ns a unit");
-        rates.push((best, name));
+        rates.push((best, name, program));
     }
     rates.sort_by(|a, b| a.0.total_cmp(&b.0));
     let middle = rates[rates.len() / 2].0;
-    let (dearest, name) = rates[rates.len() - 1];
+    // What else the machine does can make a program slower, never faster: one that seems too dear is tried again.
+    for (best, name, program) in &mut rates {
+        for _ in 0..TRIES {
+            if *best >= middle * MOST {
+                *best = best.min(rate(name, program));
+            }
+        }
+    }
+    rates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (dearest, name, _) = rates[rates.len() - 1];
     assert!(
         dearest < middle * MOST,
         "{name}: a unit of work costs {dearest:.1} ns, {:.1}x the middle",

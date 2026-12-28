@@ -478,6 +478,32 @@ const SHOWN: u32 = 2;
 const LOCKED: u32 = 4;
 
 impl Request {
+    /// For a request that has a page read or drawn and builds on none before it: what [`Reply::Failed`] calls it. A helper
+    /// that ran out of memory may be asked this again after it was replaced.
+    #[must_use]
+    pub fn alone(&self) -> Option<u32> {
+        match self {
+            Self::Render { id, .. } => Some(*id),
+            Self::LinkAt { page, .. } | Self::Select { page, .. } | Self::Find { page } => {
+                Some(*page)
+            }
+            Self::Password(_)
+            | Self::Go
+            | Self::Geometry { .. }
+            | Self::Address { .. }
+            | Self::Entry { .. }
+            | Self::Title { .. }
+            | Self::Layer { .. }
+            | Self::LayerName { .. }
+            | Self::Switch { .. }
+            | Self::Needle(_)
+            | Self::Match { .. }
+            | Self::Box { .. }
+            | Self::Selected { .. }
+            | Self::Quit => None,
+        }
+    }
+
     #[must_use]
     pub fn encode(&self) -> Frame {
         match *self {

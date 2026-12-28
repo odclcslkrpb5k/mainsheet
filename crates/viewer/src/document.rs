@@ -170,6 +170,10 @@ pub struct Document {
     making: Option<Making>,
     loaded: Option<u32>,
     respawns: u32,
+    /// The last helper was ended for want of memory: the next one is not counted among those.
+    is_replaced: bool,
+    /// What was last to be found.
+    needle: Vec<u8>,
     pages: u32,
     pub repaired: bool,
     pub encrypted: bool,
@@ -290,6 +294,8 @@ impl Document {
             making: None,
             loaded: None,
             respawns: 0,
+            is_replaced: false,
+            needle: Vec::new(),
             pages: 0,
             repaired: false,
             encrypted: false,
@@ -421,10 +427,12 @@ impl Document {
     fn helper(&mut self) -> Result<&mut Helper, String> {
         // Of a page that is made, the helper is started by `load`.
         if self.helper.is_none() && self.making.is_none() {
-            if self.respawns >= MAX_RESPAWNS {
-                return Err(TOO_OFTEN.to_owned());
+            if !std::mem::take(&mut self.is_replaced) {
+                if self.respawns >= MAX_RESPAWNS {
+                    return Err(TOO_OFTEN.to_owned());
+                }
+                self.respawns = self.respawns.saturating_add(1);
             }
-            self.respawns = self.respawns.saturating_add(1);
             let started = Helper::spawn(&self.spec, self.sealed.as_fd(), self.framebuffer.as_fd())
                 .and_then(|h| {
                     let d = self.spec.deadlines;
@@ -463,6 +471,42 @@ impl Document {
         })
     }
 
+    /// Asks a helper that has read other pages before: its answer, unless it had too little memory for this one. That may
+    /// be the other pages' doing, for its memory is in pieces: so it is replaced, and there is no answer yet.
+    fn ask_used(&mut self, request: Request, by: Duration) -> Result<Option<Reply>, String> {
+        let is_alone = request.alone().is_some();
+        let Some(helper) = self.helper.as_mut().filter(|h| is_alone && h.is_used()) else {
+            return Ok(None);
+        };
+        match helper.ask(request, clock::after(by)) {
+            Ok(Reply::Failed { why: Failure::OutOfMemory, .. }) => {}
+            Ok(reply) => return Ok(Some(reply)),
+            Err(fault) if fault.is_memory() => {}
+            Err(fault) => {
+                self.lost();
+                return Err(fault.to_string());
+            }
+        }
+        if let Some(helper) = self.helper.take() {
+            helper.quit();
+        }
+        self.is_replaced = true;
+        Ok(None)
+    }
+
+    /// Tells the helper what is to be found.
+    fn tell_needle(&mut self) {
+        for piece in Piece::all(&self.needle.clone(), MAX_NEEDLE) {
+            let told = self
+                .helper()
+                .and_then(|h| h.tell(Request::Needle(piece)).map_err(|f| f.to_string()));
+            if told.is_err() {
+                // Found out, and said, by the question after it.
+                break;
+            }
+        }
+    }
+
     /// The helper is gone. One that has made pages is started for each anyway, so there each loss counts at once.
     fn lost(&mut self) {
         self.helper = None;
@@ -481,6 +525,19 @@ impl Document {
         } else if self.helper.is_none() {
             // One that does not start again is not this page's doing.
             self.helper()?;
+        }
+        let answer = self.ask_used(request, by);
+        if let Some(reply) = answer.inspect_err(|why| self.poison(page, why.clone()))? {
+            return Ok(reply);
+        }
+        if self.is_replaced {
+            if self.making.is_some() {
+                self.is_replaced = false;
+                self.load(page).inspect_err(|why| self.poison(page, why.clone()))?;
+            }
+            if matches!(request, Request::Find { .. }) {
+                self.tell_needle();
+            }
         }
         self.ask_of(request, by).inspect_err(|why| self.poison(page, why.clone()))
     }
@@ -697,15 +754,8 @@ impl Document {
         if self.load(page).inspect_err(|why| self.poison(page, why.clone())).is_err() {
             return 0;
         }
-        for piece in Piece::all(wanted.as_bytes(), MAX_NEEDLE) {
-            let told = self
-                .helper()
-                .and_then(|h| h.tell(Request::Needle(piece)).map_err(|f| f.to_string()));
-            if told.is_err() {
-                // Found out, and said, by the question below.
-                break;
-            }
-        }
+        self.needle = wanted.as_bytes().to_vec();
+        self.tell_needle();
         let at = self.within(page);
         match self.ask(page, Request::Find { page: at }, self.spec.deadlines.render) {
             Ok(Reply::Found { page: p, count }) if p == at => count,

@@ -98,6 +98,40 @@ fn several_pages_each_with_what_it_uses() {
     );
 }
 
+/// A dictionary of 75,000 strings of 400 letters, which a page looks into; and a picture of nine million dots, in hexadecimal
+/// digits, for these files are text.
+fn strings_and_a_picture(first: usize) -> (String, [String; 2]) {
+    let strings = format!("[{}]", format!("({})", "\\141".repeat(400)).repeat(75_000));
+    let dots = miniz_oxide::deflate::compress_to_vec_zlib(&vec![200u8; 3500 * 2500], 6);
+    let digit = |d: u8| char::from_digit(d.into(), 16).unwrap_or('0');
+    let digits: String = dots.iter().flat_map(|b| [digit(b >> 4), digit(b & 15)]).collect();
+    let picture = format!(
+        "<< /Subtype /Image /Width 3500 /Height 2500 /BitsPerComponent 8 /ColorSpace /DeviceGray \
+         /Filter [/ASCIIHexDecode /FlateDecode] /Length {} >>\nstream\n{digits}>\nendstream",
+        digits.len() + 1
+    );
+    let resources =
+        format!("<< /Properties << /P {first} 0 R >> /XObject << /I {} 0 R >> >>", first + 1);
+    (resources, [strings, picture])
+}
+
+#[test]
+fn one_page_does_not_spoil_the_next() {
+    // Millions of small blocks are given back and never joined: what they leave is too little in one piece for a picture
+    // that has room enough by itself. More such pages than a helper may crash.
+    let strings = "/OC /P BDC 0 0 9 9 re f EMC";
+    let picture = "q 200 0 0 200 0 0 cm /I Do Q";
+    let pages = [strings, picture].repeat(5);
+    let (resources, extra) = strings_and_a_picture(3 + 2 * pages.len());
+    let small = Spec { arena_mib: 64, ..spec() };
+    let lines = check(small, &pdf(&pages, &resources, &extra), 72).unwrap();
+    for (number, line) in lines[1..=pages.len()].iter().enumerate() {
+        assert_eq!(*line, format!("page {}: ok 200x200", number + 1), "{lines:?}");
+    }
+    // Those that were replaced are not counted among those that crashed.
+    assert!(lines[pages.len() + 1].ends_with(" 0 respawns"), "{lines:?}");
+}
+
 #[test]
 fn hostile_pages_end_in_the_helper_not_the_viewer() {
     // Thirty forms each drawing the next twice (2^30 leaves), and a page of a million segments.

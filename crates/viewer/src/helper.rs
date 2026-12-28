@@ -66,6 +66,14 @@ pub enum Fault {
     Died { code: Option<i32>, signal: Option<i32>, said: String },
 }
 
+impl Fault {
+    /// Whether it ended for want of memory: what the runtime says then. (That it says so itself is no matter: it is asked
+    /// once more at most.)
+    pub(crate) fn is_memory(&self) -> bool {
+        matches!(self, Self::Died { said, .. } if said.contains("memory allocation of "))
+    }
+}
+
 impl std::fmt::Display for Fault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -90,6 +98,8 @@ impl std::fmt::Display for Fault {
 #[derive(Debug)]
 pub(crate) struct Helper {
     process: Process,
+    /// It has read or drawn a page.
+    is_used: bool,
 }
 
 /// How starting a helper ended.
@@ -132,7 +142,7 @@ impl Helper {
         framebuffer: BorrowedFd<'_>,
     ) -> Result<Self, Fault> {
         let process = Process::spawn(&spec.program, spec.arena_mib, document, framebuffer)?;
-        Ok(Self { process })
+        Ok(Self { process, is_used: false })
     }
 
     /// Waits for READY, checks the lockdown, gives the password (if it is not empty) and GO, and waits
@@ -183,8 +193,14 @@ impl Helper {
     /// # Errors
     /// The [`Fault`].
     pub(crate) fn ask(&mut self, request: Request, by: Instant) -> Result<Reply, Fault> {
+        self.is_used |= request.alone().is_some();
         let answer = self.process.send(&request.encode()).and_then(|()| self.wait(by));
         answer.map_err(|fault| self.process.kill(fault))
+    }
+
+    /// Whether it has read or drawn a page, which takes memory that it may not have in one piece again.
+    pub(crate) fn is_used(&self) -> bool {
+        self.is_used
     }
 
     /// Sends `request`, which has no answer. A fault ends the helper.

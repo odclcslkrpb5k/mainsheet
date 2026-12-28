@@ -383,6 +383,8 @@ access, no lasting effect, and no denial of service beyond the page being poison
   `SHRINK|GROW|SEAL`, so its seals can't change later.
 - **Poisoned pages.** The viewer marks the page poisoned, draws a placeholder in its own chrome,
   respawns the helper for the other pages, and caps how many respawns one document gets.
+- **A page short of memory** is asked for once more, of a fresh helper (2026-12-28): blocks that were given back are never
+  joined, so what is missing may be the fault of the pages before it. Not counted among the respawns; the second answer stands.
 - **Layout.** Trusted UI is never drawn inside the helper's pixel region. Text and links arrive
   only over IPC.
 
