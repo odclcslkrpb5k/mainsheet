@@ -166,6 +166,11 @@ impl Boxes {
         Ok(Self { all: boxes, text, root, ground, has_formulas })
     }
 
+    /// All boxes, each behind those in it.
+    pub(crate) fn blocks(&self) -> impl Iterator<Item = (BoxId, &Block)> {
+        (0..).map(BoxId).zip(&self.all)
+    }
+
     /// All pictures that stand in boxes.
     pub(crate) fn pictures(&self) -> impl Iterator<Item = &Picture> {
         self.all.iter().filter_map(|block| match &block.inside {

@@ -17,7 +17,8 @@
 # 7. `/` asks what to find, and Enter, `n` and `N` go from place to place, around the document's ends.
 # 8. `l` lists the layers; one is shown or hidden there by Space, Enter or a click, and stays so when the render
 #    helper dies and another takes over.
-# 9. the same of an XPS document, by its own viewer and helper: links, the outline, selecting and finding.
+# 9. a book's pages are counted without a key being pressed; its links and contents lead to them.
+# 9b. the same of an XPS document, by its own viewer and helper: links, the outline, selecting and finding.
 # 10. `t` keeps the place in a document for the next time, says so in the title, and forgets it when pressed again;
 #    until then nothing is written down.
 # What is on the screen is read back from the X server (mainsheet-probe). Each is waited for, 10 s at most.
@@ -380,6 +381,31 @@ xdotool key End
 await paper 4 || fail "End led to: $(title)"
 xdotool key Prior
 await paper 3 || fail "Page Up led to: $(title)"
+# The first page: a quarter that leads to an address, and one to the second page of the second chapter.
+xdotool key Home
+await paper 1 || fail "Home led to: $(title)"
+placed
+rm -f "$opened"
+# (Of 48 parts of its height the text begins at the fourth, and each of its four blocks takes ten: to the middle of one.)
+block() { xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT * (10 * $1 - 1) / 48)); }
+block 1
+await titled 'https://example.org/epub' || fail "over a link of a book the title is: $(title)"
+xdotool click 1
+led_out() { [[ -e $opened && $(cat "$opened") == '1|https://example.org/epub|' ]]; }
+await led_out || fail "a click on the address opened: $(cat "$opened" 2>&1)"
+block 2
+await titled 'to page 3' || fail "over a link within a book the title is: $(title)"
+xdotool click 1
+await paper 3 || fail "a click on the link within the book led to: $(title)"
+xdotool mousemove 1 1 key o
+list=$(timeout 20 xdotool search --sync --onlyvisible --name "^Contents $dash reading.epub\$" | tail -n1)
+[[ -n $list ]] || fail "o showed no contents of the book: $(title)"
+timeout 10 xdotool windowfocus --sync "$list"
+xdotool key End
+await paper 4 || fail "the last heading led to: $(title)"
+xdotool key Escape
+await put_away || fail "Escape left the contents open"
+timeout 10 xdotool windowfocus --sync "$window"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
 # The place: two pages; it is left on the second.

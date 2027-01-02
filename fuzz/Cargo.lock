@@ -100,6 +100,7 @@ dependencies = [
  "mainsheet-epub-syntax",
  "mainsheet-picture",
  "mainsheet-raster",
+ "mainsheet-text",
  "paranoid-font",
  "paranoid-unicode",
  "paranoid-woff",

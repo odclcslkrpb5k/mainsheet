@@ -1,7 +1,10 @@
 //! A book that is read: its chapters are laid out when they are asked for, and painted page by page (docs/plan-epub.md §4).
 
 use crate::paint::Outlines;
+use crate::places::{Places, Tops};
+use crate::saying::{Said, Saying};
 use crate::shelf::{Named, Shelf};
+use crate::walk::{Window, pixels, walk};
 use crate::{
     Boxes, Cuts, Error, Flow, FontFiles, KeptFonts, Look, Page, Painter, Picture, Room, Styled,
 };
@@ -18,6 +21,8 @@ const LETTERS: u16 = 16;
 /// Pixels of CSS to the inch, and points.
 const PX_PER_INCH: f64 = 96.0;
 const POINTS_PER_INCH: f64 = 72.0;
+/// Points to a pixel of CSS.
+const POINT: f64 = POINTS_PER_INCH / PX_PER_INCH;
 
 /// The work that reading the book's list may take, and a chapter: that much and more for each of its bytes. A unit is under a nanosecond.
 /// (The dearest chapters of 121 books take a tenth of the first.)
@@ -78,9 +83,33 @@ struct Laid {
     flow: Flow,
     pictures: Named,
     pages: Vec<Page>,
+    places: Places,
+    /// How far down each thing stands, once that was asked about.
+    tops: Option<Tops>,
     /// What was read of its fonts, from one page to the next.
     outlines: Outlines,
     is_cut: bool,
+}
+
+/// Where a link leads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// To a page of a chapter, and how far down it, in points.
+    Place { chapter: usize, page: u32, top: f64 },
+    /// To an address that is not in the book, as it is written.
+    Address(String),
+    /// To something that is not there.
+    Elsewhere,
+}
+
+/// A line of the book's contents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    /// How deep it stands, from 0.
+    pub level: u32,
+    pub text: String,
+    /// The chapter it leads to, and the name of a place in that, which may be empty.
+    pub to: Option<(usize, String)>,
 }
 
 /// A book open to be read.
@@ -135,7 +164,7 @@ impl<'b> Reader<'b> {
     /// The size of every page, in points.
     #[must_use]
     pub fn page_size(&self) -> (f64, f64) {
-        let points = |pixels: u16| f64::from(pixels) * POINTS_PER_INCH / PX_PER_INCH;
+        let points = |pixels: u16| f64::from(pixels) * POINT;
         (points(PAGE.0), points(PAGE.1))
     }
 
@@ -208,6 +237,7 @@ impl<'b> Reader<'b> {
         let at = (&self.book, part);
         let pictures =
             Named::find(at, &tree, (&styled, &boxes), &mut known, meter).map_err(trouble)?;
+        let places = Places::find(&tree, &boxes, meter).map_err(trouble)?;
         let is_cut = tree.cut().is_some();
         drop(tree);
         let natural = |picture: &Picture| {
@@ -224,7 +254,103 @@ impl<'b> Reader<'b> {
         }
         let is_cut = is_cut || !is_all;
         let outlines = Outlines::default();
-        Ok(Laid { styled, boxes, files, flow, pictures, pages, outlines, is_cut })
+        Ok(Laid {
+            styled,
+            boxes,
+            files,
+            flow,
+            pictures,
+            pages,
+            places,
+            tops: None,
+            outlines,
+            is_cut,
+        })
+    }
+
+    /// What a page says, and where its links are.
+    ///
+    /// # Errors
+    /// Why it cannot be read.
+    pub fn said(&self, (chapter, page): (usize, u32)) -> Result<Said, Trouble> {
+        self.with(chapter, false, |laid| {
+            let number = usize::try_from(page).map_err(|_e| Trouble::NoSuchPage)?;
+            let &page = laid.pages.get(number).ok_or(Trouble::NoSuchPage)?;
+            let margin = f64::from(MARGIN) * POINT;
+            let look = Look { scale: POINT, left: margin, top: margin };
+            let mut painter = Painter::new(&laid.flow, &laid.boxes, &laid.styled, &laid.files);
+            let mut budget = Budget::new(PAINT_WORK);
+            let mut saying = Saying::new(&mut painter, &laid.places, &mut budget);
+            for (window, top, _) in Window::of(page, look) {
+                // (The head of a table that is shown again is no text of this page.)
+                if !window.is_head {
+                    let done = walk(&laid.flow, window, (look, top), &mut saying);
+                    done.map_err(|_e| Trouble::Unreadable)?;
+                }
+            }
+            Ok(saying.done())
+        })
+    }
+
+    /// Where a link of a chapter leads, by its number ([`Said::link_at`]).
+    ///
+    /// # Errors
+    /// Why the chapter cannot be read.
+    pub fn target(&self, chapter: usize, link: usize) -> Result<Target, Trouble> {
+        let address =
+            self.with(chapter, false, |laid| Ok(laid.places.address(link).map(str::to_owned)))?;
+        let from = self.book.chapters().get(chapter).and_then(|chapter| chapter.part);
+        let (Some(address), Some(from)) = (address, from) else { return Ok(Target::Elsewhere) };
+        let found = self.book.follow(from, &address).map_err(|why| trouble(Error::Part(why)))?;
+        let Some((part, name)) = found else {
+            // (Whether it is one that may be followed is for the viewer to judge.)
+            return Ok(Target::Address(address));
+        };
+        // (Of a chapter that stands in the book twice the first is meant, but for links within one.)
+        let to = if part == from { Some(chapter) } else { self.chapter_of(part) };
+        let Some(chapter) = to else { return Ok(Target::Elsewhere) };
+        let (page, top) = self.place(chapter, name)?;
+        Ok(Target::Place { chapter, page, top })
+    }
+
+    fn chapter_of(&self, part: PartId) -> Option<usize> {
+        self.book.chapters().iter().position(|chapter| chapter.part == Some(part))
+    }
+
+    /// On which page of a chapter a place with this name is, and how far down that, in points. Its beginning if there is none.
+    ///
+    /// # Errors
+    /// Why the chapter cannot be read.
+    pub fn place(&self, chapter: usize, name: &str) -> Result<(u32, f64), Trouble> {
+        if name.is_empty() {
+            return Ok((0, 0.0));
+        }
+        let found = self.with(chapter, false, |laid| {
+            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow));
+            let Some(top) = tops.of(&laid.places, name) else { return Ok((0, 0.0)) };
+            // (What is left out between two pages is of the later one.)
+            let behind = laid.pages.partition_point(|page| page.after <= top);
+            let number = behind.saturating_sub(1);
+            let from = laid.pages.get(number).map_or(0, |page| page.from);
+            let down = pixels(top.saturating_sub(from).max(0)) + f64::from(MARGIN);
+            Ok((u32::try_from(number).unwrap_or(0), down * POINT))
+        });
+        match found {
+            // Its one page says what there is to say.
+            Err(Trouble::Unreadable) => Ok((0, 0.0)),
+            other => other,
+        }
+    }
+
+    /// The contents of the book; none if it has none that can be read.
+    #[must_use]
+    pub fn headings(&self) -> Vec<Heading> {
+        let found = self.book.headings(&mut Meter::new(OPEN_WORK)).unwrap_or_default();
+        let heading = |heading: mainsheet_epub_syntax::Heading| {
+            let to = heading.to.and_then(|(part, name)| Some((self.chapter_of(part)?, name)));
+            Heading { level: heading.level, text: heading.text, to }
+        };
+        found.into_iter().map(heading).collect()
     }
 
     /// Paints a page of a chapter, or a part of it, at so many dots to the inch.

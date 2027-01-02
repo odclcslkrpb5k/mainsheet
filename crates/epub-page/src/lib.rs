@@ -24,10 +24,13 @@ mod hints;
 mod pages;
 mod paint;
 mod paragraph;
+mod places;
 mod reader;
+mod saying;
 mod sheets;
 mod shelf;
 mod styled;
+mod walk;
 
 use std::fmt;
 
@@ -41,9 +44,11 @@ pub use flow::{
 };
 pub use fonts::{FontFiles, FontId, Fonts, FontsId, Heights, KeptFonts, Used};
 pub use pages::{Cuts, Page};
-pub use paint::{Look, Outlines, Painter, Pictures};
-pub use reader::{Features, Reader, Rendered, Trouble, Viewport};
+pub use paint::{Outlines, Painter, Pictures};
+pub use reader::{Features, Heading, Reader, Rendered, Target, Trouble, Viewport};
+pub use saying::Said;
 pub use styled::{Looks, StyleId, Styled};
+pub use walk::Look;
 
 /// Why a chapter cannot be laid out. A placeholder stands in its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

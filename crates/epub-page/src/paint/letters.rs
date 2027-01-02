@@ -146,6 +146,9 @@ impl Shape {
     }
 }
 
+/// Glyphs, and how much wider each letter was made: see [`Painter::shaped`].
+pub(crate) type Shaped = (Vec<Glyph>, Vec<Option<f64>>);
+
 /// How letters are painted.
 #[derive(Debug, Clone, Copy)]
 struct Hand {
@@ -155,18 +158,17 @@ struct Hand {
 }
 
 impl Painter<'_> {
-    /// Letters of one font, from left to right, the first at `x`.
-    pub(super) fn stretch(
-        &mut self,
+    /// The glyphs of letters of one font from left to right, each with the number of its letter; and how much wider each letter was made than
+    /// its glyphs, `None` for one that is not shown.
+    pub(crate) fn shaped(
+        &self,
         stretch: &Stretch,
         text: &str,
         style: &Style,
-        (x, y): (f64, f64),
-        place: Place,
-        onto: &mut Onto<'_>,
-    ) -> Result<(), Exhausted> {
+        budget: &mut Budget,
+    ) -> Result<Option<Shaped>, Exhausted> {
         let (mut chars, mut wider) = (Vec::new(), Vec::new());
-        onto.budget.spend_usize(text.len())?;
+        budget.spend_usize(text.len())?;
         let mut letters = text.chars().enumerate().peekable();
         while let Some((at, c)) = letters.next() {
             if stretch.is_small {
@@ -183,10 +185,24 @@ impl Painter<'_> {
             let is_hidden = is_ignorable(c) || c.is_control();
             wider.push((!is_hidden).then_some(between + word + filled));
         }
-        let Some(face) = self.letters.fonts.face(stretch.font.font) else { return Ok(()) };
+        let Some(face) = self.letters.fonts.face(stretch.font.font) else { return Ok(None) };
         let is_apart = style.letter_spacing != Em::default();
         let how = shaping(stretch.script, stretch.level, !is_apart);
-        let Some(glyphs) = fuelled(onto.budget, |fuel| face.shape(&chars, how, fuel))? else {
+        let glyphs = fuelled(budget, |fuel| face.shape(&chars, how, fuel))?;
+        Ok(glyphs.map(|glyphs| (glyphs, wider)))
+    }
+
+    /// Letters of one font, from left to right, the first at `x`.
+    pub(super) fn stretch(
+        &mut self,
+        stretch: &Stretch,
+        text: &str,
+        style: &Style,
+        (x, y): (f64, f64),
+        place: Place,
+        onto: &mut Onto<'_>,
+    ) -> Result<(), Exhausted> {
+        let Some((glyphs, wider)) = self.shaped(stretch, text, style, onto.budget)? else {
             return Ok(());
         };
         let hand = Hand { font: stretch.font, size: stretch.size, colour: style.color };

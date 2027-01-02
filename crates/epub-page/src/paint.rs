@@ -4,27 +4,18 @@
 mod borders;
 mod letters;
 
-use crate::flow::{Area, Down, Flow, Fragment, Line, Mark, Shift, Span};
+use crate::flow::{Area, Flow, Fragment, Line, Mark, Span};
 use crate::fonts::{FontFiles, Fonts};
-use crate::pages::{Page, Stand};
+use crate::pages::Page;
 use crate::paragraph::{Letters, edge, is_drawn};
+use crate::walk::{Look, Place, Sides, Visit, Window, pixels, walk};
 use crate::{Boxes, Inside, Picture, StyleId, Styled};
 pub use letters::Outlines;
 use mainsheet_css::{BackgroundSize, Colour, Direction, Meter, Paint as Said, Px, Size, Style};
 use mainsheet_raster::{
-    Brush, Budget, Clip, Exhausted, FillRule, Ink, Paint, Path, Pixmap, Point, Repeat, Rgb, Tiles,
+    Brush, Budget, Clip, Exhausted, FillRule, Ink, Paint, Path, Pixmap, Repeat, Rgb, Tiles,
     Transform, Within, fill, paint_with,
 };
-
-/// Where a page is painted, and how large.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
-    /// Pixels of the device for one of CSS's.
-    pub scale: f64,
-    /// Where what is on the page begins, in pixels of the device.
-    pub left: f64,
-    pub top: f64,
-}
 
 /// Where pictures come from: as they are decoded, for as long as they are kept.
 pub trait Pictures {
@@ -42,44 +33,11 @@ pub trait Pictures {
 /// Paints the pages of a chapter.
 #[derive(Debug)]
 pub struct Painter<'a> {
-    flow: &'a Flow,
-    boxes: &'a Boxes,
-    styled: &'a Styled,
-    letters: Letters<'a>,
+    pub(crate) flow: &'a Flow,
+    pub(crate) boxes: &'a Boxes,
+    pub(crate) styled: &'a Styled,
+    pub(crate) letters: Letters<'a>,
     outlines: Outlines,
-}
-
-/// What is painted of a chapter: a part of it, from one height to another.
-#[derive(Debug, Clone, Copy)]
-struct Window {
-    page: Page,
-    /// Not the page's own part, but the head of a table that goes on there.
-    is_head: bool,
-}
-
-impl Window {
-    fn ends(&self) -> (Down, Down) {
-        match self.page.head.filter(|_| self.is_head) {
-            Some(head) => head,
-            None => (self.page.from, self.page.to),
-        }
-    }
-
-    /// Whether a line or a picture is in it.
-    fn shows(&self, top: Down, bottom: Down) -> bool {
-        if self.is_head {
-            let (from, to) = self.ends();
-            from <= top && bottom <= to
-        } else {
-            self.page.shows(top, bottom)
-        }
-    }
-
-    /// Whether anything of a background is in it.
-    fn meets(&self, top: Down, bottom: Down) -> bool {
-        let (from, to) = self.ends();
-        top < to && bottom > from
-    }
 }
 
 /// What everything is painted with.
@@ -88,63 +46,30 @@ struct Onto<'p> {
     pictures: &'p mut dyn Pictures,
     budget: &'p mut Budget,
     clip: Clip,
-    window: Window,
-    look: Look,
-    /// Where the window begins on the device.
-    top: f64,
 }
 
-/// Where a fragment is: how far right and down in the chapter, and how much smaller; and what takes its pixels to the device.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    x: f64,
-    stand: Stand,
-    to_device: Transform,
+/// A painter at work.
+struct Painting<'w, 'a, 'p> {
+    painter: &'w mut Painter<'a>,
+    onto: Onto<'p>,
 }
 
-fn pixels(down: Down) -> f64 {
-    /// No chapter is higher, and an `f64` counts them exactly.
-    const MOST: Down = 1 << 52;
-    #[expect(clippy::as_conversions, clippy::cast_precision_loss, reason = "held to what is exact")]
-    let parts = down.clamp(-MOST, MOST) as f64;
-    parts / f64::from(Px::PARTS)
-}
+impl Visit for Painting<'_, '_, '_> {
+    fn spend(&mut self, units: usize) -> Result<(), Exhausted> {
+        self.onto.budget.spend_usize(units)
+    }
 
-/// How much further right and down each of so many things is painted than it stands, all shifts that it is in taken together.
-/// Nothing if there are none.
-fn sums(
-    shifts: &[Shift],
-    part: impl Fn(&Shift) -> &std::ops::Range<usize>,
-    count: usize,
-    budget: &mut Budget,
-) -> Result<Vec<(Down, Down)>, Exhausted> {
-    let mut all: Vec<(Down, Down)> = Vec::new();
-    if shifts.is_empty() {
-        return Ok(all);
+    fn area(&mut self, area: &Area, place: Place, window: &Window) -> Result<(), Exhausted> {
+        self.painter.area(area, place, window, &mut self.onto)
     }
-    budget.spend_usize(shifts.len().saturating_add(count))?;
-    all.try_reserve_exact(count).map_err(|_e| Exhausted)?;
-    all.resize(count, (0, 0));
-    // Where a shift begins it is added, and where it ends taken away: each thing then has the sum of all up to it.
-    for shift in shifts {
-        let (right, down) = (Down::from(shift.by.0.parts()), Down::from(shift.by.1.parts()));
-        let range = part(shift);
-        if range.is_empty() {
-            continue;
-        }
-        if let Some(begin) = all.get_mut(range.start) {
-            *begin = (begin.0.saturating_add(right), begin.1.saturating_add(down));
-        }
-        if let Some(end) = all.get_mut(range.end) {
-            *end = (end.0.saturating_sub(right), end.1.saturating_sub(down));
-        }
+
+    fn line(&mut self, of: &Fragment, line: &Line, place: Place) -> Result<(), Exhausted> {
+        self.painter.line(of, line, place, &mut self.onto)
     }
-    let mut sum: (Down, Down) = (0, 0);
-    for one in &mut all {
-        sum = (sum.0.saturating_add(one.0), sum.1.saturating_add(one.1));
-        *one = sum;
+
+    fn mark(&mut self, mark: &Mark, place: Place) -> Result<(), Exhausted> {
+        self.painter.mark(mark, place, &mut self.onto)
     }
-    Ok(all)
 }
 
 fn rgb(colour: Colour) -> Rgb {
@@ -162,9 +87,6 @@ fn meant(said: Said, style: &Style) -> Colour {
         Said::Is(colour) => colour,
     }
 }
-
-/// A rectangle in pixels: left, top, right, bottom.
-type Sides = [f64; 4];
 
 impl<'a> Painter<'a> {
     /// Goes on with the outlines that another painter of the same chapter read.
@@ -206,99 +128,29 @@ impl<'a> Painter<'a> {
             let rule = FillRule::NonZero;
             fill(pixmap, &rectangle(all), &Transform::IDENTITY, rule, &paint, budget)?;
         }
-        let Some(root) = self.flow.root() else { return Ok(()) };
-        let mut top = look.top;
-        for is_head in [true, false] {
-            if is_head && page.head.is_none() {
-                continue;
-            }
-            let window = Window { page, is_head };
-            let (from, to) = window.ends();
-            let height = pixels(to.saturating_sub(from)) * look.scale;
-            let (width, high) = (f64::from(pixmap.width()), pixmap.height());
+        let (flow, width) = (self.flow, f64::from(pixmap.width()));
+        for (window, top, bottom) in Window::of(page, look) {
             let mut part = Path::new();
             // (Whole pixels: what ends with the page is not to fade there.)
-            part.rect(0.0, top.floor(), width, (top + height).ceil() - top.floor());
-            let clip = Clip::none().intersect_shape(
-                (pixmap.width(), high),
-                &part,
-                &Transform::IDENTITY,
-                FillRule::NonZero,
-                budget,
-            )?;
-            let mut onto = Onto {
-                pixmap: &mut *pixmap,
-                pictures: &mut *pictures,
-                budget: &mut *budget,
-                clip,
-                window,
-                look,
-                top,
-            };
-            let stand = Stand { y: 0, by: 1.0 };
-            self.fragment(root, onto.place(0.0, stand), &mut onto)?;
-            top += height;
-        }
-        Ok(())
-    }
-
-    fn fragment(
-        &mut self,
-        fragment: &'a Fragment,
-        place: Place,
-        onto: &mut Onto<'_>,
-    ) -> Result<(), Exhausted> {
-        let Fragment { areas, inner, lines, marks, shifts, .. } = fragment;
-        let count = areas.len().saturating_add(inner.len()).saturating_add(lines.len());
-        // (All of a chapter is gone through for each page, and mostly passed over.)
-        onto.budget.spend_usize(count.saturating_add(marks.len()).saturating_add(1))?;
-        let budget = &mut *onto.budget;
-        let of_areas = sums(shifts, |one| &one.areas, areas.len(), budget)?;
-        let of_inner = sums(shifts, |one| &one.inner, inner.len(), budget)?;
-        let of_lines = sums(shifts, |one| &one.lines, lines.len(), budget)?;
-        let of_marks = sums(shifts, |one| &one.marks, marks.len(), budget)?;
-        for (at, area) in areas.iter().enumerate() {
-            self.area(area, place.moved(&of_areas, at), onto)?;
-        }
-        for (at, (x, top, id)) in inner.iter().enumerate() {
-            let Some(inner) = self.flow.get(*id) else { continue };
-            let place = place.moved(&of_inner, at);
-            self.fragment(inner, place.within(*x, *top, inner), onto)?;
-        }
-        for (at, line) in lines.iter().enumerate() {
-            let bottom = line.top.saturating_add(line.height.parts().into());
-            if onto.window.shows(place.stand.down(line.top), place.stand.down(bottom)) {
-                self.line(fragment, line, place.moved(&of_lines, at), onto)?;
-            }
-        }
-        for (at, mark) in marks.iter().enumerate() {
-            if onto.window.shows(place.stand.down(mark.top), place.stand.down(mark.bottom)) {
-                self.mark(mark, place.moved(&of_marks, at), onto)?;
-            }
-        }
-        for placed in &fragment.placed {
-            let anchor = place.stand.down(placed.anchor);
-            let (from, to) = onto.window.ends();
-            if let Some(inner) = self.flow.get(placed.fragment)
-                && (from..to.max(from.saturating_add(1))).contains(&anchor)
-            {
-                // (It is whole on the page that it belongs to.)
-                let window = Window {
-                    page: Page { from: Down::MIN, to: Down::MAX, after: Down::MIN, head: None },
-                    is_head: false,
-                };
-                let window = std::mem::replace(&mut onto.window, window);
-                let place = place.within(placed.x, placed.top, inner);
-                let done = self.fragment(inner, place, onto);
-                onto.window = window;
-                done?;
-            }
+            part.rect(0.0, top.floor(), width, bottom.ceil() - top.floor());
+            let size = (pixmap.width(), pixmap.height());
+            let (flat, rule) = (Transform::IDENTITY, FillRule::NonZero);
+            let clip = Clip::none().intersect_shape(size, &part, &flat, rule, budget)?;
+            let onto =
+                Onto { pixmap: &mut *pixmap, pictures: &mut *pictures, budget: &mut *budget, clip };
+            walk(flow, window, (look, top), &mut Painting { painter: self, onto })?;
         }
         Ok(())
     }
 
     /// A box: its background and borders, or a picture.
-    fn area(&mut self, area: &Area, place: Place, onto: &mut Onto<'_>) -> Result<(), Exhausted> {
+    fn area(
+        &mut self,
+        area: &Area,
+        place: Place,
+        window: &Window,
+        onto: &mut Onto<'_>,
+    ) -> Result<(), Exhausted> {
         let Some(block) = self.boxes.get(area.of) else { return Ok(()) };
         let style = self.styled.style_of(block.style);
         let bottom = area.top.saturating_add(area.height);
@@ -313,13 +165,13 @@ impl<'a> Painter<'a> {
             pixels(bottom),
         ];
         if let Inside::Picture(picture) = &block.inside {
-            if onto.window.shows(from, to) {
+            if window.shows(from, to) {
                 boxed(sides, style, [true; 4], place, onto)?;
                 onto.picture(picture, inner(sides, style), place)?;
             }
             return Ok(());
         }
-        if onto.window.meets(from, to) {
+        if window.meets(from, to) {
             if area.of == self.boxes.root() && block.style == self.boxes.ground() {
                 // (Its background is painted.)
                 return borders::paint(place.whole(sides), style, [true; 4], place, onto);
@@ -578,51 +430,7 @@ fn inner([left, top, right, bottom]: Sides, style: &Style) -> Sides {
     ]
 }
 
-impl Place {
-    /// A rectangle in pixels of the device, each side on the nearest whole one.
-    fn whole(self, [left, top, right, bottom]: Sides) -> Sides {
-        let (from, to) = (Point::new(left, top), Point::new(right, bottom));
-        let (from, to) = (self.to_device.apply(from), self.to_device.apply(to));
-        [from.x.round(), from.y.round(), to.x.round(), to.y.round()]
-    }
-
-    /// Where a fragment is that stands in this one.
-    fn within(self, x: Px, top: Down, inner: &Fragment) -> Self {
-        let own = inner.smaller.unwrap_or(1.0);
-        let stand = Stand { y: self.stand.down(top), by: self.stand.by * own };
-        let to_device = Transform::new(own, 0.0, 0.0, own, x.pixels(), pixels(top));
-        Self {
-            x: self.x + x.pixels() * self.stand.by,
-            stand,
-            to_device: to_device.then(&self.to_device),
-        }
-    }
-
-    /// The place of something with this number that is painted so much further right and down, in its own pixels.
-    fn moved(self, by: &[(Down, Down)], at: usize) -> Self {
-        let Some((right, down)) = by.get(at).map(|(right, down)| (pixels(*right), pixels(*down)))
-        else {
-            return self;
-        };
-        let to_device = Transform::new(1.0, 0.0, 0.0, 1.0, right, down).then(&self.to_device);
-        Self { to_device, ..self }
-    }
-}
-
 impl Onto<'_> {
-    /// Where something of the chapter is on the device.
-    fn place(&self, x: f64, stand: Stand) -> Place {
-        let (from, _) = self.window.ends();
-        let scale = self.look.scale;
-        // (Of one that stands by itself, and so is in a window without an end, the page's own beginning counts.)
-        let from = if from == Down::MIN { self.window.page.from } else { from };
-        let y = pixels(stand.y.saturating_sub(from));
-        let by = stand.by * scale;
-        let to_device =
-            Transform::new(by, 0.0, 0.0, by, self.look.left + x * scale, self.top + y * scale);
-        Place { x, stand, to_device }
-    }
-
     fn fill(&mut self, path: &Path, place: Place, colour: Colour) -> Result<(), Exhausted> {
         let paint = Paint { colour: rgb(colour), ink: ink(colour), clip: &self.clip };
         fill(self.pixmap, path, &place.to_device, FillRule::NonZero, &paint, self.budget)

@@ -16,6 +16,7 @@ mainsheet-css.workspace = true
 mainsheet-epub-syntax.workspace = true
 mainsheet-picture.workspace = true
 mainsheet-raster.workspace = true
+mainsheet-text.workspace = true
 paranoid-font.workspace = true
 paranoid-unicode.workspace = true
 paranoid-woff.workspace = true

@@ -1311,7 +1311,7 @@ plant_pages_heads_once() {
   sed -i 's/^        let before = self\.heads\.partition_point(|head| head\.bottom <= from);$/        let before = self.heads.partition_point(|head| head.bottom <= from \&\& head.end < from);/' crates/epub-page/src/pages.rs
 }
 plant_paint_every_line_on_every_page() {
-  sed -i 's/^            self\.page\.shows(top, bottom)$/            self.page.shows(top, bottom) || top <= bottom/' crates/epub-page/src/paint.rs
+  sed -i 's/^            self\.page\.shows(top, bottom)$/            self.page.shows(top, bottom) || top <= bottom/' crates/epub-page/src/walk.rs
 }
 plant_paint_hidden_shown() {
   sed -i 's/^            if style\.is_visible {$/            if style.is_visible || !text.is_empty() {/; s/^            let style = self\.styled\.style_of(stretch\.style);$/&\n            let text = self.boxes.text(stretch.start, stretch.end.saturating_sub(stretch.start));/' crates/epub-page/src/paint.rs
@@ -1327,7 +1327,7 @@ plant_paint_ground_forgotten() {
   sed -i 's/^        if colour\.alpha > 0 {$/        if colour.alpha > 0 \&\& look.scale < 0.0 {/' crates/epub-page/src/paint.rs
 }
 plant_paint_shifts_do_not_end() {
-  sed -i 's/^        if let Some(end) = all\.get_mut(range\.end) {$/        if let Some(end) = all.get_mut(range.end).filter(|_| range.start > range.end) {/' crates/epub-page/src/paint.rs
+  sed -i 's/^        if let Some(end) = all\.get_mut(range\.end) {$/        if let Some(end) = all.get_mut(range.end).filter(|_| range.start > range.end) {/' crates/epub-page/src/walk.rs
 }
 plant_reader_known_fonts_are_free() {
   sed -i 's/^            spend(meter, known\.cost)?;$/            spend(meter, known.cost.min(1))?;/' crates/epub-page/src/fonts.rs
@@ -1353,4 +1353,19 @@ plant_count_any_answer_taken() {
 }
 plant_ipc_counts_unbounded() {
   sed -i 's/^                if !(1\.\.=MAX_CHAPTER_PAGES)\.contains(\&w1) || w2 > 1 {$/                if w1 == 0 || w2 > 1 {/' crates/ipc/src/lib.rs
+}
+plant_places_by_the_first_line() {
+  # What is left out at the top of a page is counted to the one before.
+  sed -i 's/^            let behind = laid\.pages\.partition_point(|page| page\.after <= top);$/            let behind = laid.pages.partition_point(|page| page.from <= top);/' crates/epub-page/src/reader.rs
+}
+plant_places_link_has_no_end() {
+  # A link goes on to the end of the chapter.
+  sed -i 's/^        self\.links\.get(at)\.filter(|link| node <= link\.last)\.map(|_| at)$/        self.links.get(at).map(|_| at)/' crates/epub-page/src/places.rs
+}
+plant_saying_spaces_not_wider() {
+  # Letters of a line that is filled are looked for where they would stand if it were not.
+  sed -i 's/^            x += wide + more;$/            x += wide + more.min(0.0);/' crates/epub-page/src/saying.rs
+}
+plant_contents_all_at_the_beginning() {
+  sed -i 's/^        if name\.is_empty() {$/        if name.is_empty() || chapter < usize::MAX {/' crates/epub-page/src/reader.rs
 }

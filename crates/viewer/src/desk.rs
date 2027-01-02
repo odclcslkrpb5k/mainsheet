@@ -28,6 +28,9 @@ const OTHERS: Tint = Tint { colour: 0x00ff_e000, opacity: 100 };
 /// and leaves time to draw it.
 const PULL_EVERY: Duration = Duration::from_millis(25);
 
+/// How long the contents of a book wait for its pages to be counted.
+const COUNTING: Duration = Duration::from_secs(2);
+
 /// What is said of a page that a program is still to make, and of a program that has made none.
 const NOT_YET: &str = " — being drawn";
 const NO_PAGES: &str = "the program draws no page";
@@ -193,6 +196,12 @@ impl Desk<'_> {
     fn toggle_outline(&mut self) -> Result<(), String> {
         if self.contents.take().is_some() {
             return Ok(());
+        }
+        // (Entries lead to pages, which a book has once they are counted: a moment, for nearly all.)
+        if !self.doc.is_made() && self.doc.is_growing() {
+            let counted = self.doc.make(usize::MAX, Some(clock::after(COUNTING)));
+            counted.map_err(|e| e.to_string())?;
+            self.view.set_pages(self.doc.pages());
         }
         let entries = self.doc.outline().map_err(|e| format!("cannot read the outline: {e}"))?;
         if entries.is_empty() {

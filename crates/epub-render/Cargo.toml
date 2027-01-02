@@ -19,6 +19,7 @@ test = false
 [dependencies]
 paranoid-sandbox.workspace = true
 mainsheet-ipc.workspace = true
+mainsheet-text.workspace = true
 mainsheet-epub-page.workspace = true
 
 [dev-dependencies]

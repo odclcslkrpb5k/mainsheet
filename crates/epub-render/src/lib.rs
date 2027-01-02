@@ -16,12 +16,17 @@
 //! A book has no pages: they come of laying its chapters out. Only the first is when the book is opened; the viewer has the others counted
 //! one after another, and a page's number counts from the beginning of the book.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 
-use mainsheet_epub_page::{Features, Reader, Rendered, SyntaxError, Trouble, Viewport, ZipError};
-use mainsheet_ipc::{
-    Failure, KNOWN, LOST, MAX_CHAPTER_PAGES, Refusal, Reply, Request, feature_bit,
+use mainsheet_epub_page::{
+    Features, Heading, Reader, Rendered, Said, SyntaxError, Target, Trouble, Viewport, ZipError,
 };
+use mainsheet_ipc::{
+    Failure, KNOWN, LOST, MAX_ADDRESS, MAX_CHAPTER_PAGES, MAX_TITLE, Piece, Place, Refusal, Reply,
+    Request, feature_bit,
+};
+use mainsheet_text::{Reading, milli, points, unit_of};
 
 /// The highest resolution a viewer may ask for, in thousandths of a dot per inch: 9600 dpi, as for PDF.
 const MAX_DPI_MILLI: u32 = 9_600_000;
@@ -39,12 +44,30 @@ struct Counted {
     is_lost: bool,
 }
 
+/// What a page says, and where the link leads that was asked about last.
+#[derive(Debug)]
+struct Known {
+    page: u32,
+    said: Said,
+    target: Option<(usize, Target)>,
+}
+
 /// An opened book.
 #[derive(Debug)]
 pub struct Session<'a> {
     reader: Reader<'a>,
     counted: RefCell<Vec<Counted>>,
+    /// What was last read of a page: a pointer that moves over it asks again and again.
+    said: RefCell<Option<Known>>,
+    /// Its text, once that was asked about.
+    reading: RefCell<Reading>,
+    headings: OnceCell<Vec<Heading>>,
+    /// Where headings lead: the page within the chapter, and how far down. Found when the chapter is counted.
+    places: RefCell<BTreeMap<usize, (u32, f64)>>,
 }
+
+/// Levels of headings below the first that are told apart, as for PDF; what lies deeper stands with the last.
+const MAX_DEPTH: u32 = 32;
 
 /// Opens `bytes` as a book, and counts the pages of its first chapter.
 ///
@@ -69,7 +92,14 @@ pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
     if reader.chapters() == 0 {
         return Err(Refusal::NoPages);
     }
-    let session = Session { reader, counted: RefCell::default() };
+    let session = Session {
+        reader,
+        counted: RefCell::default(),
+        said: RefCell::new(None),
+        reading: RefCell::default(),
+        headings: OnceCell::new(),
+        places: RefCell::default(),
+    };
     // (If there is not even memory for that, its page will say so.)
     if session.count(0).is_err() {
         session.add(1, false);
@@ -98,20 +128,6 @@ fn failure(why: Trouble) -> Failure {
         Trouble::TooLarge => Failure::TooLarge,
         Trouble::OutOfMemory => Failure::OutOfMemory,
     }
-}
-
-/// A length in points as thousandths.
-fn milli(points: f64) -> u32 {
-    /// More than any page has.
-    const MOST: f64 = 1e9;
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "held to what fits"
-    )]
-    let milli = (points * 1000.0).round().clamp(0.0, MOST) as u32;
-    milli
 }
 
 impl Session<'_> {
@@ -162,6 +178,12 @@ impl Session<'_> {
         }
         let pages = self.reader.pages(chapter).map_err(failure)?;
         self.add(pages.clamp(1, MAX_CHAPTER_PAGES), false);
+        // While it is laid out.
+        for (number, heading) in self.headings().iter().enumerate() {
+            if heading.to.as_ref().is_some_and(|(to, name)| *to == chapter && !name.is_empty()) {
+                self.heading_place(number);
+            }
+        }
         self.told(chapter)
     }
 
@@ -200,7 +222,11 @@ impl Session<'_> {
         let bad = |id: u32| Some(Reply::Failed { id, why: Failure::BadRequest });
         let index = |chapter: u32| usize::try_from(chapter).unwrap_or(usize::MAX);
         match request {
-            Request::Password(_) | Request::Go | Request::Quit | Request::Needle(_) => None,
+            Request::Password(_) | Request::Go | Request::Quit => None,
+            Request::Needle(piece) => {
+                self.reading.try_borrow_mut().ok()?.needle(piece.bytes());
+                None
+            }
             Request::Count { chapter } => or_failed(chapter, self.count(index(chapter))),
             Request::Known { first, pages } => or_failed(first, self.take(index(first), pages)),
             Request::Geometry { page } => {
@@ -223,17 +249,171 @@ impl Session<'_> {
                     }),
                 )
             }
-            Request::LinkAt { page, .. } => Some(Reply::NoLink { page }),
-            Request::Entry { entry } => Some(Reply::NoEntry { entry }),
+            Request::LinkAt { page, x_milli, y_milli } => {
+                let place = (f64::from(x_milli) / 1000.0, f64::from(y_milli) / 1000.0);
+                or_failed(page, self.link_at(page, place))
+            }
+            Request::Address { page, link, from } => {
+                or_failed(page, self.address(page, index(link), index(from)))
+            }
+            Request::Entry { entry } => Some(self.entry(entry)),
+            Request::Title { entry, from } => {
+                let title = self.headings().get(index(entry)).map(|entry| entry.text.as_bytes());
+                let piece = title.and_then(|title| title.get(index(from)..)).and_then(Piece::first);
+                piece.map_or_else(|| bad(entry), |piece| Some(Reply::Text(piece)))
+            }
             Request::Layer { line } | Request::Switch { line, .. } => Some(Reply::NoLayer { line }),
-            Request::Select { page, .. } => Some(Reply::Part { page, boxes: 0, len: 0 }),
-            Request::Find { page } => Some(Reply::Found { page, count: 0 }),
-            Request::Address { page, .. } | Request::Match { page, .. } => bad(page),
-            Request::Title { entry, .. } => bad(entry),
             Request::LayerName { line, .. } => bad(line),
-            Request::Box { index } => bad(index),
-            Request::Selected { .. } => bad(0),
+            Request::Select { page, from, to, unit } => or_failed(
+                page,
+                self.read(page, |reading| {
+                    let part = reading.text.between(points(from), points(to), unit_of(unit));
+                    Some(reading.show(page, part))
+                }),
+            ),
+            Request::Find { page } => {
+                or_failed(page, self.read(page, |reading| Some(reading.find(page))))
+            }
+            Request::Match { page, index } => or_failed(
+                page,
+                self.read(page, |reading| {
+                    let found = reading.found.get(usize::try_from(index).ok()?).cloned()?;
+                    Some(reading.show(page, found))
+                }),
+            ),
+            Request::Box { index } => {
+                self.reading.try_borrow().ok()?.shown(index).map_or_else(|| bad(index), Some)
+            }
+            Request::Selected { from } => {
+                let piece = self.reading.try_borrow().ok()?.said(from);
+                piece.map_or_else(|| bad(0), |piece| Some(Reply::Text(piece)))
+            }
         }
+    }
+
+    /// Asks `question` of what a page says, read once however often it is asked about.
+    fn of_page<T>(
+        &self,
+        page: u32,
+        question: impl FnOnce(&mut Known, usize) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        let place = self.place(page)?;
+        // Never busy: one request is answered at a time.
+        let mut known = self.said.try_borrow_mut().map_err(|_e| Failure::BadRequest)?;
+        if known.as_ref().is_none_or(|known| known.page != page) {
+            *known = None;
+            let said = self.reader.said(place).map_err(failure)?;
+            *known = Some(Known { page, said, target: None });
+        }
+        question(known.as_mut().ok_or(Failure::BadRequest)?, place.0)
+    }
+
+    /// Where a link of a chapter leads.
+    fn target<'k>(
+        &self,
+        known: &'k mut Known,
+        (chapter, link): (usize, usize),
+    ) -> Result<Option<&'k Target>, Failure> {
+        if known.target.as_ref().is_none_or(|(of, _)| *of != link) {
+            let target = self.reader.target(chapter, link).map_err(failure)?;
+            known.target = Some((link, target));
+        }
+        Ok(known.target.as_ref().map(|(_, target)| target))
+    }
+
+    /// The page of the book that a page of a chapter is, if that was counted.
+    fn page_of(&self, chapter: usize, page: u32) -> Option<u32> {
+        let counted = self.counted.try_borrow().ok()?;
+        let chapter = counted.get(chapter)?;
+        Some(chapter.first.saturating_add(page.min(chapter.pages.saturating_sub(1))))
+    }
+
+    fn link_at(&self, page: u32, (x, y): (f64, f64)) -> Result<Reply, Failure> {
+        self.of_page(page, |known, chapter| {
+            let none = Reply::NoLink { page };
+            let Some(index) = known.said.link_at(x, y) else { return Ok(none) };
+            let Ok(link) = u32::try_from(index) else { return Ok(none) };
+            let elsewhere = Reply::Elsewhere { page, link };
+            Ok(match self.target(known, (chapter, index))? {
+                // (One that leads to what is not counted yet is asked about again.)
+                Some(Target::Place { chapter, page: to, top }) => {
+                    let to = self.page_of(*chapter, *to);
+                    to.map_or(elsewhere, |to| Reply::ToPage {
+                        page,
+                        link,
+                        to,
+                        top_milli: milli(*top),
+                    })
+                }
+                Some(Target::Address(address)) => match u32::try_from(address.len()) {
+                    Ok(len) if (1..=MAX_ADDRESS).contains(&address.len()) => {
+                        Reply::ToAddress { page, link, len }
+                    }
+                    _ => elsewhere,
+                },
+                Some(Target::Elsewhere) | None => elsewhere,
+            })
+        })
+    }
+
+    fn address(&self, page: u32, link: usize, from: usize) -> Result<Reply, Failure> {
+        self.of_page(page, |known, chapter| {
+            let piece = match self.target(known, (chapter, link))? {
+                Some(Target::Address(address)) => {
+                    address.as_bytes().get(from..).and_then(Piece::first)
+                }
+                Some(Target::Place { .. } | Target::Elsewhere) | None => None,
+            };
+            piece.map(Reply::Text).ok_or(Failure::BadRequest)
+        })
+    }
+
+    /// The answer to a question about the text of a page; `None` from `answer` for one that asks for what is not there.
+    fn read(
+        &self,
+        page: u32,
+        answer: impl FnOnce(&mut Reading) -> Option<Reply>,
+    ) -> Result<Reply, Failure> {
+        let mut reading = self.reading.try_borrow_mut().map_err(|_e| Failure::BadRequest)?;
+        if !reading.is_of(page) {
+            // It moves there: what is known of the page is asked for links only, from then on.
+            let text = self.of_page(page, |known, _| Ok(std::mem::take(&mut known.said.text)))?;
+            reading.turn_to(page, || text);
+        }
+        answer(&mut reading).ok_or(Failure::BadRequest)
+    }
+
+    fn headings(&self) -> &[Heading] {
+        self.headings.get_or_init(|| self.reader.headings())
+    }
+
+    /// Where a heading leads: the page within its chapter, and how far down that.
+    fn heading_place(&self, number: usize) -> Option<(usize, u32, f64)> {
+        let (chapter, name) = self.headings().get(number)?.to.as_ref()?;
+        let known = self.places.try_borrow().ok()?.get(&number).copied();
+        let (page, top) = if let Some(known) = known {
+            known
+        } else {
+            // (Of a chapter that cannot be read it is the beginning.)
+            let found = self.reader.place(*chapter, name).unwrap_or((0, 0.0));
+            self.places.try_borrow_mut().ok()?.insert(number, found);
+            found
+        };
+        Some((*chapter, page, top))
+    }
+
+    fn entry(&self, entry: u32) -> Reply {
+        let number = usize::try_from(entry).unwrap_or(usize::MAX);
+        let Some(heading) = self.headings().get(number) else { return Reply::NoEntry { entry } };
+        // (One that leads to what is not counted yet leads nowhere as yet.)
+        let place = heading.to.as_ref().and_then(|(chapter, _)| {
+            self.page_of(*chapter, 0)?;
+            let (chapter, page, top) = self.heading_place(number)?;
+            Some(Place { page: self.page_of(chapter, page)?, top_milli: milli(top) })
+        });
+        // Its letters were counted, 4 bytes each at most.
+        let len = u32::try_from(heading.text.len().min(MAX_TITLE)).unwrap_or(0);
+        Reply::Entry { entry, depth: heading.level.min(MAX_DEPTH), len, place }
     }
 
     fn render(

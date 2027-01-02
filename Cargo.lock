@@ -162,6 +162,7 @@ dependencies = [
  "mainsheet-epub-syntax",
  "mainsheet-picture",
  "mainsheet-raster",
+ "mainsheet-text",
  "miniz_oxide",
  "paranoid-font 0.1.0 (git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=322af5f692fe5af569a2e8d364d02a62545dc5df)",
  "paranoid-unicode 0.1.0 (git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=322af5f692fe5af569a2e8d364d02a62545dc5df)",
@@ -175,6 +176,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-epub-page",
  "mainsheet-ipc",
+ "mainsheet-text",
  "mainsheet-viewer",
  "miniz_oxide",
  "paranoid-sandbox",

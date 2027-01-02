@@ -9,7 +9,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
-use mainsheet_viewer::{Deadlines, Spec, check, render_png};
+use mainsheet_viewer::{Deadlines, Link, Spec, check, find, links, outline, render_png, select};
 
 fn spec() -> Spec {
     Spec {
@@ -74,4 +74,85 @@ fn other_files_are_named_for_what_they_are_not() {
     );
     let both = [b"PK\x03\x04 %PDF-1.7 ".as_slice(), &of_chapters(&["<p>a</p>"])].concat();
     assert_eq!(lines(&both), ["open: refused: this is not an EPUB file"]);
+}
+
+/// A book of three chapters: see corpus/fixtures/README.md.
+const READING: &[u8] = include_bytes!("../../../corpus/fixtures/reading.epub");
+/// Where a page's text begins, and how high each of its four blocks is, in points.
+const MARGIN: f64 = 54.0;
+const BLOCK: f64 = 135.0;
+
+#[test]
+fn links_lead_out_of_the_book_and_within_it() {
+    // The middle of each block, where no letter is: a link that is a block is one as a whole.
+    let places: Vec<(f64, f64)> =
+        (0..4).map(|n| (300.0, f64::from(n) * BLOCK + MARGIN + BLOCK / 2.0)).collect();
+    let found = links(spec(), READING, 0, &places).unwrap();
+    assert_eq!(
+        found,
+        [
+            Some(Link::Address("https://example.org/epub".to_owned())),
+            Some(Link::Page { page: 2, top: MARGIN }),
+            None,
+            None,
+        ]
+    );
+    // In a line only its letters are the link. What leads to nothing, or to no address, leads nowhere.
+    let line = "<p style='font: 20px monospace; margin: 0'>ab <a href='c1.xhtml'>cd</a> <a href='gone.xhtml'>ef</a>
+        <a href='#x'>gh</a> <a href='javascript:x'>ij</a></p><p id='x' style='page-break-before: always; padding-top: 40px'>x</p>";
+    let book = of_chapters(&[line, "<p>b</p>"]);
+    // (A letter is 9 points wide.)
+    let at = |letter: u32| (f64::from(letter) * 9.0 + 4.0 + MARGIN, MARGIN + 8.0);
+    let found = links(spec(), &book, 0, &[at(0), at(3), at(6), at(9), at(12)]).unwrap();
+    assert_eq!(
+        found,
+        [
+            None,
+            Some(Link::Page { page: 2, top: 0.0 }),
+            Some(Link::Elsewhere),
+            Some(Link::Page { page: 1, top: MARGIN }),
+            Some(Link::Elsewhere),
+        ]
+    );
+}
+
+#[test]
+fn contents_lead_to_pages() {
+    let found = outline(spec(), READING).unwrap();
+    let found: Vec<_> =
+        found.iter().map(|entry| (entry.depth, &*entry.title, entry.place)).collect();
+    assert_eq!(
+        found,
+        [
+            (0, "The first", Some((0, 0.0))),
+            (0, "The second", Some((1, 0.0))),
+            (1, "Its second page", Some((2, MARGIN))),
+            (0, "The third", Some((3, 0.0))),
+        ]
+    );
+}
+
+#[test]
+fn text_is_found_and_selected() {
+    assert_eq!(find(spec(), READING, "one").unwrap(), [0, 0, 0, 1]);
+    assert_eq!(find(spec(), READING, "brown words").unwrap(), [1, 0, 0, 0]);
+    // The first words of the last block: letters of 24 pixels, which are 18 points.
+    let y = MARGIN + 3.0 * BLOCK + 20.0;
+    let (boxes, text) =
+        select(spec(), READING, 0, (MARGIN + 1.0, y), (MARGIN + 5.0 * 18.0 - 1.0, y))
+            .unwrap()
+            .unwrap();
+    assert_eq!(text, "brown");
+    let [left, top, right, bottom] = boxes[0];
+    assert!((left - MARGIN).abs() < 0.1 && (right - MARGIN - 90.0).abs() < 0.2, "{boxes:?}");
+    assert!(top >= MARGIN + 3.0 * BLOCK - 0.1 && bottom < MARGIN + 3.5 * BLOCK, "{boxes:?}");
+    // Words of a justified line are apart by one space, and lines by a line's end; ligatures are letters.
+    let body = "<p style='text-align: justify; width: 220px'>The first official of five offices was here again</p>";
+    let book = of_chapters(&[body]);
+    let (boxes, all) = select(spec(), &book, 0, (0.0, 0.0), (135.0, 78.0)).unwrap().unwrap();
+    // (Up to the end of the second line: what is nearest to a place counts.)
+    // The first of two lines is filled: as wide as its box of 220 pixels, which are 165 points. Its words alone take 149.
+    assert!(boxes.len() == 2 && (boxes[0][2] - MARGIN - 165.0).abs() < 1.0, "{boxes:?}");
+    assert_eq!(all, "The first official of five offices\nwas here again");
+    assert_eq!(find(spec(), &book, "official of five").unwrap(), [1]);
 }
