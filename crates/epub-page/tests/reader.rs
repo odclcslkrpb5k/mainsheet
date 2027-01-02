@@ -335,3 +335,30 @@ fn a_fixed_page_is_never_dark() {
     let viewport = Viewport { x: 0, y: 0, width: 300, height: 400 };
     assert_eq!(reader.render((0, 0), DPI, viewport).unwrap().pixmap.data()[..3], [255; 3]);
 }
+
+#[test]
+fn pictures_may_stand_in_their_addresses() {
+    /// `GIF89a`, one pixel of this red; made by hand, and written by `base64`. Blanks may stand in it, and its last `=` may be written otherwise.
+    const DOT: &str = "R0lGODlhAQABAIAAAMgAAAAAACwAAAAA AQABAAACAkQBADs%3D";
+    let block = "display: block; width: 30px; height: 20px";
+    let svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='20'%3E%3Crect width='30' height='20' fill='%23c80000'/%3E%3C/svg%3E";
+    let bodies = [
+        format!("<img style='{block}' src='data:image/gif;base64,{DOT}'/>"),
+        format!("<div style='{block}; background: url(\"data:;BASE64,{DOT}\")'/>"),
+        format!("<img style='{block}' src=\"{svg}\"/>"),
+        format!("<img style='{block}' src='data:image/gif;base64,R0lG?'/>"),
+        format!("<img style='{block}' src='data:text/plain,GIF'/>"),
+    ];
+    let bodies: Vec<&str> = bodies.iter().map(String::as_str).collect();
+    let data = made(&bodies, (1, 1));
+    let reader = Reader::open(&data).unwrap();
+    for chapter in 0..3 {
+        let seen = shown(&reader, chapter, 0);
+        assert_eq!(count(&seen, RED), 600, "{chapter}");
+        assert!(!seen.features.has_lost_pictures, "{chapter}");
+    }
+    for chapter in 3..5 {
+        let seen = shown(&reader, chapter, 0);
+        assert_eq!(count(&seen, RED), 0, "{chapter}");
+    }
+}

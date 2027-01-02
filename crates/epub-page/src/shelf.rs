@@ -1,12 +1,14 @@
 //! The pictures of a book: where a chapter names them, how large they are, and their pixels, kept from page to page up to a bound.
 
 use crate::drawing::{self, Chapter};
+use crate::inline::{Inline, inline};
 use crate::paint::Pictures;
 use crate::{Boxes, Error, Picture, Styled, spend};
 use mainsheet_css::Meter;
 use mainsheet_epub_syntax::{Book, Error as Wrong, Kind, Language, Node, NodeId, PartId, Tree};
 use mainsheet_picture::{gif, is_enough, is_gif, is_jpeg, is_png, is_webp, jpeg, png, webp};
 use mainsheet_raster::Budget;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -18,23 +20,38 @@ const MOST_FILE: usize = 64 << 20;
 const PAGE_WORK: u64 = 1 << 32;
 
 /// A picture as a chapter names it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Name {
     Node(NodeId),
-    /// An address in the sheet with this number.
-    Address(u32, Rc<str>),
+    /// An address in a style, by where its text stands in memory: that may be a megabyte long, and would be compared with others for each box that
+    /// has it. [`Named`] keeps the texts, so no other comes to stand there.
+    Address(u32, usize),
 }
 
 fn name(picture: &Picture) -> Name {
     match picture {
         Picture::Named(node) | Picture::Drawn(node) => Name::Node(*node),
-        Picture::Styled(address) => Name::Address(address.sheet, Rc::clone(&address.text)),
+        Picture::Styled(address) => Name::Address(address.sheet, address.text.as_ptr().addr()),
     }
 }
 
-/// What a chapter's pictures are: which part each is, and how large.
+/// Where a picture is that a chapter names.
+#[derive(Debug)]
+enum Source {
+    Part(PartId),
+    /// In its address; and the part where that stands.
+    Address(PartId, Inline),
+    /// Nowhere else: it is a drawing of the chapter.
+    Chapter,
+}
+
+/// What a chapter's pictures are, and how large each is.
 #[derive(Debug, Default)]
-pub(crate) struct Named(BTreeMap<Name, (Option<PartId>, (u32, u32))>);
+pub(crate) struct Named {
+    /// The last is its number, in the order that the chapter has them.
+    all: BTreeMap<Name, (Source, (u32, u32), usize)>,
+    texts: Vec<Rc<str>>,
+}
 
 /// A picture that was decoded.
 #[derive(Debug)]
@@ -56,8 +73,8 @@ struct Size {
     cost: u64,
 }
 
-/// What a picture that is kept is: a part, or a drawing in one.
-type Whose = (PartId, Option<NodeId>);
+/// What a picture that is kept is: a part, or what has this number in one.
+type Whose = (PartId, Option<usize>);
 
 /// All of them that are known.
 #[derive(Debug, Default)]
@@ -124,7 +141,7 @@ impl Named {
         let mut all = Self::default();
         for picture in boxes.pictures().chain(&behind) {
             let name = name(picture);
-            if all.0.contains_key(&name) {
+            if all.all.contains_key(&name) {
                 continue;
             }
             let said = |node| {
@@ -142,29 +159,54 @@ impl Named {
                     only_picture(tree, *node, meter)?.and_then(said).map(|at| (chapter, at))
                 }
                 Picture::Styled(address) => {
+                    all.texts.push(Rc::clone(&address.text));
                     // (What an attribute says counts from the chapter.)
                     Some((styled.sheet(address.sheet).unwrap_or(chapter), &*address.text))
                 }
             };
-            let part = match address {
-                Some((from, address)) => book.follow(from, address).map_err(Error::Part)?,
+            let source = match address {
+                Some((from, address)) => {
+                    if let Some(held) = inline(address, meter)? {
+                        Some(Source::Address(from, held))
+                    } else {
+                        let found = book.follow(from, address).map_err(Error::Part)?;
+                        found.map(|(part, _)| Source::Part(part))
+                    }
+                }
                 None => None,
             };
-            let part = part.map(|(part, _)| part);
-            let own = match part {
-                Some(part) => shelf.size(book, part, meter)?,
-                None => None,
+            let own = match &source {
+                Some(Source::Part(part)) => shelf.size(book, *part, meter)?,
+                Some(Source::Address(_, held)) => measure(&held.data, held.is_drawing, meter)?,
+                Some(Source::Chapter) | None => None,
             };
             if let Some(size) = drawn.or(own) {
-                all.0.insert(name, (part.filter(|_| own.is_some()), size));
+                let source = source.filter(|_| own.is_some()).unwrap_or(Source::Chapter);
+                let number = all.all.len();
+                all.all.insert(name, (source, size, number));
             }
         }
         Ok(all)
     }
 
     pub(crate) fn size(&self, picture: &Picture) -> Option<(u32, u32)> {
-        self.0.get(&name(picture)).map(|(_, size)| *size)
+        self.all.get(&name(picture)).map(|(_, size, _)| *size)
     }
+}
+
+/// How large a picture is, by its first bytes, or as a drawing.
+fn measure(data: &[u8], is_drawing: bool, meter: &mut Meter) -> Result<Option<(u32, u32)>, Error> {
+    let mut budget = Budget::new(meter.left());
+    let size = if is_drawing {
+        drawing::file_size(data, &mut budget)
+    } else {
+        mainsheet_picture::size(data, &mut budget)
+    };
+    spend(meter, meter.left().saturating_sub(budget.remaining()))?;
+    size.map_err(|why| match why {
+        mainsheet_picture::Error::Exhausted => Error::Styles(mainsheet_css::Error::WorkLimit),
+        mainsheet_picture::Error::OutOfMemory => Error::OutOfMemory,
+    })
 }
 
 impl Shelf {
@@ -181,21 +223,7 @@ impl Shelf {
         }
         let before = meter.used();
         let size = match book.read(part, MOST_FILE, meter) {
-            Ok(data) => {
-                let mut budget = Budget::new(meter.left());
-                let size = if book.kind(part) == Kind::Svg {
-                    drawing::file_size(&data, &mut budget)
-                } else {
-                    mainsheet_picture::size(&data, &mut budget)
-                };
-                spend(meter, meter.left().saturating_sub(budget.remaining()))?;
-                size.map_err(|why| match why {
-                    mainsheet_picture::Error::Exhausted => {
-                        Error::Styles(mainsheet_css::Error::WorkLimit)
-                    }
-                    mainsheet_picture::Error::OutOfMemory => Error::OutOfMemory,
-                })?
-            }
+            Ok(data) => measure(&data, book.kind(part) == Kind::Svg, meter)?,
             Err(why @ (Wrong::WorkLimit | Wrong::OutOfMemory)) => return Err(Error::Part(why)),
             Err(_) => None,
         };
@@ -221,10 +249,10 @@ pub(crate) struct OnPage<'s> {
     pub(crate) is_out_of_memory: bool,
 }
 
-/// Decodes or draws a picture, no smaller than it is wanted.
+/// Decodes or draws the picture of this name, no smaller than it is wanted.
 fn read(
     chapter: Chapter<'_>,
-    (part, drawing): Whose,
+    (source, name): (&Source, &Name),
     wanted: (u32, u32),
     budget: &mut Budget,
 ) -> Result<Option<Image>, mainsheet_picture::Error> {
@@ -238,20 +266,27 @@ fn read(
             lacks: !is_whole,
         })
     };
-    if let Some(node) = drawing {
-        return drawing::inline(chapter, node, wanted, budget).map(of_drawn);
-    }
     let book = chapter.book;
-    let mut meter = Meter::new(budget.remaining());
-    let data = book.read(part, MOST_FILE, &mut meter);
-    budget.spend(meter.used())?;
-    let data = match data {
-        Ok(data) => data,
-        Err(Wrong::OutOfMemory) => return Err(Fault::OutOfMemory),
-        Err(Wrong::WorkLimit) => return Err(Fault::Exhausted),
-        Err(_) => return Ok(None),
+    let (part, is_drawing, data) = match (source, name) {
+        (Source::Chapter, Name::Node(node)) => {
+            return drawing::inline(chapter, *node, wanted, budget).map(of_drawn);
+        }
+        (Source::Chapter, Name::Address(..)) => return Ok(None),
+        (Source::Address(part, held), _) => (*part, held.is_drawing, Cow::Borrowed(&*held.data)),
+        (Source::Part(part), _) => {
+            let mut meter = Meter::new(budget.remaining());
+            let data = book.read(*part, MOST_FILE, &mut meter);
+            budget.spend(meter.used())?;
+            let data = match data {
+                Ok(data) => data,
+                Err(Wrong::OutOfMemory) => return Err(Fault::OutOfMemory),
+                Err(Wrong::WorkLimit) => return Err(Fault::Exhausted),
+                Err(_) => return Ok(None),
+            };
+            (*part, book.kind(*part) == Kind::Svg, Cow::Owned(data))
+        }
     };
-    if book.kind(part) == Kind::Svg {
+    if is_drawing {
         return drawing::file((book, part), &data, wanted, budget).map(of_drawn);
     }
     // (Names and lists of kinds are often wrong, and every reader goes by the first bytes.)
@@ -283,14 +318,14 @@ impl Pictures for OnPage<'_> {
         picture: &Picture,
         wanted: (u32, u32),
     ) -> Option<&mut mainsheet_raster::Picture> {
-        let found = self.named.0.get(&name(picture)).and_then(|(part, _)| match (part, picture) {
-            (Some(part), _) => Some((*part, None)),
-            (None, Picture::Drawn(node)) => Some((self.chapter.part, Some(*node))),
-            (None, Picture::Named(_) | Picture::Styled(_)) => None,
-        });
-        let Some(part) = found else {
+        let name = name(picture);
+        let Some((source, _, number)) = self.named.all.get(&name) else {
             self.is_missing = true;
             return None;
+        };
+        let part = match source {
+            Source::Part(part) => (*part, None),
+            Source::Address(..) | Source::Chapter => (self.chapter.part, Some(*number)),
         };
         let is_enough = |image: &Image| {
             let is_smaller = image.is_drawn && (image.full.0 < wanted.0 || image.full.1 < wanted.1);
@@ -306,7 +341,7 @@ impl Pictures for OnPage<'_> {
             if *bytes > KEPT / 2 {
                 known.clear();
             }
-            match read(self.chapter, part, wanted, &mut self.budget) {
+            match read(self.chapter, (source, &name), wanted, &mut self.budget) {
                 Ok(image) => {
                     known.insert(part, image);
                 }

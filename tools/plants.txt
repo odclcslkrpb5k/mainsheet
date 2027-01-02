@@ -425,3 +425,4 @@ dark_fixed_pages|tests|a_fixed_page_is_never_dark
 dark_until_the_helper_dies|tests|dark_pages_stay_dark_with_another_helper
 book_is_not_told|tests|a_book_is_told_from_other_files
 book_from_its_end|dispatcher|a book was not handed on
+inline_drawing_is_no_drawing|tests|pictures_may_stand_in_their_addresses

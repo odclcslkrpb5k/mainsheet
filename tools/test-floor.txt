@@ -19,8 +19,9 @@ mainsheet-epub-page::ends 2
 mainsheet-epub-page::flow 34
 mainsheet-epub-page::fonts 8
 mainsheet-epub-page::paint 11
-mainsheet-epub-page::reader 13
+mainsheet-epub-page::reader 14
 mainsheet-epub-page::styled 9
+mainsheet-epub-render::attacks 5
 mainsheet-epub-render::end_to_end 7
 mainsheet-epub-syntax::books 13
 mainsheet-epub-syntax::chapters 5

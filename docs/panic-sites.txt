@@ -255,6 +255,9 @@
 # pictures it names, by their addresses. The copy of a picture that is handed over is reserved fallibly, as its size is the book's. The rest is within std's map, or a cell that is dropped.
 #
 # Reviewed 2027-01-02, dark pages: the count of chapters in one frame, which is there since books are counted, and now has a place of its own. It is at most the words of a frame.
+#
+# Reviewed 2027-01-02, pictures in addresses: their bytes are reserved fallibly and are never more than the address has; the address is a value or a sheet that is in memory already,
+# and so is its kind, in small letters; and a list of the addresses in the styles of one chapter.
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-cmap: <mainsheet_cmap::map::CMap as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
@@ -658,6 +661,7 @@ mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::panick
 mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -745,6 +749,9 @@ mainsheet-epub-page: mainsheet_epub_page::hints::hints -> alloc::raw_vec::handle
 mainsheet-epub-page: mainsheet_epub_page::hints::hints::{closure#1} -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-page: mainsheet_epub_page::hints::kind -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-page: mainsheet_epub_page::hints::sides -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::inline::from_letters -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::inline::from_percents -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::inline::inline -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-page: mainsheet_epub_page::paint::borders::paint -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::paint::borders::paint -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
 mainsheet-epub-page: mainsheet_epub_page::paint::borders::stripes -> alloc::alloc::handle_alloc_error

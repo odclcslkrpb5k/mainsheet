@@ -22,6 +22,7 @@ mod flow;
 mod fonts;
 mod formula;
 mod hints;
+mod inline;
 mod pages;
 mod paint;
 mod paragraph;

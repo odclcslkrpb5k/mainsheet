@@ -369,4 +369,7 @@ chapters, likewise. They have the fonts that the chapter has, the pictures of th
 later is told too, and the empty paper before a page is there is dark as well, or it would flash.
 
 **E3, which viewer (2027-01-02).** As §5 has it. The dispatcher knows a book by its first entry, and says what it is if no viewer for books is installed, as in every release until the first with EPUB. The XPS helper answers "a book" for a zip that is no XPS document and has `META-INF/container.xml`, by the rules of EPUB; its viewer, the trusted side, then starts `mainsheet-epub` in its own place, with the
-file from its beginning and the same options. The viewer for books hands nothing on. **E3 is done but for `data:` addresses, which are in none of the 121 books.** Next: the reviews.
+file from its beginning and the same options. The viewer for books hands nothing on. Pictures in `data:` addresses, which are in none of the 121 books, are shown since the same day: **E3 is done.** Next: the reviews.
+
+**E3, published attacks (2027-01-02).** The seven books of the 2021 study (DistriNet/evil-epubs at `aa004fc6`, packed by its rules) through the viewer and its confined helper: six are shown, and nothing runs, no file is read and no server asked; the one with symbolic links to the reader's files is refused, and shown without those (64 pages in all). Made anew as tests
+(`crates/epub-render/tests/attacks.rs`), so that they stay: those three ways to a reader's files, servers and programs; MuPDF's nested inheritance (CVE-2025-71382); calibre's list of encrypted parts (CVE-2026-25636); names that lead out of a folder. For crengine we found reports of crashes, and no file or description to make one from.

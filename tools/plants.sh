@@ -1421,3 +1421,6 @@ plant_book_from_its_end() {
   # The other viewer gets the file as this one left it: read to its end.
   sed -i 's/^    file\.rewind()\.map_err(said)?;$/    file.seek(std::io::SeekFrom::End(0)).map_err(said)?;/' crates/viewer/src/lib.rs
 }
+plant_inline_drawing_is_no_drawing() {
+  sed -i 's/^    let is_drawing = words\.next() == Some("image\/svg+xml");$/    let is_drawing = words.next() == Some("image\/svg");/' crates/epub-page/src/inline.rs
+}
