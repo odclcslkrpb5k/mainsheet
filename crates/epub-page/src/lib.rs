@@ -16,14 +16,23 @@
 
 mod boxes;
 mod counting;
+mod ends;
+mod flow;
+mod fonts;
 mod formula;
 mod hints;
+mod pages;
+mod paragraph;
 mod sheets;
 mod styled;
 
 use std::fmt;
 
 pub use boxes::{Block, BoxId, Boxes, Cell, Group, Inside, Item, Picture, Row, Table};
+pub use ends::line_ends;
+pub use flow::{Area, Down, Flow, Fragment, FragmentId, Line, PictureSize, Room, Stretch};
+pub use fonts::{FontFiles, FontId, Fonts, FontsId, Heights, Used};
+pub use pages::{Cuts, Page};
 pub use styled::{Looks, StyleId, Styled};
 
 /// Why a chapter cannot be laid out. A placeholder stands in its place.
@@ -55,6 +64,11 @@ impl From<mainsheet_css::Error> for Error {
     fn from(error: mainsheet_css::Error) -> Self {
         Self::Styles(error)
     }
+}
+
+/// Charges work before it is done.
+pub(crate) fn spend(meter: &mut mainsheet_css::Meter, units: u64) -> Result<(), Error> {
+    meter.spend(units).map_err(|_e| Error::Styles(mainsheet_css::Error::WorkLimit))
 }
 
 /// [`Vec::push`] that says when there is no memory.

@@ -6,7 +6,7 @@ mod tables;
 use crate::counting::{number, quotes};
 use crate::formula;
 use crate::styled::{StyleId, Styled};
-use crate::{Error, push};
+use crate::{Error, push, spend};
 use mainsheet_css::{
     Address, Content, ContentPart, Display, Float, ListStyle, Meter, Position, Quotes, Style,
     TextTransform, WhiteSpace,
@@ -264,7 +264,7 @@ struct Making<'a, 'm> {
 
 impl<'a> Making<'a, '_> {
     fn spend(&mut self, units: u64) -> Result<(), Error> {
-        self.meter.spend(units).map_err(|_e| Error::Styles(mainsheet_css::Error::WorkLimit))
+        spend(self.meter, units)
     }
 
     /// The style of an element, or of what a text is in.

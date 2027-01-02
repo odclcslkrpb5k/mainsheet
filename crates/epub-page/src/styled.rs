@@ -38,7 +38,7 @@ pub struct Looks<'s> {
 }
 
 /// A style of a [`Styled`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StyleId(u32);
 
 /// A chapter with its styles.
@@ -211,6 +211,11 @@ impl Styled {
     #[must_use]
     pub fn sheet(&self, number: u32) -> Option<PartId> {
         self.sheets.get(usize::try_from(number).ok()?).copied()
+    }
+
+    /// All styles there are.
+    pub fn styles(&self) -> impl Iterator<Item = &Style> + '_ {
+        self.styles.iter()
     }
 
     /// How many styles there are.

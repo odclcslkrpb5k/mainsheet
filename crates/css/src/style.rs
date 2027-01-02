@@ -1,6 +1,6 @@
 //! What an element looks like: every property that is known, what it says at first, and whether what is within has it too.
 
-use crate::value::{Address, Colour, Length, Paint, Px, Size, Unit, Written};
+use crate::value::{Address, Colour, Em, Length, Paint, Px, Size, Unit, Written};
 use crate::{Error, Meter, spend, units};
 use std::rc::Rc;
 
@@ -26,8 +26,8 @@ pub struct Base {
 pub struct Around<'s> {
     parent: &'s Style,
     /// The size of the element's own letters.
-    letters: Px,
-    root: Px,
+    letters: Em,
+    root: Em,
     base: &'s Base,
 }
 
@@ -37,9 +37,8 @@ pub trait Specified {
     fn compute(&self, around: &Around<'_>) -> Self::Computed;
 }
 
-impl Specified for Length {
-    type Computed = Px;
-    fn compute(&self, around: &Around<'_>) -> Px {
+impl Length {
+    fn pixels(self, around: &Around<'_>) -> f64 {
         let unit = match self.unit {
             Unit::Px => 1.0,
             Unit::Em => around.letters.pixels(),
@@ -49,7 +48,25 @@ impl Specified for Length {
             Unit::Vw => around.base.page.0.pixels() / 100.0,
             Unit::Vh => around.base.page.1.pixels() / 100.0,
         };
-        Px::new(self.number * unit)
+        self.number * unit
+    }
+}
+
+impl Specified for Length {
+    type Computed = Px;
+    fn compute(&self, around: &Around<'_>) -> Px {
+        Px::cut(self.pixels(around))
+    }
+}
+
+/// What stands between letters or words.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing(pub Length);
+
+impl Specified for Spacing {
+    type Computed = Em;
+    fn compute(&self, around: &Around<'_>) -> Em {
+        Em::new(self.0.pixels(around))
     }
 }
 
@@ -82,13 +99,13 @@ pub enum FontSize {
 }
 
 impl Specified for FontSize {
-    type Computed = Px;
-    fn compute(&self, around: &Around<'_>) -> Px {
-        match self {
-            Self::Named(times) => Px::new(around.base.letters.pixels() * times),
-            Self::Times(times) => Px::new(around.parent.font_size.pixels() * times),
-            Self::Length(length) => length.compute(around),
-        }
+    type Computed = Em;
+    fn compute(&self, around: &Around<'_>) -> Em {
+        Em::new(match self {
+            Self::Named(times) => around.base.letters.pixels() * times,
+            Self::Times(times) => around.parent.font_size.pixels() * times,
+            Self::Length(length) => length.pixels(around),
+        })
     }
 }
 
@@ -368,7 +385,7 @@ macro_rules! properties {
         impl Style {
             fn first(base: &Base) -> Self {
                 let mut style = Self { $($field: $first,)* has_fixed_letters: false };
-                style.font_size = base.letters;
+                style.font_size = base.letters.into();
                 style
             }
 
@@ -426,14 +443,14 @@ pub(crate) const MEDIUM: f64 = 3.0;
 properties! {
     inherited Color color: Colour = Colour::BLACK;
     inherited FontFamily font_family: Rc<[Family]> = Rc::from([Family::Serif]);
-    inherited FontSize font_size: FontSize = Px::default();
+    inherited FontSize font_size: FontSize = Em::default();
     /// From 1 to 1000: 400 is plain, 700 bold.
     inherited FontWeight font_weight: FontWeight = 400;
     inherited Italic is_italic: bool = false;
     inherited SmallCaps has_small_capitals: bool = false;
     inherited LineHeight line_height: WrittenHeight = LineHeight::Normal;
-    inherited LetterSpacing letter_spacing: Length = Px::default();
-    inherited WordSpacing word_spacing: Length = Px::default();
+    inherited LetterSpacing letter_spacing: Spacing = Em::default();
+    inherited WordSpacing word_spacing: Spacing = Em::default();
     inherited TextAlign text_align: TextAlign = TextAlign::Start;
     inherited TextIndent text_indent: Written = Size::NONE;
     inherited TextTransform text_transform: TextTransform = TextTransform::None;
@@ -522,13 +539,13 @@ pub struct Styler {
     base: Base,
     first: Style,
     /// The size of the root's letters, for `rem`.
-    root: Px,
+    root: Em,
 }
 
 impl Styler {
     #[must_use]
     pub fn new(base: Base) -> Self {
-        Self { base, first: Style::first(&base), root: base.letters }
+        Self { base, first: Style::first(&base), root: base.letters.into() }
     }
 
     /// What the root is in.
@@ -581,7 +598,7 @@ impl Styler {
         // All readers show a typewriter's letters at 13 pixels where others have 16, unless their size is a fixed one.
         if !style.has_fixed_letters && style.is_typewriter() != parent.is_typewriter() {
             let times = if style.is_typewriter() { 13.0 / 16.0 } else { 16.0 / 13.0 };
-            style.font_size = Px::new(style.font_size.pixels() * times);
+            style.font_size = Em::new(style.font_size.pixels() * times);
         }
         around.letters = style.font_size;
         for set in sets {

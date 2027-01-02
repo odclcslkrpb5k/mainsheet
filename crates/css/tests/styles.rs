@@ -3,9 +3,9 @@
 #![expect(clippy::unwrap_used, reason = "tests: a failure is a panic")]
 
 use mainsheet_css::{
-    Align, Base, BorderStyle, Colour, Content, ContentPart, Display, Element, Error, Family, Float,
-    FontFace, LineHeight, ListStyle, Meter, PageBreak, Paint, Place, Pseudo, Px, Quotes, Rules,
-    Set, Sheet, Size, Style, Styler, Turn, Walk, Wide,
+    Align, Base, BorderStyle, Colour, Content, ContentPart, Display, Element, Em, Error, Family,
+    Float, FontFace, LineHeight, ListStyle, Meter, PageBreak, Paint, Place, Pseudo, Px, Quotes,
+    Rules, Set, Sheet, Size, Style, Styler, Turn, Walk, Wide,
 };
 
 /// Letters of 16 pixels, on a page of four and a half inches by seven and a half.
@@ -86,7 +86,7 @@ fn what_nothing_is_said_of_looks_as_in_all_readers() {
     let h1 = style("html body h1", "");
     assert_eq!(
         (h1.font_size, h1.font_weight, h1.break_after),
-        (Px::new(32.0), 700, PageBreak::Avoid)
+        (Em::new(32.0), 700, PageBreak::Avoid)
     );
     // Of its own letters.
     assert_eq!(h1.margin_top, px(32.0 * 0.67));
@@ -142,20 +142,20 @@ fn values_that_all_may_have() {
     let sheet = "body{color:red;margin:5px;font-size:20px;text-align:right}";
     let p = |own: &str| style("html body p", &format!("{sheet} p{{{own}}}"));
     assert_eq!(p("margin:inherit").margin_left, px(5.0));
-    assert_eq!(p("font:inherit;font-size:initial").font_size, Px::new(16.0));
+    assert_eq!(p("font:inherit;font-size:initial").font_size, Em::new(16.0));
     assert_eq!(p("color:initial").color, Colour::BLACK);
     assert_eq!(p("color:currentcolor").color.red, 255);
     assert_eq!((p("margin-top:unset").margin_top, p("color:unset").color.red), (px(0.0), 255));
     let all = p("text-indent:1em;all:initial;margin-top:1em");
     assert_eq!(
         (all.display, all.color, all.font_size),
-        (Display::Inline, Colour::BLACK, Px::new(16.0))
+        (Display::Inline, Colour::BLACK, Em::new(16.0))
     );
     assert_eq!((all.text_indent, all.margin_top), (px(0.0), px(16.0)));
     let all = p("all:inherit");
     assert_eq!(
         (all.display, all.margin_top, all.font_size),
-        (Display::Block, px(5.0), Px::new(20.0))
+        (Display::Block, px(5.0), Em::new(20.0))
     );
     assert_eq!(Set::All(Wide::Inherit), Set::All(Wide::Inherit));
 }
@@ -182,8 +182,11 @@ fn lengths_go_by_what_they_say() {
         ("1e30px", 1e6),
         ("1e999px", 0.0),
     ] {
-        assert_eq!(of(length), px(pixels), "{length}");
+        // (To the next part of a pixel towards nothing, as browsers do.)
+        assert_eq!(of(length), Size::Fixed(Px::cut(pixels)), "{length}");
     }
+    // 43.2 pixels are 2764.8 parts.
+    assert_eq!([43.2, -43.2].map(|pixels| Px::cut(pixels).parts()), [2764, -2764]);
     assert_eq!(of("50%"), Size::Percent(50.0));
     for wrong in ["1", "-1px", "1 px", "1px 1px", "1xx", "none", "calc(1px)"] {
         assert_eq!(of(wrong), Size::Auto, "{wrong}");
@@ -257,7 +260,7 @@ fn values_that_stand_for_several() {
     }
     let p = own("font: italic small-caps bold 20px/1.5 'A B', C  D, sans-serif");
     assert!(
-        p.is_italic && p.has_small_capitals && p.font_weight == 700 && p.font_size == Px::new(20.0)
+        p.is_italic && p.has_small_capitals && p.font_weight == 700 && p.font_size == Em::new(20.0)
     );
     assert_eq!(p.line_height, LineHeight::Times(1.5));
     assert_eq!(
@@ -324,7 +327,7 @@ fn what_stands_before_and_behind() {
     // It is in the element: so it has its colour, but not its margin.
     assert_eq!(
         (before.color.red, before.margin_top, before.font_size),
-        (255, px(0.0), Px::new(32.0))
+        (255, px(0.0), Em::new(32.0))
     );
     assert_eq!(of("q:before{content:none}").content, Content::None);
     assert_eq!(of("q:before{content:counter(x)}").content, of("").content);

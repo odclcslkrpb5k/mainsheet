@@ -14,9 +14,13 @@ test = false
 [dependencies]
 mainsheet-css.workspace = true
 mainsheet-epub-syntax.workspace = true
+paranoid-font.workspace = true
+paranoid-unicode.workspace = true
+paranoid-woff.workspace = true
 
 [dev-dependencies]
 miniz_oxide.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

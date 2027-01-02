@@ -6,7 +6,7 @@ mod common;
 
 use common::{parts, styled, styled_with};
 use mainsheet_css::{
-    Align, BorderStyle, Clear, Colour, Content, Direction, Float, ListStyle, Meter, Paint, Px,
+    Align, BorderStyle, Clear, Colour, Content, Direction, Em, Float, ListStyle, Meter, Paint, Px,
     Size, Style, TextAlign, WhiteSpace,
 };
 use mainsheet_epub_page::{Error, Styled};
@@ -151,7 +151,7 @@ fn what_is_of_an_element_has_a_look_of_its_own() {
     let before = looks.before.unwrap();
     assert!(
         before.content != Content::None
-            && before.font_size == Px::new(32.0)
+            && before.font_size == Em::new(32.0)
             && before.color.red == 255
     );
     assert!(looks.after.is_none() && looks.first_letter.is_none());
@@ -188,9 +188,9 @@ fn attributes_of_html_say_how_things_look() {
     assert_eq!(one("img", "<img align='middle'/>").vertical_align, Align::Middle);
     assert_eq!(one("br", "<br clear='all'/>").clear, Clear::Both);
     let font = one("font", "<font color='red' size='+2'/>");
-    assert_eq!((font.color, font.font_size), (red, Px::new(24.0)));
-    assert_eq!(one("font", "<font size='7'/>").font_size, Px::new(48.0));
-    assert_eq!(one("font", "<font size='-9'/>").font_size, Px::new(10.0));
+    assert_eq!((font.color, font.font_size), (red, Em::new(24.0)));
+    assert_eq!(one("font", "<font size='7'/>").font_size, Em::new(48.0));
+    assert_eq!(one("font", "<font size='-9'/>").font_size, Em::new(10.0));
     assert_eq!(one("ol", "<ol type='A'/>").list_style, ListStyle::UpperAlpha);
     let hr = one("hr", "<hr width='40' align='left' size='5'/>");
     assert_eq!(

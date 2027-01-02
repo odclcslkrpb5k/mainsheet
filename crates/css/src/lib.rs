@@ -55,9 +55,10 @@ pub use sheet::{Declaration, Import, Sheet, is_for_page};
 pub use style::{
     Align, BackgroundSize, Base, BorderStyle, CaptionSide, Clear, Content, ContentPart, Decoration,
     Direction, Display, Family, Float, FontSize, FontWeight, LineHeight, ListStyle, PageBreak,
-    Position, Quotes, Set, Style, Styler, TextAlign, TextTransform, Turn, WhiteSpace, Wide,
+    Position, Quotes, Set, Spacing, Style, Styler, TextAlign, TextTransform, Turn, WhiteSpace,
+    Wide,
 };
-pub use value::{Address, Colour, Length, Paint, Px, Size, Unit, Written, colour};
+pub use value::{Address, Colour, Em, Length, Paint, Px, Size, Unit, Written, colour};
 
 use std::fmt;
 

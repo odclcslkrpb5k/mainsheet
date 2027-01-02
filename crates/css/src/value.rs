@@ -23,6 +23,16 @@ impl Px {
         Self(whole(parts))
     }
 
+    /// The same, to the next part towards nothing: as browsers turn percent into lengths, so that what is to fit side by side does.
+    #[must_use]
+    pub fn cut(pixels: f64) -> Self {
+        /// What a product that should be whole may be less than that.
+        const SLACK: f64 = 1e-6;
+        let parts = pixels * f64::from(Self::PARTS);
+        let parts = (parts + SLACK.copysign(parts)).trunc();
+        Self::new(parts / f64::from(Self::PARTS))
+    }
+
     /// So many whole pixels.
     #[must_use]
     pub const fn from_whole(pixels: u16) -> Self {
@@ -49,6 +59,53 @@ impl Px {
     }
 }
 
+/// The size of letters, or what is between them, in 1/65536 of a CSS pixel: what is a little wrong with it is wrong with every
+/// letter of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Em(i64);
+
+impl Em {
+    /// Parts of a pixel.
+    pub const PARTS: i64 = 65_536;
+
+    /// So many pixels, to the nearest part, and none longer than [`Px::MOST`].
+    #[must_use]
+    pub fn new(pixels: f64) -> Self {
+        /// The same number as [`Em::PARTS`].
+        const PARTS: f64 = 65_536.0;
+        let most = Px::MOST.pixels();
+        let pixels = pixels.clamp(-most, most);
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "held to what an `i64` has room for; what is no number is nothing"
+        )]
+        Self((pixels * PARTS).round() as i64)
+    }
+
+    #[must_use]
+    pub const fn parts(self) -> i64 {
+        self.0
+    }
+
+    #[must_use]
+    pub fn pixels(self) -> f64 {
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            reason = "no size has more than 37 bits, and an `f64` has room for 53"
+        )]
+        let pixels = self.0 as f64 / 65_536.0;
+        pixels
+    }
+}
+
+impl From<Px> for Em {
+    fn from(px: Px) -> Self {
+        Self::new(px.pixels())
+    }
+}
+
 /// A length, a part of something else, or as it comes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Size {
@@ -67,7 +124,7 @@ impl Size {
         match self {
             Self::Auto => None,
             Self::Fixed(px) => Some(px),
-            Self::Percent(percent) => Some(Px::new(whole?.pixels() * percent / 100.0)),
+            Self::Percent(percent) => Some(Px::cut(whole?.pixels() * percent / 100.0)),
         }
     }
 }

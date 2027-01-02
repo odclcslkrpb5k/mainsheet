@@ -28,7 +28,7 @@ Taken 2026-12-28.
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | What is a page? | **A page of fixed proportions and fixed resolution, and what is on it grows with the window**, up to a maximised one: 6 by 9 inches, 11-point letters, margins of ¾ inch, some 65 letters to a line. A second pair of keys makes the *letters* larger or smaller on it. **Never two pages side by side**: nobody reads two at a time. The price: on a wide screen most of the width stays empty; other letters mean other page numbers; and a wide table is made smaller to fit, at worst to letters of 6.6 points |
+| D1 | What is a page? | **A page of fixed proportions and fixed resolution, and what is on it grows with the window**, up to a maximised one: 6 by 9 inches, 12-point letters (the owner, 2027-01-02; first it was 11: books are made for letters of this size), margins of ¾ inch, some 60 letters to a line. A second pair of keys makes the *letters* larger or smaller on it. **Never two pages side by side**: nobody reads two at a time. The price: on a wide screen most of the width stays empty; other letters mean other page numbers; and a wide table is made smaller to fit, at worst to letters of 7.2 points |
 | D2 | How much of CSS? | What books use, listed in §6. Out: flexbox, grid, columns, animations, variables, filters; some newer books use flexbox, and will show its parts one below the other. Justified text is spread without dividing words, for that needs a dictionary for each language: where a line would get too wide gaps it is set left |
 | D3 | A chapter that is not proper XML | **Shown up to the last whole block before the fault (a paragraph, mostly), and the title says that text is missing.** Browsers guess what was meant, and each guess is a rule that an attacker can play with. How many real books this hits we do not know (D8) |
 | D4 | Dark pages | **Yes, by a key, for books whose text flows.** Our own colours are swapped, colours of the book keep their hue and are turned in lightness, pictures stay, those with see-through parts on white. Pages of fixed layout stay as they are, for dark text there may lie on a white picture |
@@ -333,3 +333,14 @@ formulas, upright text and `ruby`.
 
 **E2, boxes (2026-12-28).** What stands below what, and what stands in lines: blocks within what is in a line, spaces, first letters, quotations, marks and numbers of lists, tables with the parts that are missing. Of 400 chapters with 10.7
 million letters Chrome's words are ours in 386, letter for letter and in the same order; the others have drawings or formulas, or tell a reader without films what it misses, which we show. Some 0.3 to 0.9 µs a node.
+
+**E0, tables and line ends (2026-12-28).** 15,000 tables made by chance, with cells that span, percent and fixed widths, were laid out by Chrome, and the rules of the standard tried on them: 99% have the same columns. Where the standard leaves something open Chrome's way is
+noted. Of all pairs of ASCII signs Chrome ends lines otherwise than Unicode's annex 14 at a few, above all after a hyphen before a digit, which it does, and after `/`, `!` and `|` before a letter, which it does not; the layout will do as it does. With both the throwaway engine has 99.1% of 284,154
+line ends; of those in tables 97.4, where it had 92.7.
+
+**E2, fonts and lines (2027-01-02).** The book's own fonts, packed or not, by family, weight and slant; Liberation and one font for the East for all others. Blocks, floats and lines are laid out once, each part that keeps to itself with places of its own. Of 280,462 line ends in
+400 chapters 99.6% are Chrome's (the throwaway engine had 99.2 by the same count), of those in tables 97.5. Two rules were found by the last half percent: browsers cut lengths to the 64th of a pixel and do not round them, but not the size of letters, nor what stands between them.
+
+**E2, pages (2027-01-02).** All places where nothing stands across are found once, and each page takes the best of those in its lower half; 25 µs a chapter in the median. Of 2,323 page ends, each judged from Chrome's own beginning of the page, 88.6% are at the same word and 95% within
+two lines. What differs is mostly chosen: a heading goes with what follows it, and a paragraph of three lines is not parted. Chapters made to be dear cost what their size does, 21 kinds of them; on 8,000 chapters made by chance no line lay on a float, and on 3,000 none was lost
+between pages or shown twice.

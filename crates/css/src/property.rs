@@ -8,7 +8,8 @@ use crate::reading::{
 use crate::sheet::Declaration;
 use crate::style::{
     BackgroundSize, BorderStyle, CaptionSide, Clear, Direction, Float, FontWeight, ListStyle,
-    MEDIUM, Position, Property, Set, TextAlign, TextTransform, WhiteSpace, Wide, WrittenHeight,
+    MEDIUM, Position, Property, Set, Spacing, TextAlign, TextTransform, WhiteSpace, Wide,
+    WrittenHeight,
 };
 use crate::value::{Colour, Length, Paint, Unit, Words, Written, words};
 use crate::{Error, push};
@@ -89,8 +90,8 @@ fn text(name: &str, words: &mut Words<'_>) -> Option<Set> {
         "font-style" => Set::Italic(font_style(words)?),
         "font-variant" | "font-variant-caps" => Set::SmallCaps(small_capitals(words)?),
         "line-height" => Set::LineHeight(line_height(words)?),
-        "letter-spacing" => Set::LetterSpacing(spacing(words)?),
-        "word-spacing" => Set::WordSpacing(spacing(words)?),
+        "letter-spacing" => Set::LetterSpacing(Spacing(spacing(words)?)),
+        "word-spacing" => Set::WordSpacing(Spacing(spacing(words)?)),
         "text-align" => Set::TextAlign(words.one_of(&[
             ("start", TextAlign::Start),
             ("end", TextAlign::End),

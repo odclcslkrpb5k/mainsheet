@@ -1240,3 +1240,53 @@ plant_boxes_styles_add_without_end() {
 plant_boxes_span_what_they_like() {
   sed -i 's/^const MAX_COLUMNS: u32 = 1000;$/const MAX_COLUMNS: u32 = 100_000;/' crates/epub-page/src/boxes/tables.rs
 }
+
+plant_fonts_of_any_weight() {
+  perl -0pi -e 's/if distance\(says\.weight\.clone\(\), weight\) != best/if distance(says.weight.clone(), weight) < best/' crates/epub-page/src/fonts.rs
+}
+plant_fonts_for_all_characters() {
+  perl -0pi -e 's/is_for && self\.face/(is_for || own.is_some()) && self.face/' crates/epub-page/src/fonts.rs
+}
+plant_fonts_read_free() {
+  perl -0pi -e 's/bytes\.saturating_mul\(BYTE_WORK\)/bytes.min(BYTE_WORK)/' crates/epub-page/src/fonts.rs
+}
+plant_fonts_first_file_or_none() {
+  # What is no font is taken for one, and the next file is never tried.
+  sed -i 's/^    Ok(Face::parse(&data, 0)\.is_ok()\.then_some(data))$/    Ok(Some(data))/' crates/epub-page/src/fonts.rs
+}
+plant_ends_as_the_annex_has_them() {
+  sed -i "s/^            \&\& let Some(may) = pair(first, last, c)$/            \&\& let Some(may) = pair(first, last, c).filter(|may| !may)/" crates/epub-page/src/ends.rs
+}
+plant_ends_are_free() {
+  sed -i 's/^const CHARACTER_WORK: u64 = 20;$/const CHARACTER_WORK: u64 = 0;/' crates/epub-page/src/ends.rs
+}
+plant_flow_later_floats_go_first() {
+  sed -i 's/^                            let waits = last\.is_some_and(|(_, float)| !float\.2);$/                            let waits = last.is_some_and(|(at, _)| *at > number);/' crates/epub-page/src/flow/lines.rs
+}
+plant_flow_float_ends_too_early() {
+  # A float seems to end ten pixels higher than it does.
+  sed -i 's/^        let bottom = y\.saturating_add(height\.max(0));$/        let bottom = y.saturating_add(height.saturating_sub(640));/' crates/epub-page/src/flow/floats.rs
+}
+plant_flow_letters_are_free() {
+  sed -i 's/^const FUEL_WORK: u64 = 64;$/const FUEL_WORK: u64 = 1;/; s/^const UNIT_WORK: u64 = 200;$/const UNIT_WORK: u64 = 0;/' crates/epub-page/src/paragraph.rs
+}
+plant_flow_widths_asked_again() {
+  # What stands in itself over and over is measured twice at each level.
+  sed -i 's/^        self\.widths\.0\.insert(id, found);$//' crates/epub-page/src/flow/widths.rs
+}
+plant_flow_cells_leave_their_group() {
+  sed -i 's/if rows == 0 { left } else { rows\.min(left) };$/if rows == 0 { left } else { rows };/' crates/epub-page/src/flow/tables.rs
+}
+plant_css_lengths_are_rounded() {
+  sed -i 's/^        let parts = (parts + SLACK\.copysign(parts))\.trunc();$/        let parts = (parts + SLACK.copysign(parts)).round();/' crates/css/src/value.rs
+}
+plant_pages_cut_through_floats() {
+  # Only what comes right before counts, and not what reaches further down.
+  sed -i 's/^                Some(before) if before\.bottom > thing\.bottom => Some(before),$/                Some(before) if before.bottom > Down::MAX - 1 => Some(before),/' crates/epub-page/src/pages.rs
+}
+plant_pages_lose_lines_of_cells() {
+  sed -i 's/^        let is_left = |thing: \&\&Thing| thing\.bottom > page\.to \&\& thing\.top > page\.from;$/        let is_left = |thing: \&\&Thing| thing.top >= page.to;/' crates/epub-page/src/pages.rs
+}
+plant_pages_without_end() {
+  sed -i 's/^            if pages\.len() >= MAX_PAGES {$/            if pages.len() > MAX_PAGES * 1000 {/' crates/epub-page/src/pages.rs
+}

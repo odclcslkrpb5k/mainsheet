@@ -4,7 +4,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use mainsheet_css::{
-    Base, Element, FontFace, Meter, Place, Pseudo, Px, Rules, Sheet, Style, Styler, Walk,
+    Base, Element, Em, FontFace, Meter, Place, Pseudo, Px, Rules, Sheet, Style, Styler, Walk,
     is_for_page,
 };
 
@@ -79,10 +79,15 @@ fuzz_target!(|data: &[u8]| {
         rules.sort(&mut found);
         let sets = rules.sets(&found, None, &[], &own);
         let Ok(style) = styler.style(open.last().unwrap(), sets, &mut meter) else { return };
-        for size in [style.font_size, style.border_top_width, style.letter_spacing] {
-            assert!(size <= Px::MOST && size.parts() >= -Px::MOST.parts(), "a length without end");
+        let most = Px::MOST.pixels();
+        for size in [
+            style.font_size.pixels(),
+            style.border_top_width.pixels(),
+            style.letter_spacing.pixels(),
+        ] {
+            assert!(size.abs() <= most, "a length without end");
         }
-        assert!(style.font_size >= Px::default() && style.border_left_width >= Px::default());
+        assert!(style.font_size >= Em::default() && style.border_left_width >= Px::default());
         for pseudo in [Pseudo::Before, Pseudo::After, Pseudo::FirstLine, Pseudo::FirstLetter] {
             let sets = rules.sets(&found, Some(pseudo), &[], &[]);
             if styler.style(&style, sets, &mut meter).is_err() {

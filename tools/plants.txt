@@ -21,6 +21,7 @@ places: crate_without_workspace_lints > 2
 places: disallowed_license_in_dev_dependency > 2
 places: offscreen_cells_free > 2
 places: truetype_composites_unlimited > 2
+places: flow_letters_are_free > 2
 places: jpx_budget_ends_the_page > 2
 places: layer_opacity_lost > 2
 places: mesh_vertices_uncharged > 3
@@ -368,3 +369,18 @@ boxes_spaces_pile_up|tests|lines_and_blocks_are_told_apart
 boxes_text_is_free|tests|limits_hold_and_all_work_is_paid_for
 boxes_styles_add_without_end|tests|limits_hold_and_all_work_is_paid_for
 boxes_span_what_they_like|tests|tables_have_all_their_parts
+fonts_of_any_weight|tests|the_nearest_weight_is_taken_in_the_standards_order
+fonts_for_all_characters|tests|each_letter_is_of_the_first_font_that_has_it
+fonts_read_free|tests|fonts_are_paid_for
+fonts_first_file_or_none|tests|a_file_that_is_no_font_is_passed_over
+ends_as_the_annex_has_them|tests|lines_end_where_browsers_end_them
+ends_are_free|tests|work_is_paid_for
+flow_later_floats_go_first|tests|text_goes_around_what_floats
+flow_float_ends_too_early|tests|text_goes_around_what_floats
+flow_letters_are_free|tests|work_goes_by_size
+flow_widths_asked_again|tests|work_goes_by_size
+flow_cells_leave_their_group|tests|cells_go_over_columns_and_rows
+css_lengths_are_rounded|tests|lengths_go_by_what_they_say
+pages_cut_through_floats|tests|what_stands_beside_a_picture_moves_with_it
+pages_lose_lines_of_cells|tests|cells_are_cut_each_for_itself
+pages_without_end|tests|a_chapter_has_an_end

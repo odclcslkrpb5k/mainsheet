@@ -2,7 +2,7 @@
 
 #[expect(dead_code, reason = "not all of it is used here")]
 #[path = "../../../epub-syntax/tests/common/mod.rs"]
-mod books;
+pub(crate) mod books;
 
 use books::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
 use mainsheet_css::{Base, Meter, Px, Rules};
