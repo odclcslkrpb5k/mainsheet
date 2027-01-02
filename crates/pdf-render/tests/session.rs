@@ -47,7 +47,10 @@ fn what_is_not_a_pdf_is_refused() {
 fn geometry_is_the_page_as_shown_in_thousandths_of_a_point() {
     let bytes = pdf("/MediaBox [0 0 100.5 50] /Rotate 90", "");
     let session = open(&bytes, b"").unwrap();
-    assert_eq!(session.opened(), Reply::Opened { pages: 1, repaired: false, encrypted: false });
+    assert_eq!(
+        session.opened(),
+        Reply::Opened { pages: 1, repaired: false, encrypted: false, grows: false }
+    );
     assert_eq!(
         session.handle(Request::Geometry { page: 0 }, &mut []),
         Some(Reply::Geometry { page: 0, width_milli: 50_000, height_milli: 100_500 })

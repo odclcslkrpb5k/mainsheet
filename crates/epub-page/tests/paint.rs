@@ -32,7 +32,15 @@ impl Two {
 }
 
 impl Pictures for Two {
-    fn get(&mut self, _picture: &Picture) -> Option<&mut mainsheet_raster::Picture> {
+    fn size(&mut self, _picture: &Picture) -> Option<(u32, u32)> {
+        Some(self.0.size())
+    }
+
+    fn get(
+        &mut self,
+        _picture: &Picture,
+        _wanted: (u32, u32),
+    ) -> Option<&mut mainsheet_raster::Picture> {
         Some(&mut self.0)
     }
 }

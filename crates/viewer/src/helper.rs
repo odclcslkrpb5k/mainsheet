@@ -1,7 +1,7 @@
 //! The render helper, from the viewer's side (docs/plan.md §4): what is asked of it and answered, over a
 //! [`Process`]. Whatever it sends is decoded whole and checked against what was asked.
 
-use std::os::fd::BorrowedFd;
+use std::os::fd::{BorrowedFd, RawFd};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -112,6 +112,7 @@ pub(crate) enum Started {
         pages: u32,
         repaired: bool,
         encrypted: bool,
+        grows: bool,
     },
     /// The helper ran as it should and says the document cannot be opened.
     Refused(Refusal),
@@ -176,8 +177,8 @@ impl Helper {
         }
         // The open deadline starts at GO: locking down does not use up the time to open.
         match self.wait(crate::clock::after(open)) {
-            Ok(Reply::Opened { pages, repaired, encrypted }) => {
-                Ok(Started::Opened { helper: self, pages, repaired, encrypted })
+            Ok(Reply::Opened { pages, repaired, encrypted, grows }) => {
+                Ok(Started::Opened { helper: self, pages, repaired, encrypted, grows })
             }
             Ok(Reply::Refused(why)) => {
                 self.quit();
@@ -198,6 +199,38 @@ impl Helper {
         self.is_used |= request.alone().is_some();
         let answer = self.process.send(&request.encode()).and_then(|()| self.wait(by));
         answer.map_err(|fault| self.process.kill(fault))
+    }
+
+    /// Sends `request`, whose answer is taken later by [`Helper::hear`]. A fault ends the helper.
+    ///
+    /// # Errors
+    /// The [`Fault`].
+    pub(crate) fn begin(&mut self, request: Request) -> Result<(), Fault> {
+        self.is_used |= request.alone().is_some();
+        self.tell(request)
+    }
+
+    /// The answer to what was begun, if it is there; or waits for it until `by`. A fault ends the helper.
+    ///
+    /// # Errors
+    /// The [`Fault`].
+    pub(crate) fn hear(&mut self, by: Option<Instant>) -> Result<Option<Reply>, Fault> {
+        let frame = match by {
+            Some(by) => self.process.wait(by).map(Some),
+            None => self.process.read(),
+        };
+        let reply = frame.and_then(|frame| frame.map(|frame| decoded(&frame)).transpose());
+        reply.map_err(|fault| self.process.kill(fault))
+    }
+
+    /// Where its answers come from.
+    pub(crate) fn fd(&self) -> RawFd {
+        self.process.fd()
+    }
+
+    /// Ends it for an answer that is none.
+    pub(crate) fn kill(&mut self, fault: Fault) -> Fault {
+        self.process.kill(fault)
     }
 
     /// Whether it has read or drawn a page, which takes memory that it may not have in one piece again.

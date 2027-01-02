@@ -98,6 +98,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-css",
  "mainsheet-epub-syntax",
+ "mainsheet-picture",
  "mainsheet-raster",
  "paranoid-font",
  "paranoid-unicode",
@@ -204,6 +205,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mainsheet-picture"
+version = "0.1.0"
+dependencies = [
+ "mainsheet-color",
+ "mainsheet-raster",
+ "paranoid-jpeg",
+ "paranoid-pixels",
+ "paranoid-png",
+]
+
+[[package]]
 name = "mainsheet-ps-lang"
 version = "0.1.0"
 dependencies = [
@@ -250,11 +262,11 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-color",
  "mainsheet-font",
+ "mainsheet-picture",
  "mainsheet-raster",
  "mainsheet-text",
  "mainsheet-xps-syntax",
  "paranoid-jpeg",
- "paranoid-pixels",
  "paranoid-png",
  "paranoid-tiff",
 ]

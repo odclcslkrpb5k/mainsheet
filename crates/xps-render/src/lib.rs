@@ -117,7 +117,7 @@ impl Session<'_> {
     #[must_use]
     pub fn opened(&self) -> Reply {
         let pages = u32::try_from(self.document.pages()).unwrap_or(u32::MAX);
-        Reply::Opened { pages, repaired: false, encrypted: false }
+        Reply::Opened { pages, repaired: false, encrypted: false, grows: false }
     }
 
     /// A page's number, if there is one.
@@ -180,6 +180,8 @@ impl Session<'_> {
                 Some(reading.show(page, found))
             })),
             Request::LayerName { line, .. } => bad(line),
+            // (All pages are known from the beginning.)
+            Request::Count { chapter } | Request::Known { first: chapter, .. } => bad(chapter),
             Request::Box { index } => {
                 self.reading.try_borrow().ok()?.shown(index).map_or_else(|| bad(index), Some)
             }

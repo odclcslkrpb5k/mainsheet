@@ -34,12 +34,15 @@ words=corpus/fixtures/words.pdf
 layers=corpus/fixtures/layers.pdf
 xps=corpus/fixtures/reading.xps
 xps_viewer=$target_dir/release/mainsheet-xps
+epub=corpus/fixtures/reading.epub
+epub_viewer=$target_dir/release/mainsheet-epub
+epub_helper=${helper%/*}/mainsheet-epub-render
 xps_helper=${helper%/*}/mainsheet-xps-render
 # The dash in a title: three bytes to sed and xdotool, which a single dot does not match.
 dash='.*'
 fail() { printf 'window-check: %s\n' "$*" >&2; exit 1; }
 if [[ "${1:-}" != --inside ]]; then
-  [[ -x $viewer && -x $helper && -x $xps_viewer && -x $xps_helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
+  [[ -x $viewer && -x $helper && -x $xps_viewer && -x $xps_helper && -x $epub_viewer && -x $epub_helper && -x $probe && -x $target_dir/release/mainsheet-ask ]] || fail "build the release first (the gate's release build step)"
   # The toolkit remembers the fonts it found, in the user's cache: a home of its own.
   work=$(mktemp -d)
   # The desktop's settings daemon outlives its session by a moment, and may still write there.
@@ -364,6 +367,19 @@ await leaf 2 || fail "the search in the XPS document led to: $(title)"
 xdotool key Escape
 await sought || fail "Escape left the search open"
 timeout 10 xdotool windowfocus --sync "$window"
+xdotool key q
+wait $! || fail "the viewer failed: $(cat "$said")"
+# EPUB: the pages of three chapters are counted without a key being pressed; the last is gone to once it is known.
+"$epub_viewer" --helper "$epub_helper" "$epub" >"$said" 2>&1 &
+window=$(timeout 30 xdotool search --sync --onlyvisible --name '^reading.epub' | tail -n1)
+[[ -n $window ]] || fail "no window for the book: $(cat "$said")"
+paper() { [[ $(title) == 'reading.epub'*" $1/4 "* ]]; }
+await paper 1 || fail "the pages of the book were not counted: $(title)"
+timeout 10 xdotool windowfocus --sync "$window"
+xdotool key End
+await paper 4 || fail "End led to: $(title)"
+xdotool key Prior
+await paper 3 || fail "Page Up led to: $(title)"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
 # The place: two pages; it is left on the second.

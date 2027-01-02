@@ -32,6 +32,7 @@ mod check;
 mod clock;
 mod companion;
 mod contents;
+mod counting;
 mod desk;
 mod document;
 mod finder;
@@ -390,6 +391,18 @@ pub fn is_xps(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PK\x03\x04") && !is_pdf(bytes)
 }
 
+/// Whether a file is a book, by its first bytes: its first part is `mimetype`, which says so, neither packed nor behind anything
+/// (EPUB 3.3 §4.2.2).
+#[must_use]
+pub fn is_epub(bytes: &[u8]) -> bool {
+    /// Where the name of the first part stands in a zip file, and what has to stand there.
+    const NAME: usize = 30;
+    const MARK: &[u8] = b"mimetypeapplication/epub+zip";
+    bytes.starts_with(b"PK\x03\x04")
+        && bytes.get(NAME..).is_some_and(|rest| rest.starts_with(MARK))
+        && !is_pdf(bytes)
+}
+
 /// `--render`: one page as an image file.
 fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
     let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
@@ -503,30 +516,29 @@ pub fn main(format: Format) -> ExitCode {
     }
 }
 
+/// What is said of a page for its features, those first that matter most.
+const NOTES: [(&str, &str); 7] = [
+    ("text-missing", "text is missing: a fault in the file"),
+    ("jpeg-xr", "pictures in JPEG XR, shown as grey boxes"),
+    ("image-missing", "pictures that are missing or broken, shown as grey boxes"),
+    ("font-substituted", "substitute fonts"),
+    ("damaged", "damaged, drawn as far as it could be read"),
+    ("exhausted", "stopped at its work allowance"),
+    ("formulas", "formulas written in a row"),
+];
+
 /// What a page's features say, for a person: what is not drawn yet, then what was drawn
 /// differently (a substitute font) or only in part (a damaged page, or one stopped at its work
 /// allowance). `None` when there is nothing to say.
 #[must_use]
 pub fn describe(features: &[&str]) -> Option<String> {
     let mut parts = Vec::new();
-    let missing: Vec<&str> = features
-        .iter()
-        .copied()
-        .filter(|f| {
-            let told = ["font-substituted", "damaged", "exhausted", "jpeg-xr", "image-missing"];
-            !told.contains(f)
-        })
-        .collect();
+    let missing: Vec<&str> =
+        features.iter().copied().filter(|f| !NOTES.iter().any(|(told, _)| told == f)).collect();
     if !missing.is_empty() {
         parts.push(format!("not drawn yet: {}", missing.join(", ")));
     }
-    for (feature, note) in [
-        ("jpeg-xr", "pictures in JPEG XR, shown as grey boxes"),
-        ("image-missing", "pictures that are missing or broken, shown as grey boxes"),
-        ("font-substituted", "substitute fonts"),
-        ("damaged", "damaged, drawn as far as it could be read"),
-        ("exhausted", "stopped at its work allowance"),
-    ] {
+    for (feature, note) in NOTES {
         if features.contains(&feature) {
             parts.push(note.to_owned());
         }

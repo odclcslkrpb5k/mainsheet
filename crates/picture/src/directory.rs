@@ -15,7 +15,7 @@ const RESOLUTION_UNIT: u16 = 296;
 const EXTRA_SAMPLES: u16 = 338;
 
 /// Centimetres to the inch.
-pub(crate) const CM_PER_INCH: f64 = 2.54;
+pub const CM_PER_INCH: f64 = 2.54;
 
 /// A file and the byte order it is written in.
 #[derive(Debug, Clone, Copy)]
@@ -77,7 +77,8 @@ impl<'d> File<'d> {
 }
 
 /// The dots per inch across and down that the EXIF part of a picture gives.
-pub(crate) fn resolution(exif: &[u8]) -> Option<(f64, f64)> {
+#[must_use]
+pub fn resolution(exif: &[u8]) -> Option<(f64, f64)> {
     let file = File::open(exif)?;
     let (across, down) = (file.ratio(X_RESOLUTION)?, file.ratio(Y_RESOLUTION)?);
     let unit = file.find(RESOLUTION_UNIT).and_then(|at| {
@@ -90,14 +91,14 @@ pub(crate) fn resolution(exif: &[u8]) -> Option<(f64, f64)> {
 
 /// What of a TIFF picture must be known before it is decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Only {
+pub struct Only {
     /// It says what its samples beyond the colours are. If not, they are no opacity (S2.11).
-    pub(crate) names_extra: bool,
+    pub names_extra: bool,
 }
 
 /// Cuts the file's further directories off: only the first may be used (M2.27), where decoders pass over one that says that
 /// it is a small copy. `None` for a file that is no TIFF 6.0.
-pub(crate) fn only_first(data: &mut [u8]) -> Option<Only> {
+pub fn only_first(data: &mut [u8]) -> Option<Only> {
     let file = File::open(data)?;
     let (_, end) = file.entries()?;
     let names_extra = file.find(EXTRA_SAMPLES).is_some();

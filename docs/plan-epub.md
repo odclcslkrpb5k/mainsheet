@@ -86,7 +86,7 @@ font reader only, and not the one that PDF uses. **They lack five things**, aske
 | Change | Why |
 |---|---|
 | **A place is a chapter, an element in it and a letter in that**, for the way back, for links and for D5. The page is worked out from it | Pages move when the letters change size. A comic has no letters, so these alone would not do |
-| **The title says "chapter 30, page 4" until the book's own number is known**, then that too | §6 |
+| ~~The title says "chapter 30, page 4" until the book's own number is known~~ **Not needed** (2027-01-02, §13): a book is counted in 0.2 s in the median; until then the title says "5/120+", as for PostScript | §6 |
 | Laying out the rest of the book is a question like others, a small slice of work each | The helper answers one question at a time; no key may wait for it |
 | The viewer keeps how many pages each chapter has, and gives that to a helper that takes over | It would begin again |
 | **Trouble stands first in the title**, before the name of the file, and is told on the page where it is | A long name would push it out of sight |
@@ -350,3 +350,8 @@ too wide made smaller. A page is painted with the library that PDF and XPS use; 
 Beside Chrome's pictures of 222 chapters, 3,000 pixels of each, in bands of 100: 90.0% are alike. What is not is vertical Japanese, drawings (SVG), columns, formulas, and lines that we choose not to fill. Looking at pictures found what positions had not shown: a float at the top of a box goes down with a margin that comes later; spaces after
 `<br/>` in an element; Chinese is filled between its signs; percent of a table's padding; the height of a line is rounded where other lengths are cut. **A line that would need spaces wider than three quarters of its letters' size is not filled** (D2): without hyphens those look torn.
 Left for E4: drawings, rounded corners, several pictures behind one box, colours that change, the order of what lies on each other.
+
+**E2, the viewer (2027-01-02).** `mainsheet-epub` and its confined helper show whole books; they are in no release yet. All 121 files go through them, 14,000 pages, without a fault. A first page is there 20 to 35 ms after its file is opened. **Simpler than §4 had it:** the pages of a whole book are counted
+in 0.2 s in the median, in 1.1 s for nine of ten, in 10 s for the largest of 35 MB. So a page has one number, from the beginning of the book; the first chapter is laid out at once, and the viewer has the others counted one by one while it waits for keys, as it does with the pages of a PostScript program. It keeps the numbers and tells them to a helper that takes over; a
+chapter that ends a helper, or takes too long, costs one page that says so, and after four such the counting stops. What a chapter may cost goes by its size alone: fonts and pictures that were read for an earlier one are charged again. One that runs out is a placeholder as a whole (§5 had it cut at the last block; no book comes near). JPEG and PNG decoding is XPS's, now shared (`mainsheet-picture`).
+Left for E3: links, contents, notes; the place kept by element and letter, and keys for the size of letters; drawings, GIF and WebP; fixed pages; `data:` addresses; dark pages; the hand-over from the XPS viewer. Then the reviews.

@@ -19,6 +19,7 @@ use paranoid_sandbox::memfd;
 
 use crate::ask::Password;
 use crate::clock;
+use crate::counting::Counting;
 use crate::helper::{Deadlines, Fault, Helper, Spec, Started, sanitize};
 use crate::runner::Making;
 use crate::view::FRAMEBUFFER_SIDE;
@@ -57,7 +58,7 @@ pub enum OpenError {
 
 /// The article before the name of a format, as it is spoken: "an XPS file", "a PDF file".
 pub(crate) fn article(format: &str) -> &'static str {
-    if format.starts_with('X') { "an" } else { "a" }
+    if format.starts_with(['E', 'X']) { "an" } else { "a" }
 }
 
 impl std::fmt::Display for OpenError {
@@ -182,6 +183,8 @@ pub struct Document {
     helper: Option<Helper>,
     /// For a document that is run: its pages, and the one the helper has.
     making: Option<Making>,
+    /// For a document whose pages are counted: how many there are so far.
+    counting: Option<Counting>,
     loaded: Option<u32>,
     respawns: u32,
     /// The last helper was ended for want of memory: the next one is not counted among those.
@@ -272,8 +275,9 @@ impl Pending {
         loop {
             let Deadlines { ready, open, .. } = spec.deadlines;
             let why = match helper.open(password.bytes(), ready, open) {
-                Ok(Started::Opened { helper, pages, repaired, encrypted }) => {
+                Ok(Started::Opened { helper, pages, repaired, encrypted, grows }) => {
                     return Ok(Document {
+                        counting: grows.then(|| Counting::new(pages)),
                         password,
                         helper: Some(helper),
                         pages,
@@ -310,6 +314,7 @@ impl Document {
             framebuffer,
             helper: None,
             making: None,
+            counting: None,
             loaded: None,
             respawns: 0,
             is_replaced: false,
@@ -342,17 +347,121 @@ impl Document {
     #[must_use]
     pub fn pages(&self) -> u32 {
         let made = self.making.as_ref().map(|m| u32::try_from(m.pages().len()).unwrap_or(u32::MAX));
-        made.unwrap_or(self.pages)
+        made.or_else(|| self.counting.as_ref().map(Counting::pages)).unwrap_or(self.pages)
     }
 
     /// Whether there may be more pages than [`Document::pages`] says.
     pub(crate) fn is_growing(&self) -> bool {
         self.making.as_ref().is_some_and(Making::is_growing)
+            || self.counting.as_ref().is_some_and(Counting::is_growing)
     }
 
-    /// The pages being made, if they are.
-    pub(crate) fn making(&mut self) -> Option<&mut Making> {
-        self.making.as_mut()
+    /// Whether more pages take work that is only done for who wants them: those that a program makes. (Counting is cheap, and is done to
+    /// the end.)
+    pub(crate) fn is_made(&self) -> bool {
+        self.making.is_some()
+    }
+
+    /// Has a program run on until there are `pages`.
+    pub(crate) fn want(&mut self, pages: usize) {
+        if let Some(making) = self.making.as_mut() {
+            making.want(pages);
+        }
+    }
+
+    /// Takes the pages that were made or counted meanwhile, and has it go on; never waits. Whether there are more, or the end.
+    pub(crate) fn advance(&mut self) -> bool {
+        if let Some(making) = self.making.as_mut() {
+            return making.advance();
+        }
+        let has_news = self.count(None);
+        if has_news {
+            // On to the next one at once: nothing else would wake the viewer for it.
+            self.count(None);
+        }
+        has_news
+    }
+
+    /// Where the answer about more pages comes from, and how long that may still take, in milliseconds; both below zero if none is
+    /// awaited.
+    pub(crate) fn awaited(&self) -> (std::os::fd::RawFd, i32) {
+        if let Some(making) = &self.making {
+            return (making.fd(), making.patience());
+        }
+        let counting = self.counting.as_ref().filter(|counting| counting.due().is_some());
+        let helper = self.helper.as_ref();
+        counting
+            .zip(helper)
+            .map_or((-1, -1), |(counting, helper)| (helper.fd(), counting.patience()))
+    }
+
+    /// Has the next chapter counted, and takes the answer once it is there, or waits for it until `by`. Whether anything has changed.
+    fn count(&mut self, by: Option<clock::Instant>) -> bool {
+        let Some(counting) = self.counting.as_ref().filter(|c| c.is_growing()) else {
+            return false;
+        };
+        let chapter = counting.next();
+        let Some(due) = counting.due() else {
+            let begun = self.helper().and_then(|helper| {
+                helper.begin(Request::Count { chapter }).map_err(|fault| fault.to_string())
+            });
+            let due = clock::after(self.spec.deadlines.render);
+            let Some(counting) = self.counting.as_mut() else { return false };
+            match begun {
+                Ok(()) => counting.asked(due),
+                // (One that cannot be started, or is gone before it was asked, is not this chapter's doing.)
+                Err(why) => {
+                    counting.stop(Some(why));
+                    self.lost();
+                }
+            }
+            return !self.is_growing();
+        };
+        let Some(helper) = self.helper.as_mut() else { return false };
+        let is_late = clock::remaining_ms(due).is_none();
+        let heard = helper.hear(by.map(|by| by.min(due)));
+        let fault = match heard {
+            Ok(None) if is_late => helper.kill(Fault::Deadline),
+            Ok(None) => return false,
+            Err(Fault::Deadline) if !is_late && by.is_some_and(|by| by < due) => return false,
+            Ok(Some(Reply::Failed { id, why: Failure::OutOfMemory })) if id == chapter => {
+                // What was read before may have left too little: a fresh one is asked, once.
+                if let Some(helper) = self.helper.take() {
+                    helper.quit();
+                }
+                self.is_replaced = true;
+                if self.counting.as_mut().is_some_and(Counting::retry) {
+                    return false;
+                }
+                self.lose_chapter("there is too little memory for this chapter".to_owned());
+                return true;
+            }
+            Ok(Some(reply)) => {
+                let is_right = self.counting.as_mut().is_some_and(|counting| counting.take(reply));
+                if is_right {
+                    return true;
+                }
+                helper.kill(Fault::Protocol(format!("{reply:?} for a count")))
+            }
+            Err(fault) => fault,
+        };
+        self.lost();
+        self.lose_chapter(fault.to_string());
+        true
+    }
+
+    /// The chapter that was to be counted cannot be: its one page says why.
+    fn lose_chapter(&mut self, why: String) {
+        if let Some(page) = self.counting.as_mut().map(Counting::lose) {
+            self.poison(page, why);
+        }
+    }
+
+    /// Waits for the answer about a chapter, if one is awaited: the helper answers one question at a time.
+    fn hear_count(&mut self) {
+        while let Some(due) = self.counting.as_ref().and_then(Counting::due) {
+            self.count(Some(due));
+        }
     }
 
     /// Has a program run until there are `pages`, or to its end if there never are, or until `by`.
@@ -364,7 +473,18 @@ impl Document {
         pages: usize,
         by: Option<clock::Instant>,
     ) -> Result<(), OpenError> {
-        let Some(making) = self.making.as_mut() else { return Ok(()) };
+        let Some(making) = self.making.as_mut() else {
+            let enough = u32::try_from(pages).unwrap_or(u32::MAX);
+            while self.is_growing() && self.pages() < enough {
+                let late = by.is_some_and(|by| clock::remaining_ms(by).is_none());
+                if late {
+                    break;
+                }
+                let due = self.counting.as_ref().and_then(Counting::due);
+                self.count(by.or(due));
+            }
+            return Ok(());
+        };
         making.want(pages);
         making.wait(by);
         if making.pages().is_empty() && !making.is_growing() {
@@ -376,12 +496,13 @@ impl Document {
 
     /// Why there are no more pages, if something went wrong.
     pub(crate) fn trouble(&self) -> Option<&str> {
-        self.making.as_ref().and_then(Making::trouble)
+        let made = self.making.as_ref().and_then(Making::trouble);
+        made.or_else(|| self.counting.as_ref().and_then(Counting::trouble))
     }
 
     /// Whether `page` may come yet: there is nothing to ask about it, and nothing wrong with it.
     fn is_to_come(&self, page: u32) -> bool {
-        self.making.is_some() && page >= self.pages()
+        (self.making.is_some() || self.is_growing()) && page >= self.pages()
     }
 
     /// The number of `page` in what the helper has: that is a document of one page, if pages are made.
@@ -410,7 +531,13 @@ impl Document {
         let Deadlines { ready, open, .. } = self.spec.deadlines;
         match started.and_then(|helper| helper.open(&[], ready, open)) {
             // What the page writer makes is a sound PDF of one page: anything else is not from there.
-            Ok(Started::Opened { helper, pages: 1, repaired: false, encrypted: false }) => {
+            Ok(Started::Opened {
+                helper,
+                pages: 1,
+                repaired: false,
+                encrypted: false,
+                grows: false,
+            }) => {
                 self.helper = Some(helper);
                 self.loaded = Some(page);
                 Ok(())
@@ -457,7 +584,11 @@ impl Document {
                     h.open(self.password.bytes(), d.ready, d.open)
                 });
             match started {
-                Ok(Started::Opened { mut helper, pages, .. }) if pages == self.pages => {
+                Ok(Started::Opened { mut helper, pages, grows, .. })
+                    if pages == self.counting.as_ref().map_or(self.pages, Counting::first)
+                        && grows == self.counting.is_some() =>
+                {
+                    self.tell_counts(&mut helper)?;
                     for &(line, shown) in &self.switched {
                         let by = clock::after(self.spec.deadlines.geometry);
                         let told = helper.ask(Request::Switch { line, shown }, by);
@@ -480,8 +611,29 @@ impl Document {
         self.helper.as_mut().ok_or_else(|| "no render helper".to_owned())
     }
 
+    /// Tells a helper that takes over what was counted before.
+    fn tell_counts(&mut self, helper: &mut Helper) -> Result<(), String> {
+        let Some(counting) = self.counting.as_mut() else { return Ok(()) };
+        counting.forget();
+        for (request, last) in counting.known() {
+            let by = clock::after(self.spec.deadlines.geometry);
+            match helper.ask(request, by) {
+                Ok(Reply::Counted { chapter, is_last, .. }) if chapter == last => {
+                    counting.told(is_last);
+                }
+                Ok(other) => {
+                    let fault = Fault::Protocol(format!("{other:?} for what was counted"));
+                    return Err(helper.kill(fault).to_string());
+                }
+                Err(fault) => return Err(fault.to_string()),
+            }
+        }
+        Ok(())
+    }
+
     /// Asks the helper, or ends it and says why.
     fn ask_of(&mut self, request: Request, by: Duration) -> Result<Reply, String> {
+        self.hear_count();
         let reply = self.helper()?.ask(request, clock::after(by));
         reply.map_err(|fault| {
             self.lost();
@@ -514,6 +666,7 @@ impl Document {
 
     /// Tells the helper what is to be found.
     fn tell_needle(&mut self) {
+        self.hear_count();
         for piece in Piece::all(&self.needle.clone(), MAX_NEEDLE) {
             let told = self
                 .helper()
@@ -538,6 +691,7 @@ impl Document {
         if self.is_to_come(page) {
             return Err("the program has not come to this page".to_owned());
         }
+        self.hear_count();
         if self.making.is_some() {
             self.load(page).inspect_err(|why| self.poison(page, why.clone()))?;
         } else if self.helper.is_none() {
@@ -614,7 +768,7 @@ impl Document {
                 Err(why) => return Err(why),
             };
             let title = self.text(len, |from| Request::Title { entry, from })?;
-            let place = place.filter(|p| p.page < self.pages);
+            let place = place.filter(|p| p.page < self.pages());
             entries.push(Entry {
                 depth: depth.min(MAX_DEPTH),
                 title: sanitize(&String::from_utf8_lossy(&title), MAX_TITLE),
@@ -676,7 +830,9 @@ impl Document {
             return FALLBACK_PAGE;
         }
         if self.is_to_come(page) {
-            return self.making.as_ref().map_or(FALLBACK_PAGE, Making::promised);
+            // (Pages that are counted are all of one size.)
+            let first = || self.sizes.get(&0).copied().unwrap_or(FALLBACK_PAGE);
+            return self.making.as_ref().map_or_else(first, Making::promised);
         }
         let at = self.within(page);
         let request = Request::Geometry { page: at };
@@ -705,7 +861,7 @@ impl Document {
         let request = Request::LinkAt { page, x_milli: milli(x), y_milli: milli(y) };
         match self.ask(page, request, self.spec.deadlines.geometry) {
             Ok(Reply::NoLink { page: p }) if p == page => None,
-            Ok(Reply::ToPage { page: p, to, top_milli, .. }) if p == page && to < self.pages => {
+            Ok(Reply::ToPage { page: p, to, top_milli, .. }) if p == page && to < self.pages() => {
                 Some(Link::Page { page: to, top: f64::from(top_milli) / 1000.0 })
             }
             Ok(Reply::ToAddress { page: p, link, len }) if p == page => {

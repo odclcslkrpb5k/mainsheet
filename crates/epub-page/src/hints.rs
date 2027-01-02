@@ -93,6 +93,10 @@ pub(crate) fn hints(tree: &Tree, node: NodeId, name: &str, cells: Cells, out: &m
             ]);
         }
     }
+    if name == "svg" && !tree.attributes(node).any(|(name, _)| matches!(name, "width" | "height")) {
+        // A drawing that does not say how large it is fills its room.
+        out.push(Set::Width(Written::Percent(100.0)));
+    }
     for (attribute, value) in tree.attributes(node) {
         let value = value.trim_ascii();
         let word = || value.to_ascii_lowercase();
@@ -181,7 +185,7 @@ fn align(name: &str, word: &str, out: &mut Vec<Set>) {
 
 fn sides(name: &str, is_width: bool, value: &str, out: &mut Vec<Set>) {
     let has = match name {
-        "table" | "td" | "th" | "img" | "object" | "video" => true,
+        "table" | "td" | "th" | "img" | "svg" | "object" | "video" => true,
         "hr" | "col" | "colgroup" => is_width,
         "tr" | "thead" | "tbody" | "tfoot" => !is_width,
         _ => false,

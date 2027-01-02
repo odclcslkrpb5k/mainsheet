@@ -7,7 +7,7 @@ mod common;
 use common::books::book;
 use common::{parts, styled};
 use mainsheet_css::{Meter, Px, Style};
-use mainsheet_epub_page::{Error, FontFiles, Fonts, Heights, Used};
+use mainsheet_epub_page::{Error, FontFiles, Fonts, Heights, KeptFonts, Used};
 use mainsheet_epub_syntax::{Book, Node};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ fn with_fonts<T>(
     all.extend(files.iter().map(|(name, data)| (format!("OEBPS/{name}"), data.clone())));
     let data = book(&all);
     let opened = Book::open(&data, &mut Meter::new(PLENTY)).map_err(Error::Part)?;
-    let files = FontFiles::read(&opened, &chapter, meter)?;
+    let files = FontFiles::read(&opened, &chapter, &mut KeptFonts::default(), meter)?;
     let is_body = |node| matches!(tree.get(node), Some(Node::Element(_, "body")));
     let inside = tree.nodes().skip_while(|&node| !is_body(node)).skip(1);
     let looks: Vec<Style> =

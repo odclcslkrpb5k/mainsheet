@@ -20,7 +20,6 @@
 
 mod brushes;
 mod colour;
-mod directory;
 mod fonts;
 mod paint;
 mod pictures;
@@ -67,6 +66,15 @@ pub enum Error {
     /// Its size, or what of it is asked for, is too large.
     TooLarge,
     OutOfMemory,
+}
+
+impl From<mainsheet_picture::Error> for Error {
+    fn from(why: mainsheet_picture::Error) -> Self {
+        match why {
+            mainsheet_picture::Error::Exhausted => Self::Exhausted,
+            mainsheet_picture::Error::OutOfMemory => Self::OutOfMemory,
+        }
+    }
 }
 
 impl fmt::Display for Error {

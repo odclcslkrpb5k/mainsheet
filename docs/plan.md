@@ -106,8 +106,13 @@ the installer prints the command.
 | `mainsheet-zip` | Zip files with one meaning only (`plan-xps.md` §5) | yes |
 | `mainsheet-xps-syntax` | The package of an XPS document, its markup checked against the schema, values | yes |
 | `mainsheet-xps-page` | Draws the pages of XPS, and reads their letters and links | yes |
+| `mainsheet-picture` | JPEG and PNG pictures of XPS and EPUB, in the colours of the screen | yes |
+| `mainsheet-epub-syntax` | The package of a book, its contents, and a chapter as a tree (`plan-epub.md`) | yes |
+| `mainsheet-css` | Style sheets, selectors, and which rule wins | yes |
+| `mainsheet-epub-page` | Lays chapters out, cuts them into pages, and paints them | the tree and the styles |
 | `mainsheet-text` | Letters and their places into words and lines, selecting, searching: for every format | letters and places |
 | `mainsheet-xps`, `mainsheet-xps-render` | The two XPS binaries | — |
+| `mainsheet-epub`, `mainsheet-epub-render` | The two EPUB binaries; not released yet | — |
 | `mainsheet-ask` | Asks for a document's password, for every format's viewer: the one program with a GUI toolkit | — |
 
 **Images (M5).** `mainsheet-pdf-interp` reads an image's samples, decode array, colour space

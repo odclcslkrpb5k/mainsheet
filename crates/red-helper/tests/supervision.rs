@@ -318,3 +318,39 @@ fn a_made_page_is_trusted_no_further_than_a_document() {
     );
     assert_eq!(lines.iter().filter(|l| l.contains("failed too often")).count(), 3, "{lines:?}");
 }
+
+/// The pages of five chapters of two pages each, counted one chapter after another.
+#[test]
+fn a_chapter_that_cannot_be_counted_costs_one_page() {
+    let lines = report("counts");
+    assert_eq!(lines.first().unwrap(), "open: 10 pages");
+    assert!(has(&lines, "summary: 10 ok, 0 failed, 0 poisoned, 0 not checked, 0 respawns"));
+    // The third chapter goes wrong in one way or another; its one page says so, and the chapters behind it are there.
+    for (mode, why, respawns) in [
+        ("counts-crash", "the render helper was stopped by its sandbox", 1),
+        ("counts-hang", "the render helper took too long", 1),
+        ("counts-another", "the render helper broke the protocol", 1),
+        ("counts-full", "there is too little memory for this chapter", 0),
+    ] {
+        let lines = report(mode);
+        assert_eq!(lines.first().unwrap(), "open: 9 pages", "{mode}: {lines:?}");
+        assert!(has(&lines, &format!("page 5: poisoned: {why}")), "{mode}: {lines:?}");
+        let rest = format!("8 ok, 0 failed, 1 poisoned, 0 not checked, {respawns} respawns");
+        assert!(has(&lines, &rest), "{mode}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_new_helper_is_told_what_was_counted() {
+    let lines = report("counts-crash-later");
+    assert!(has(&lines, "page 2: poisoned"), "{lines:?}");
+    assert!(has(&lines, "summary: 9 ok, 0 failed, 1 poisoned, 0 not checked, 1 respawns"));
+}
+
+#[test]
+fn counting_is_given_up_after_too_many_faults() {
+    let lines = report("counts-crash-always");
+    // Two pages of the first chapter, and one for each of the four that ended a helper.
+    assert_eq!(lines.first().unwrap(), "open: 6 pages");
+    assert!(has(&lines, "end: the render helper failed too often"), "{lines:?}");
+}

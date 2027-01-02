@@ -9,7 +9,7 @@ use crate::fonts::{FontFiles, Fonts};
 use crate::pages::{Page, Stand};
 use crate::paragraph::{Letters, edge, is_drawn};
 use crate::{Boxes, Inside, Picture, StyleId, Styled};
-use letters::Outlines;
+pub use letters::Outlines;
 use mainsheet_css::{BackgroundSize, Colour, Direction, Meter, Paint as Said, Px, Size, Style};
 use mainsheet_raster::{
     Brush, Budget, Clip, Exhausted, FillRule, Ink, Paint, Path, Pixmap, Point, Repeat, Rgb, Tiles,
@@ -28,7 +28,15 @@ pub struct Look {
 
 /// Where pictures come from: as they are decoded, for as long as they are kept.
 pub trait Pictures {
-    fn get(&mut self, picture: &Picture) -> Option<&mut mainsheet_raster::Picture>;
+    /// How many pixels across and down it has.
+    fn size(&mut self, picture: &Picture) -> Option<(u32, u32)>;
+
+    /// The picture, to be painted so many pixels wide and high: it may have fewer than [`Pictures::size`] says, if those are enough.
+    fn get(
+        &mut self,
+        picture: &Picture,
+        wanted: (u32, u32),
+    ) -> Option<&mut mainsheet_raster::Picture>;
 }
 
 /// Paints the pages of a chapter.
@@ -159,6 +167,18 @@ fn meant(said: Said, style: &Style) -> Colour {
 type Sides = [f64; 4];
 
 impl<'a> Painter<'a> {
+    /// Goes on with the outlines that another painter of the same chapter read.
+    #[must_use]
+    pub fn with(self, outlines: Outlines) -> Self {
+        Self { outlines, ..self }
+    }
+
+    /// The outlines it read, for the next page of the same chapter.
+    #[must_use]
+    pub fn into_outlines(self) -> Outlines {
+        self.outlines
+    }
+
     /// For the chapter of this flow, whose fonts these files are.
     #[must_use]
     pub fn new(flow: &'a Flow, boxes: &'a Boxes, styled: &'a Styled, files: &'a FontFiles) -> Self {
@@ -447,7 +467,8 @@ fn behind(
     onto: &mut Onto<'_>,
 ) -> Result<(), Exhausted> {
     let Some(address) = &style.background_image else { return Ok(()) };
-    let Some(picture) = onto.pictures.get(&Picture::Styled(address.clone())) else { return Ok(()) };
+    let picture = Picture::Styled(address.clone());
+    let Some(own) = onto.pictures.size(&picture) else { return Ok(()) };
     let border = |kind, width: Px| if is_drawn(kind) { width.pixels() * scale } else { 0.0 };
     // It stands by what is within the borders, and is seen behind them too.
     let (x, y) = (
@@ -456,8 +477,7 @@ fn behind(
     );
     let across = right - border(style.border_right_style, style.border_right_width) - x;
     let down = bottom - border(style.border_bottom_style, style.border_bottom_width) - y;
-    let (own_wide, own_high) = picture.size();
-    let (own_wide, own_high) = (f64::from(own_wide.max(1)), f64::from(own_high.max(1)));
+    let (own_wide, own_high) = (f64::from(own.0.max(1)), f64::from(own.1.max(1)));
     // What a size is of a length of the device's pixels.
     let of = |size: Size, whole: f64| {
         let whole = Px::new(whole / scale);
@@ -496,13 +516,35 @@ fn behind(
         return Ok(());
     }
     let repeat = if goes_across || goes_down { Repeat::Tile } else { Repeat::None };
-    let (viewbox, ctm) = ([0.0, 0.0, own_wide, own_high], Transform::IDENTITY);
+    let wanted = (whole_pixels(wide), whole_pixels(high));
+    let Some(picture) = onto.pictures.get(&picture, wanted) else { return Ok(()) };
+    let (viewbox, ctm) = (all_of(picture), Transform::IDENTITY);
     let tiles =
         Tiles::new(picture, viewbox, [x, y, wide, high], (repeat, false), &ctm, onto.budget)?;
     let path = rectangle(part);
     let within = Within::Fill { path: &path, ctm: &ctm, rule: FillRule::NonZero };
     let brush = (Brush::Tiles(&tiles), &ctm);
     paint_with(onto.pixmap, &within, brush, Ink::PLAIN, &onto.clip, onto.budget)
+}
+
+/// All of a picture, in its own pixels.
+fn all_of(picture: &mainsheet_raster::Picture) -> [f64; 4] {
+    let (width, height) = picture.size();
+    [0.0, 0.0, f64::from(width), f64::from(height)]
+}
+
+/// So many pixels, the last one counted whole.
+pub(crate) fn whole_pixels(length: f64) -> u32 {
+    /// Longer than any side of a page.
+    const MOST: f64 = 1e9;
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "held to what fits; what is no number is nothing"
+    )]
+    let pixels = length.ceil().clamp(0.0, MOST) as u32;
+    pixels
 }
 
 fn rectangle([left, top, right, bottom]: Sides) -> Path {
@@ -586,21 +628,25 @@ impl Onto<'_> {
         fill(self.pixmap, path, &place.to_device, FillRule::NonZero, &paint, self.budget)
     }
 
+    /// A picture in its place; a grey box where there is none to be had.
     fn picture(&mut self, picture: &Picture, sides: Sides, place: Place) -> Result<(), Exhausted> {
+        /// Light enough not to shout, and not to be taken for paper.
+        const GREY: Colour = Colour { red: 0xCC, green: 0xCC, blue: 0xCC, alpha: u8::MAX };
         let [left, top, right, bottom] = sides;
-        let Some(picture) = self.pictures.get(picture) else { return Ok(()) };
-        let (width, height) = picture.size();
-        if right <= left || bottom <= top || width == 0 || height == 0 {
+        if right <= left || bottom <= top {
             return Ok(());
         }
         let [left, top, right, bottom] = place.whole(sides);
         // (Nothing that is there vanishes.)
         let (wide, high) = ((right - left).max(1.0), (bottom - top).max(1.0));
+        let (path, ctm) = (rectangle([left, top, left + wide, top + high]), Transform::IDENTITY);
+        let Some(picture) = self.pictures.get(picture, (whole_pixels(wide), whole_pixels(high)))
+        else {
+            return self.fill(&path, Place { to_device: ctm, ..place }, GREY);
+        };
+        let how = (Repeat::None, false);
         let viewport = [left, top, wide, high];
-        let viewbox = [0.0, 0.0, f64::from(width), f64::from(height)];
-        let (how, ctm) = ((Repeat::None, false), Transform::IDENTITY);
-        let tiles = Tiles::new(picture, viewbox, viewport, how, &ctm, self.budget)?;
-        let path = rectangle([left, top, left + wide, top + high]);
+        let tiles = Tiles::new(picture, all_of(picture), viewport, how, &ctm, self.budget)?;
         let within = Within::Fill { path: &path, ctm: &ctm, rule: FillRule::NonZero };
         let brush = (Brush::Tiles(&tiles), &ctm);
         paint_with(self.pixmap, &within, brush, Ink::PLAIN, &self.clip, self.budget)

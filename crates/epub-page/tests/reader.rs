@@ -1,0 +1,168 @@
+//! Books read as the helper reads them: chapters laid out when they are asked for, and painted with their pictures.
+
+#![expect(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests: a failure is a panic")]
+
+#[expect(dead_code, reason = "not all of it is used here")]
+mod common;
+
+use common::books::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
+use mainsheet_epub_page::{Reader, Rendered, Trouble, Viewport};
+
+/// At 96 dots to the inch a page is so many pixels.
+const PAGE: (u32, u32) = (576, 864);
+const DPI: f64 = 96.0;
+
+/// A PNG of one colour.
+fn png(width: u32, height: u32, colour: [u8; 3]) -> Vec<u8> {
+    let crc = |data: &[u8]| {
+        !data.iter().fold(u32::MAX, |crc, byte| {
+            // (The polynomial of PNG, from its lowest bit on.)
+            (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+                if crc & 1 == 1 { 0xEDB8_8320 ^ (crc >> 1) } else { crc >> 1 }
+            })
+        })
+    };
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let said = [kind, data].concat();
+        let length = u32::try_from(data.len()).unwrap().to_be_bytes();
+        [&length[..], &said, &crc(&said).to_be_bytes()].concat()
+    };
+    // Eight bits a sample, three samples a pixel; no filter and no interlacing.
+    let head = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 2, 0, 0, 0]].concat();
+    let row = [&[0][..], &colour.repeat(usize::try_from(width).unwrap())].concat();
+    let rows = row.repeat(usize::try_from(height).unwrap());
+    let packed = miniz_oxide::deflate::compress_to_vec_zlib(&rows, 6);
+    let chunks = [chunk(b"IHDR", &head), chunk(b"IDAT", &packed), chunk(b"IEND", &[])];
+    [&b"\x89PNG\r\n\x1a\n"[..], &chunks.concat()].concat()
+}
+
+const RED: [u8; 3] = [200, 0, 0];
+
+/// A book whose chapters have these bodies, with a picture `r.png` of so many pixels.
+fn made(bodies: &[&str], picture: (u32, u32)) -> Vec<u8> {
+    let (mut items, mut order) = (item("r", "r.png", ""), String::new());
+    let mut parts: Parts = vec![
+        (CONTAINER.into(), container(&root(PACKAGE)).into()),
+        ("OEBPS/r.png".into(), png(picture.0, picture.1, RED)),
+    ];
+    for (number, body) in bodies.iter().enumerate() {
+        let name = format!("c{number}.xhtml");
+        items += &item(&format!("c{number}"), &name, "");
+        order = format!("{order}<itemref idref=\"c{number}\"/>");
+        let chapter =
+            format!("<html xmlns='http://www.w3.org/1999/xhtml'><head/><body>{body}</body></html>");
+        parts.push((format!("OEBPS/{name}"), chapter.into()));
+    }
+    parts.insert(
+        1,
+        (PACKAGE.into(), package("", &items, &format!("<spine>{order}</spine>")).into()),
+    );
+    book(&parts)
+}
+
+fn shown(reader: &Reader<'_>, chapter: usize, page: u32) -> Rendered {
+    let viewport = Viewport { x: 0, y: 0, width: PAGE.0, height: PAGE.1 };
+    reader.render((chapter, page), DPI, viewport).unwrap()
+}
+
+/// How many pixels of a page have a colour.
+fn count(rendered: &Rendered, colour: [u8; 3]) -> usize {
+    rendered.pixmap.data().as_chunks::<3>().0.iter().filter(|pixel| **pixel == colour).count()
+}
+
+#[test]
+fn pictures_are_shown_wherever_they_are_named() {
+    let drawing = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'
+        width='100%' height='100%' viewBox='0 0 30 40'><title>t</title><image width='30' height='40' xlink:href='r.png'/></svg>";
+    let behind = "<div style='background: url(r.png) no-repeat; height: 100px'></div>";
+    let data = made(&["<p><img src='r.png'/></p>", drawing, behind], (30, 40));
+    let reader = Reader::open(&data).unwrap();
+    assert_eq!(count(&shown(&reader, 0, 0), RED), 30 * 40);
+    // As large as the page's width of 432 pixels lets it be, and its own sides to each other.
+    assert_eq!(count(&shown(&reader, 1, 0), RED), 432 * 576);
+    assert_eq!(count(&shown(&reader, 2, 0), RED), 30 * 40);
+    assert!(!shown(&reader, 2, 0).features.has_lost_pictures);
+}
+
+#[test]
+fn a_picture_that_is_not_there_is_told() {
+    let gone = "<img src='gone.png' style='width: 50px; height: 20px'/>";
+    let data = made(&[gone, "<p>a</p>"], (1, 1));
+    let reader = Reader::open(&data).unwrap();
+    let seen = shown(&reader, 0, 0);
+    assert!(seen.features.has_lost_pictures);
+    assert_eq!(count(&seen, [0xCC; 3]), 50 * 20);
+    assert!(!shown(&reader, 1, 0).features.has_lost_pictures);
+}
+
+#[test]
+fn a_picture_in_a_line_leaves_room_for_the_letters() {
+    let data = made(&["<p><img src='r.png'/></p>", ""], (20, 2000));
+    let reader = Reader::open(&data).unwrap();
+    assert_eq!(reader.pages(0), Ok(1));
+    let seen = shown(&reader, 0, 0);
+    assert!(!seen.features.is_cut && count(&seen, RED) > 0);
+    // An empty chapter has an empty page.
+    assert_eq!(reader.pages(1), Ok(1));
+    assert_eq!(count(&shown(&reader, 1, 0), [255; 3]), 576 * 864);
+}
+
+#[test]
+fn a_chapter_has_the_same_pages_however_it_is_reached() {
+    let text = "<p>Words that fill a line, and some more.</p>".repeat(150);
+    let bodies = [&*text, "<p>a</p>", "<p>b</p>", &text];
+    let data = made(&bodies, (1, 1));
+    let forward = Reader::open(&data).unwrap();
+    let counts: Vec<u32> = (0..4).map(|chapter| forward.pages(chapter).unwrap()).collect();
+    assert!(counts[0] > 3 && counts[0] == counts[3] && counts[1] == 1, "{counts:?}");
+    let back = Reader::open(&data).unwrap();
+    let last = shown(&back, 3, 2);
+    assert!(last.pixmap.data() == shown(&forward, 0, 2).pixmap.data());
+    let found: Vec<u32> = (0..4).rev().map(|chapter| back.pages(chapter).unwrap()).collect();
+    assert_eq!(found.into_iter().rev().collect::<Vec<_>>(), counts);
+    // Painted once more, and a part of it.
+    let part = Viewport { x: 72, y: 72, width: 100, height: 50 };
+    let part = back.render((3, 2), DPI, part).unwrap();
+    let whole = shown(&back, 3, 2);
+    let row = |rendered: &Rendered, width: usize, x: usize, y: usize| {
+        let start = (y * width + x) * 3;
+        rendered.pixmap.data()[start..start + 300].to_vec()
+    };
+    assert!((0..50).all(|y| row(&part, 100, 0, y) == row(&whole, 576, 72, 72 + y)));
+}
+
+#[test]
+fn what_is_not_there_is_not_shown() {
+    let data = made(&["<p>a</p>"], (1, 1));
+    let reader = Reader::open(&data).unwrap();
+    let viewport = Viewport { x: 0, y: 0, width: 10, height: 10 };
+    let why = |place, viewport| reader.render(place, DPI, viewport).unwrap_err();
+    assert_eq!(why((0, 1), viewport), Trouble::NoSuchPage);
+    assert_eq!(why((1, 0), viewport), Trouble::NoSuchPage);
+    assert_eq!(reader.pages(1), Err(Trouble::NoSuchPage));
+    let huge = Viewport { width: 100_000, height: 100_000, ..viewport };
+    assert_eq!(why((0, 0), huge), Trouble::TooLarge);
+}
+
+/// What a chapter is charged for its fonts and pictures is the same whether another chapter had them before.
+#[test]
+fn what_was_read_before_is_charged_again() {
+    use mainsheet_css::Meter;
+    use mainsheet_epub_page::{FontFiles, KeptFonts};
+    let font = include_bytes!("../../../fonts/liberation/LiberationMono-Regular.ttf");
+    let head = "<style>@font-face { font-family: A; src: url(a) } p { font-family: A }</style>";
+    let mut parts = common::parts(head, "<p/>", &[]);
+    parts.push(("OEBPS/a".into(), font.to_vec()));
+    let plenty = &mut Meter::new(1 << 40);
+    let (_, looks) = common::styled_with(&parts, plenty).unwrap();
+    let data = book(&parts);
+    let opened = mainsheet_epub_syntax::Book::open(&data, plenty).unwrap();
+    let mut kept = KeptFonts::default();
+    let mut read = || {
+        let mut meter = Meter::new(1 << 40);
+        FontFiles::read(&opened, &looks, &mut kept, &mut meter).unwrap();
+        meter.used()
+    };
+    let (first, second) = (read(), read());
+    assert!(first == second && first > 100_000, "{first} {second}");
+}

@@ -24,10 +24,14 @@ mod hints;
 mod pages;
 mod paint;
 mod paragraph;
+mod reader;
 mod sheets;
+mod shelf;
 mod styled;
 
 use std::fmt;
+
+pub use mainsheet_epub_syntax::{Error as SyntaxError, ZipError};
 
 pub use boxes::{Block, BoxId, Boxes, Cell, Group, Inside, Item, Picture, Row, Table};
 pub use ends::line_ends;
@@ -35,9 +39,10 @@ pub use flow::{
     Area, Down, Flow, Fragment, FragmentId, Head, Line, Mark, PictureSize, Placed, Room, Shift,
     Span, Stretch,
 };
-pub use fonts::{FontFiles, FontId, Fonts, FontsId, Heights, Used};
+pub use fonts::{FontFiles, FontId, Fonts, FontsId, Heights, KeptFonts, Used};
 pub use pages::{Cuts, Page};
-pub use paint::{Look, Painter, Pictures};
+pub use paint::{Look, Outlines, Painter, Pictures};
+pub use reader::{Features, Reader, Rendered, Trouble, Viewport};
 pub use styled::{Looks, StyleId, Styled};
 
 /// Why a chapter cannot be laid out. A placeholder stands in its place.

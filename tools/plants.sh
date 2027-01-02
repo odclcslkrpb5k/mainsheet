@@ -797,11 +797,11 @@ plant_runner_waited_for_ever() {
 }
 plant_made_page_of_any_kind() {
   # A page that is not one sound page is shown all the same.
-  sed -i 's/pages: 1, repaired: false, encrypted: false })/.. }) if self.pages < u32::MAX/' crates/viewer/src/document.rs
+  sed -i '/^            Ok(Started::Opened {$/,/^            }) => {$/c\            Ok(Started::Opened { helper, .. }) if self.pages < u32::MAX => {' crates/viewer/src/document.rs
 }
 plant_program_run_to_its_end_at_once() {
   # Not one page ahead, but all of them: what nobody looks at is made too.
-  sed -i 's/^        making\.want(if all { usize::MAX } else { page\.max(awaited)\.saturating_add(2) });$/        making.want(if all || page.max(awaited) < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
+  sed -i 's/^        self\.doc\.want(if all { usize::MAX } else { page\.max(awaited)\.saturating_add(2) });$/        self.doc.want(if all || page.max(awaited) < usize::MAX { usize::MAX } else { 0 });/' crates/viewer/src/desk.rs
 }
 plant_eps_box_not_believed() {
   sed -i 's/^    found\.is_eps = lines\.next()\.is_some_and(/    found.is_eps = lines.next().is_none_or(/' crates/ps-run/src/comments.rs
@@ -993,12 +993,12 @@ plant_xps_shows_half_a_page() {
 }
 plant_picture_of_another_kind_is_taken() {
   # A picture is what its bytes say, whatever the package says: two readers could see two.
-  sed -i 's/if kind == Kind::Jpeg \&\& data\.starts_with(JPEG) {/if data.starts_with(JPEG) {/' crates/xps-page/src/pictures.rs
-  sed -i 's/} else if kind == Kind::Png \&\& data\.starts_with(PNG) {/} else if data.starts_with(PNG) {/' crates/xps-page/src/pictures.rs
+  sed -i 's/if kind == Kind::Jpeg \&\& is_jpeg(\&data) {/if is_jpeg(\&data) {/' crates/xps-page/src/pictures.rs
+  sed -i 's/} else if kind == Kind::Png \&\& is_png(\&data) {/} else if is_png(\&data) {/' crates/xps-page/src/pictures.rs
 }
 plant_picture_past_the_first_directory() {
   # Of a TIFF file whose first picture says that it is a small copy, the next is shown.
-  sed -i 's/^        \*next = \[0; 4\];$/        *next = u32::from_le_bytes(*next).to_le_bytes();/' crates/xps-page/src/directory.rs
+  sed -i 's/^        \*next = \[0; 4\];$/        *next = u32::from_le_bytes(*next).to_le_bytes();/' crates/picture/src/directory.rs
 }
 plant_picture_stays_small() {
   # A photo first seen small is not decoded again when it is seen large.
@@ -1006,11 +1006,11 @@ plant_picture_stays_small() {
 }
 plant_picture_takes_the_profile_within() {
   # The profile beside a picture does not go before the one within.
-  sed -i 's/if let (false, Some(profile)) = (is_done, decoded\.profile\.take()) {/if let (_, Some(profile)) = (is_done, decoded.profile.take()) {/' crates/xps-page/src/pictures.rs
+  sed -i 's/^    if is_done {$/    if is_done \&\& is_off_colour {/' crates/xps-page/src/pictures.rs
 }
 plant_picture_decoding_is_free() {
   # What decoding a PNG took is not charged.
-  sed -i '/let image = paranoid_png::decode_metered/{n;s/budget\.spend(work)?;/budget.spend(work.min(1))?;/}' crates/xps-page/src/pictures.rs
+  sed -i '/let image = paranoid_png::decode_metered/{n;s/budget\.spend(work)?;/budget.spend(work.min(1))?;/}' crates/picture/src/lib.rs
 }
 plant_picture_rows_begin_a_pixel_late() {
   # Pictures that stand upright are laid on the page half a pixel off.
@@ -1328,4 +1328,29 @@ plant_paint_ground_forgotten() {
 }
 plant_paint_shifts_do_not_end() {
   sed -i 's/^        if let Some(end) = all\.get_mut(range\.end) {$/        if let Some(end) = all.get_mut(range.end).filter(|_| range.start > range.end) {/' crates/epub-page/src/paint.rs
+}
+plant_reader_known_fonts_are_free() {
+  sed -i 's/^            spend(meter, known\.cost)?;$/            spend(meter, known.cost.min(1))?;/' crates/epub-page/src/fonts.rs
+}
+plant_reader_lost_pictures_untold() {
+  sed -i 's/^            self\.is_missing = true;$/            self.is_missing |= self.is_out_of_memory;/' crates/epub-page/src/shelf.rs
+}
+plant_reader_empty_chapter_has_no_page() {
+  sed -i 's/^        if pages\.is_empty() {$/        if pages.is_empty() \&\& is_cut {/' crates/epub-page/src/reader.rs
+}
+plant_reader_picture_over_the_page() {
+  sed -i 's/less(held, below\.max(Px::default()))/less(held, below.min(Px::default()))/' crates/epub-page/src/flow/lines.rs
+}
+plant_count_lost_chapter_untold() {
+  # A chapter that cannot be counted leaves a page that does not say so.
+  sed -i 's/^        if let Some(page) = self\.counting\.as_mut()\.map(Counting::lose) {$/        if let Some(page @ ..=0) = self.counting.as_mut().map(Counting::lose) {/' crates/viewer/src/document.rs
+}
+plant_count_new_helper_untold() {
+  sed -i 's/^        rest\.chunks(KNOWN)\.zip(firsts)\.map(tell)\.collect()$/        rest.chunks(KNOWN).zip(firsts).map(tell).take(rest.len() \/ 99).collect()/' crates/viewer/src/counting.rs
+}
+plant_count_any_answer_taken() {
+  sed -i 's/^        if self\.due\.take()\.is_none() || chapter != self\.next() {$/        if self.due.take().is_none() || chapter == u32::MAX {/' crates/viewer/src/counting.rs
+}
+plant_ipc_counts_unbounded() {
+  sed -i 's/^                if !(1\.\.=MAX_CHAPTER_PAGES)\.contains(\&w1) || w2 > 1 {$/                if w1 == 0 || w2 > 1 {/' crates/ipc/src/lib.rs
 }

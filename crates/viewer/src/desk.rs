@@ -243,17 +243,17 @@ impl Desk<'_> {
     pub(crate) fn advance(&mut self, todo: &mut Todo) {
         let page = usize::try_from(self.view.page()).unwrap_or(usize::MAX);
         let all = self.to_end || self.finder.as_ref().is_some_and(Finder::is_searching);
-        let Some(making) = self.doc.making() else { return };
         // The one that shows, and the one after it.
         let awaited = self.awaited.map_or(0, |page| usize::try_from(page).unwrap_or(usize::MAX));
-        making.want(if all { usize::MAX } else { page.max(awaited).saturating_add(2) });
-        if !making.advance() {
+        self.doc.want(if all { usize::MAX } else { page.max(awaited).saturating_add(2) });
+        if !self.doc.advance() {
             return;
         }
         let was_missing =
             page >= usize::try_from(self.view.pages()).unwrap_or(0) || self.note == NOT_YET;
         self.view.set_pages(self.doc.pages());
-        if self.to_end {
+        // (Counting is soon done: there is no need to show the last page of each chapter on the way.)
+        if self.to_end && (self.doc.is_made() || !self.doc.is_growing()) {
             let size = self.doc.size(self.view.page());
             self.view.act(Action::LastPage, size);
         }
@@ -390,7 +390,7 @@ impl Desk<'_> {
         let layers = self.layers.as_ref().map_or(-1, Layers::fd);
         // One that has pages to make is heard too, and has to answer in time.
         let growing = self.doc.is_growing();
-        let (made, slice) = self.doc.making().map_or((-1, -1), |m| (m.fd(), m.patience()));
+        let (made, slice) = self.doc.awaited();
         let mut fds = [display.fd(), contents, finder, layers, made].map(|fd| PollFd {
             fd,
             events: POLLIN,

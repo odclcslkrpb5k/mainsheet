@@ -25,7 +25,7 @@ const BOLDER: f64 = 1.0 / 24.0;
 
 /// The outlines of glyphs, each read once. `None` for one that cannot be.
 #[derive(Debug, Default)]
-pub(super) struct Outlines(BTreeMap<(FontId, u16), Option<Rc<Path>>>);
+pub struct Outlines(BTreeMap<(FontId, u16), Option<Rc<Path>>>);
 
 /// Where lines at letters go: how far above where the letters stand, and how thick.
 #[derive(Debug, Clone, Copy)]

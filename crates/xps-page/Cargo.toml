@@ -14,11 +14,11 @@ test = false
 [dependencies]
 mainsheet-color.workspace = true
 mainsheet-font.workspace = true
+mainsheet-picture.workspace = true
 mainsheet-raster.workspace = true
 mainsheet-text.workspace = true
 mainsheet-xps-syntax.workspace = true
 paranoid-jpeg.workspace = true
-paranoid-pixels.workspace = true
 paranoid-png.workspace = true
 paranoid-tiff.workspace = true
 

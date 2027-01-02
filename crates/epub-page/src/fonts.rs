@@ -17,6 +17,8 @@ use std::rc::Rc;
 const MAX_FONT: usize = 32 << 20;
 /// The most bytes of all fonts of a chapter. What comes after has none.
 const MAX_ALL: usize = 64 << 20;
+/// The most bytes of fonts that are kept from chapter to chapter. Beyond it all are let go.
+const MAX_KEPT: usize = 2 * MAX_ALL;
 /// How many fonts of its own a chapter may use. The most seen is 12.
 const MAX_FONTS: usize = 256;
 /// Units of work for a byte of a font: its tables are found, and one pass is made over the characters it has.
@@ -26,10 +28,52 @@ const NAME_WORK: u64 = 400;
 /// From this weight on letters are bold, and a font that is lighter than this is made so.
 const BOLD: u16 = 600;
 
+/// The fonts of a book that were unpacked for one chapter, kept for the next: most books have the same in all. What a chapter is charged does not
+/// depend on it, or the same chapter could end elsewhere by another way of coming to it.
+#[derive(Debug, Default)]
+pub struct KeptFonts {
+    known: BTreeMap<PartId, Known>,
+    bytes: usize,
+}
+
+/// What was made of a part, and what that cost.
+#[derive(Debug)]
+struct Known {
+    /// `None` for one that is no font.
+    data: Option<Rc<Vec<u8>>>,
+    cost: u64,
+}
+
+impl KeptFonts {
+    /// The font in a part, unpacked; `None` if there is none that can be read.
+    fn get(
+        &mut self,
+        book: &Book<'_>,
+        part: PartId,
+        meter: &mut Meter,
+    ) -> Result<Option<Rc<Vec<u8>>>, Error> {
+        if let Some(known) = self.known.get(&part) {
+            spend(meter, known.cost)?;
+            return Ok(known.data.clone());
+        }
+        let before = meter.used();
+        let data = font(book, part, meter)?.map(Rc::new);
+        let cost = meter.used().saturating_sub(before);
+        let len = data.as_ref().map_or(0, |data| data.len());
+        if self.bytes.saturating_add(len) > MAX_KEPT {
+            self.known.clear();
+            self.bytes = 0;
+        }
+        self.bytes = self.bytes.saturating_add(len);
+        self.known.insert(part, Known { data: data.clone(), cost });
+        Ok(data)
+    }
+}
+
 /// The files of a chapter's own fonts.
 #[derive(Debug, Default)]
 pub struct FontFiles {
-    files: Vec<Vec<u8>>,
+    files: Vec<Rc<Vec<u8>>>,
     /// What is said of each, and which file it is.
     own: Vec<(FontFace, usize)>,
 }
@@ -40,7 +84,12 @@ impl FontFiles {
     ///
     /// # Errors
     /// When the work is used up, or the memory.
-    pub fn read(book: &Book<'_>, styled: &Styled, meter: &mut Meter) -> Result<Self, Error> {
+    pub fn read(
+        book: &Book<'_>,
+        styled: &Styled,
+        kept: &mut KeptFonts,
+        meter: &mut Meter,
+    ) -> Result<Self, Error> {
         let mut all = Self::default();
         if styled.fonts().is_empty() {
             return Ok(all);
@@ -60,7 +109,7 @@ impl FontFiles {
                 let file = if let Some(&file) = read.get(&part) {
                     file
                 } else {
-                    let data = font(book, part, room, meter)?;
+                    let data = kept.get(book, part, meter)?.filter(|data| data.len() <= room);
                     let file = data.is_some().then_some(all.files.len());
                     if let Some(data) = data {
                         room = room.saturating_sub(data.len());
@@ -103,22 +152,16 @@ fn key(name: &str) -> String {
     name.to_lowercase()
 }
 
-/// The font in a part, unpacked. `None` if there is none that can be read, or no room for it.
-fn font(
-    book: &Book<'_>,
-    part: PartId,
-    room: usize,
-    meter: &mut Meter,
-) -> Result<Option<Vec<u8>>, Error> {
+/// The font in a part, unpacked. `None` if there is none that can be read.
+fn font(book: &Book<'_>, part: PartId, meter: &mut Meter) -> Result<Option<Vec<u8>>, Error> {
     use mainsheet_epub_syntax::Error as Wrong;
-    let most = room.min(MAX_FONT);
-    let data = match book.read(part, most, meter) {
+    let data = match book.read(part, MAX_FONT, meter) {
         Ok(data) => data,
         Err(why @ (Wrong::WorkLimit | Wrong::OutOfMemory)) => return Err(Error::Part(why)),
         Err(_) => return Ok(None),
     };
     let data = if paranoid_woff::is_packed(&data) {
-        let limits = paranoid_woff::Limits { max_bytes: most, max_work: meter.left() };
+        let limits = paranoid_woff::Limits { max_bytes: MAX_FONT, max_work: meter.left() };
         let mut work = 0;
         let unpacked = paranoid_woff::unpack(&data, limits, &mut work);
         spend(meter, work.min(meter.left()))?;
@@ -193,7 +236,7 @@ impl<'f> Fonts<'f> {
         let read = || {
             let own = || {
                 let own = self.files.own.get(font.0.checked_sub(STANDING.len())?)?;
-                self.files.files.get(own.1).map(Vec::as_slice)
+                self.files.files.get(own.1).map(|data| data.as_slice())
             };
             let data = STANDING.get(font.0).copied().or_else(own)?;
             let mut face = Face::parse(data, 0).ok()?;

@@ -143,9 +143,14 @@ impl Making<'_, '_> {
         }
         self.settle(at, out)?;
         let mut atoms = BTreeMap::new();
+        // (A picture as high as the page leaves the room below the letters of its line free.)
+        let (held, below) = (self.held, self.strut(own)?.1);
         for (number, unit) in paragraph.units.iter_mut().enumerate() {
             if let Kind::Atom(id) = unit.kind {
-                let own = self.own(id, room.1)?;
+                self.held = held.map(|held| less(held, below.max(Px::default())));
+                let own = self.own(id, room.1);
+                self.held = held;
+                let own = own?;
                 unit.wide = fine(own.width);
                 atoms.insert(number, own);
             }

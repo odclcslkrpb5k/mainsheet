@@ -128,6 +128,7 @@ impl Session<'_> {
             pages: u32::try_from(self.pages.len()).unwrap_or(u32::MAX),
             repaired: self.doc.was_repaired(),
             encrypted: self.doc.is_encrypted(),
+            grows: false,
         }
     }
 
@@ -176,6 +177,10 @@ impl Session<'_> {
             Request::Title { entry, from } => Some(self.title(entry, from)),
             Request::Layer { line } => Some(self.layer(line)),
             Request::LayerName { line, from } => Some(self.layer_name(line, from)),
+            // (All pages are known from the beginning.)
+            Request::Count { chapter } | Request::Known { first: chapter, .. } => {
+                Some(Reply::Failed { id: chapter, why: Failure::BadRequest })
+            }
             Request::Switch { line, shown } => {
                 self.switch(line, shown);
                 Some(self.layer(line))

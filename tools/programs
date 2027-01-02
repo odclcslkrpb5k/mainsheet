@@ -4,9 +4,11 @@
 #
 #   tools/programs trusted    those that face the user: the viewers, and the one that asks for a password
 #   tools/programs confined   those that face the document; built as static musl (docs/plan.md §7)
+#   tools/programs coming     confined ones that are not in a release yet: the gate builds them so too, and checks them
 set -euo pipefail
 case ${1:-} in
   trusted) printf '%s\n' mainsheet-pdf mainsheet-ps mainsheet-xps mainsheet-ask ;;
   confined) printf '%s\n' mainsheet-pdf-render mainsheet-ps-run mainsheet-xps-render ;;
-  *) printf 'usage: tools/programs trusted|confined\n' >&2; exit 2 ;;
+  coming) printf '%s\n' mainsheet-epub-render ;;
+  *) printf 'usage: tools/programs trusted|confined|coming\n' >&2; exit 2 ;;
 esac

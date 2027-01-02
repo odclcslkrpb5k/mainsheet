@@ -40,7 +40,7 @@ text_files() {
 # and no NUL; so are the fuzz seeds, which are arbitrary bytes.
 hidden_characters() {
   rust-checks hidden-chars --binary '*.ttf' --binary '*.otf' --binary '*.cff' --binary '*.pfb' --binary '*.jpg' --binary '*.jbig2' --binary '*.bmp' --binary '*.jp2' --binary '*.jpf' --binary '*.rgba' --binary '*.rgb' \
-    --binary '*.la' --binary '*.xps' --binary '*.cmyk' --binary fonts/cmaps/cmaps.bin ':!*.pdf' ':!fuzz/seeds'
+    --binary '*.la' --binary '*.xps' --binary '*.epub' --binary '*.cmyk' --binary fonts/cmaps/cmaps.bin ':!*.pdf' ':!fuzz/seeds'
 }
 
 # SH-12: no shaped secrets in what would be pushed: cloud and GitHub tokens, Slack and OpenAI-style
@@ -128,7 +128,7 @@ release_build() {
   cargo build --release --locked --workspace --exclude mainsheet-lint-canary
   # The confined programs ship as static musl (docs/plan.md §7).
   local confined
-  mapfile -t confined < <(tools/programs confined)
+  mapfile -t confined < <(tools/programs confined && tools/programs coming)
   cargo build --release --locked --target x86_64-unknown-linux-musl "${confined[@]/#/--package=}"
 }
 

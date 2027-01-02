@@ -6,7 +6,8 @@
 use libfuzzer_sys::fuzz_target;
 use mainsheet_css::{Base, Meter, Px, Rules};
 use mainsheet_epub_page::{
-    Boxes, Cuts, Flow, FontFiles, Fragment, Look, Page, Painter, Picture, Pictures, Room, Styled,
+    Boxes, Cuts, Flow, FontFiles, Fragment, KeptFonts, Look, Page, Painter, Picture, Pictures,
+    Room, Styled,
 };
 use mainsheet_epub_syntax::{Book, MAX_CHAPTER, Tree};
 use mainsheet_raster::{Budget, Pixmap, Rgb, Samples};
@@ -159,7 +160,15 @@ impl One {
 }
 
 impl Pictures for One {
-    fn get(&mut self, _picture: &Picture) -> Option<&mut mainsheet_raster::Picture> {
+    fn size(&mut self, _picture: &Picture) -> Option<(u32, u32)> {
+        Some(self.0.size())
+    }
+
+    fn get(
+        &mut self,
+        _picture: &Picture,
+        _wanted: (u32, u32),
+    ) -> Option<&mut mainsheet_raster::Picture> {
         Some(&mut self.0)
     }
 }
@@ -197,7 +206,9 @@ fuzz_target!(|data: &[u8]| {
     let styled = OWN.with(|own| Styled::new((&book, part), &tree, (own, base), &mut meter));
     let Ok(styled) = styled else { return };
     let Ok(boxes) = Boxes::new(&tree, &styled, &mut meter) else { return };
-    let Ok(files) = FontFiles::read(&book, &styled, &mut meter) else { return };
+    let Ok(files) = FontFiles::read(&book, &styled, &mut KeptFonts::default(), &mut meter) else {
+        return;
+    };
     let picture = |_: &Picture| Some((Px::from_whole(300), Px::from_whole(90)));
     let room = Room { width: PAGE.0, height: PAGE.1, is_held: true };
     let lay = || {

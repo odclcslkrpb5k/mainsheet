@@ -166,6 +166,14 @@ impl Boxes {
         Ok(Self { all: boxes, text, root, ground, has_formulas })
     }
 
+    /// All pictures that stand in boxes.
+    pub(crate) fn pictures(&self) -> impl Iterator<Item = &Picture> {
+        self.all.iter().filter_map(|block| match &block.inside {
+            Inside::Picture(picture) => Some(picture),
+            Inside::Lines(_) | Inside::Blocks(_) | Inside::Table(_) => None,
+        })
+    }
+
     /// The style whose background is that of all the page.
     #[must_use]
     pub fn ground(&self) -> StyleId {

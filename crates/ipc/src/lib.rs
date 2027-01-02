@@ -88,6 +88,15 @@ pub const MAX_BOXES: usize = 4096;
 /// Places found on one page, at most.
 pub const MAX_FOUND: usize = 1 << 14;
 
+/// The most pages of one chapter, in a document whose pages are counted a chapter at a time.
+pub const MAX_CHAPTER_PAGES: u32 = 10_000;
+
+/// Chapters whose pages one [`Request::Known`] tells.
+pub const KNOWN: usize = 6;
+
+/// What [`Request::Known`] says of a chapter that ended a helper: it has one page, which cannot be shown.
+pub const LOST: u32 = u32::MAX;
+
 /// Bytes of text in one frame, after the word that says how many of them count.
 const PIECE_BYTES: usize = FRAME - 8;
 
@@ -194,6 +203,11 @@ pub enum Request {
     Box { index: u32 },
     /// Its text, from byte `from` on.
     Selected { from: u32 },
+    /// How many pages chapter `chapter` has, in a document that says at first how many only the first has: one after another.
+    Count { chapter: u32 },
+    /// What another helper counted before: the pages of chapter `first` and of those behind it. 0 stands behind the last, [`LOST`] for one
+    /// that is not to be read. It is answered as `Count` is, for the last of them.
+    Known { first: u32, pages: [u32; KNOWN] },
     /// Exit.
     Quit,
 }
@@ -307,8 +321,8 @@ impl LayerState {
 pub enum Reply {
     /// Locked down; `fds` has bit n set for each open descriptor n below 32.
     Ready { fds: u32 },
-    /// The document opened.
-    Opened { pages: u32, repaired: bool, encrypted: bool },
+    /// The document opened. If it `grows`, these are the pages of its first chapter, and there are others to be counted.
+    Opened { pages: u32, repaired: bool, encrypted: bool, grows: bool },
     /// The document could not be opened.
     Refused(Refusal),
     /// A page's size as shown, in thousandths of a point.
@@ -342,6 +356,8 @@ pub enum Reply {
     Found { page: u32, count: u32 },
     /// Box `index`: its top left and its bottom right.
     Box { index: u32, from: Spot, to: Spot },
+    /// Chapter `chapter` has `pages` pages, 1 to [`MAX_CHAPTER_PAGES`]; and whether it is the last.
+    Counted { chapter: u32, pages: u32, is_last: bool },
     /// A piece of an address, a title or a selection.
     Text(Piece),
     /// Request `id` (a render) or the request about page `id` failed.
@@ -351,7 +367,7 @@ pub enum Reply {
 /// What a page may use that is not drawn yet, by bit number in [`Reply::Rendered`]'s
 /// `features`. The helper maps the interpreter's names onto these; a test there checks that
 /// every name the interpreter has appears here.
-pub const FEATURES: [&str; 11] = [
+pub const FEATURES: [&str; 13] = [
     "text",
     "image",
     "inline-image",
@@ -363,6 +379,8 @@ pub const FEATURES: [&str; 11] = [
     "font-missing",
     "jpeg-xr",
     "image-missing",
+    "text-missing",
+    "formulas",
 ];
 
 /// The bit for feature `name`, if it is one of [`FEATURES`].
@@ -454,6 +472,8 @@ const SELECTED: u8 = 15;
 const LAYER_AT: u8 = 16;
 const LAYER_NAME: u8 = 17;
 const SWITCH: u8 = 18;
+const COUNT: u8 = 19;
+const KNOWN_PAGES: u8 = 20;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -474,10 +494,12 @@ const FOUND: u8 = 15;
 const BOX_REPLY: u8 = 16;
 const LAYER_REPLY: u8 = 17;
 const NO_LAYER: u8 = 18;
+const COUNTED: u8 = 19;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
 const ENCRYPTED: u32 = 2;
+const GROWS: u32 = 4;
 
 // Bits of a `LayerState`: that it is a layer, and how it is.
 const LAYER: u32 = 1;
@@ -494,6 +516,7 @@ impl Request {
             Self::LinkAt { page, .. } | Self::Select { page, .. } | Self::Find { page } => {
                 Some(*page)
             }
+            Self::Count { chapter } => Some(*chapter),
             Self::Password(_)
             | Self::Go
             | Self::Geometry { .. }
@@ -507,6 +530,7 @@ impl Request {
             | Self::Match { .. }
             | Self::Box { .. }
             | Self::Selected { .. }
+            | Self::Known { .. }
             | Self::Quit => None,
         }
     }
@@ -538,6 +562,14 @@ impl Request {
             Self::Layer { line } => frame(LAYER_AT, [line, 0, 0, 0, 0, 0, 0]),
             Self::LayerName { line, from } => frame(LAYER_NAME, [line, from, 0, 0, 0, 0, 0]),
             Self::Switch { line, shown } => frame(SWITCH, [line, u32::from(shown), 0, 0, 0, 0, 0]),
+            Self::Count { chapter } => frame(COUNT, [chapter, 0, 0, 0, 0, 0, 0]),
+            Self::Known { first, pages } => {
+                let mut words = [first; WORDS];
+                for (slot, said) in words.iter_mut().skip(1).zip(pages) {
+                    *slot = said;
+                }
+                frame(KNOWN_PAGES, words)
+            }
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -584,6 +616,20 @@ impl Request {
                     _ => return Err(Error::BadField),
                 };
                 Ok(Self::Switch { line: w0, shown })
+            }
+            COUNT => spare_zero(&w, 1).map(|()| Self::Count { chapter: w0 }),
+            KNOWN_PAGES => {
+                let pages = [w1, w2, w3, w4, w5, w6];
+                let said = pages.iter().take_while(|pages| **pages != 0).count();
+                let is_right = |pages: &u32| *pages <= MAX_CHAPTER_PAGES || *pages == LOST;
+                // None is told of without any, and nothing stands behind the last.
+                if said == 0
+                    || !pages.iter().all(is_right)
+                    || pages.iter().skip(said).any(|pages| *pages != 0)
+                {
+                    return Err(Error::BadField);
+                }
+                Ok(Self::Known { first: w0, pages })
             }
             LINK_AT => {
                 spare_zero(&w, 3)?;
@@ -651,9 +697,10 @@ impl Reply {
     pub fn encode(&self) -> Frame {
         match *self {
             Self::Ready { fds } => frame(READY, [fds, 0, 0, 0, 0, 0, 0]),
-            Self::Opened { pages, repaired, encrypted } => {
+            Self::Opened { pages, repaired, encrypted, grows } => {
+                let flag = |is: bool, bit: u32| if is { bit } else { 0 };
                 let flags =
-                    if repaired { REPAIRED } else { 0 } | if encrypted { ENCRYPTED } else { 0 };
+                    flag(repaired, REPAIRED) | flag(encrypted, ENCRYPTED) | flag(grows, GROWS);
                 frame(OPENED, [pages, flags, 0, 0, 0, 0, 0])
             }
             Self::Refused(why) => frame(REFUSED, [why.code(), 0, 0, 0, 0, 0, 0]),
@@ -687,6 +734,9 @@ impl Reply {
             }
             Self::NoLayer { line } => frame(NO_LAYER, [line, 0, 0, 0, 0, 0, 0]),
             Self::NoEntry { entry } => frame(NO_ENTRY, [entry, 0, 0, 0, 0, 0, 0]),
+            Self::Counted { chapter, pages, is_last } => {
+                frame(COUNTED, [chapter, pages, u32::from(is_last), 0, 0, 0, 0])
+            }
             Self::Text(piece) => piece.encode(TEXT),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
         }
@@ -701,13 +751,14 @@ impl Reply {
             READY => spare_zero(&w, 1).map(|()| Self::Ready { fds: w0 }),
             OPENED => {
                 spare_zero(&w, 2)?;
-                if w1 & !(REPAIRED | ENCRYPTED) != 0 {
+                if w1 & !(REPAIRED | ENCRYPTED | GROWS) != 0 {
                     return Err(Error::BadField);
                 }
                 Ok(Self::Opened {
                     pages: w0,
                     repaired: w1 & REPAIRED != 0,
                     encrypted: w1 & ENCRYPTED != 0,
+                    grows: w1 & GROWS != 0,
                 })
             }
             REFUSED => {
@@ -782,6 +833,13 @@ impl Reply {
             }
             NO_LAYER => spare_zero(&w, 1).map(|()| Self::NoLayer { line: w0 }),
             NO_ENTRY => spare_zero(&w, 1).map(|()| Self::NoEntry { entry: w0 }),
+            COUNTED => {
+                spare_zero(&w, 3)?;
+                if !(1..=MAX_CHAPTER_PAGES).contains(&w1) || w2 > 1 {
+                    return Err(Error::BadField);
+                }
+                Ok(Self::Counted { chapter: w0, pages: w1, is_last: w2 == 1 })
+            }
             TEXT => Piece::decode(f, w0).map(Self::Text),
             other => Err(Error::UnknownKind(other)),
         }

@@ -16,6 +16,8 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
 - `page.xps`: one page of 400 by 300 units (300×225 pt) with a filled shape, a stroked one, a gradient and a PNG of 16 by 16
   pixels; its parts are stored as they are, so it can be read in an editor. For the dispatcher, the first frame and the
   installer.
+- `reading.epub`: a book of three chapters with 1, 2 and 1 pages; on the first page a quarter of it each that leads to an address,
+  one that leads to the second page of the second chapter, nothing, and two words; its contents have four entries.
 - `reading.xps`: two pages of 400 by 400 units; on the first a band that leads to an address, one that leads to the second
   page, and two words; on the second two more, and bookmarks to both, for `tools/window-check`. Its font is not in it: what a
   page says does not hang on that.

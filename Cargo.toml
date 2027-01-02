@@ -12,7 +12,9 @@ default-members = [
     "crates/crypt",
     "crates/css",
     "crates/display",
+    "crates/epub",
     "crates/epub-page",
+    "crates/epub-render",
     "crates/epub-syntax",
     "crates/filters",
     "crates/font",
@@ -27,6 +29,7 @@ default-members = [
     "crates/pdf-render",
     "crates/pdf-syntax",
     "crates/probe",
+    "crates/picture",
     "crates/ps",
     "crates/ps-lang",
     "crates/ps-page",
@@ -59,12 +62,14 @@ mainsheet-bytes = { path = "crates/bytes" }
 mainsheet-cmap = { path = "crates/cmap" }
 mainsheet-color = { path = "crates/color" }
 mainsheet-css = { path = "crates/css" }
+mainsheet-epub-page = { path = "crates/epub-page" }
 mainsheet-epub-syntax = { path = "crates/epub-syntax" }
 mainsheet-crypt = { path = "crates/crypt" }
 mainsheet-font = { path = "crates/font" }
 mainsheet-filters = { path = "crates/filters" }
 mainsheet-pdf-syntax = { path = "crates/pdf-syntax" }
 mainsheet-pdf-interp = { path = "crates/pdf-interp" }
+mainsheet-picture = { path = "crates/picture" }
 mainsheet-ps-lang = { path = "crates/ps-lang" }
 mainsheet-ps-page = { path = "crates/ps-page" }
 mainsheet-raster = { path = "crates/raster" }

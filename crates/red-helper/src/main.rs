@@ -24,6 +24,10 @@ use paranoid_sandbox::sys;
 const PAGES: u32 = 3;
 const MANY_PAGES: u32 = 6;
 const BAD_PAGE: u32 = 1;
+// The document of the `counts` modes: so many chapters of so many pages, and the chapter that goes wrong.
+const CHAPTERS: u32 = 5;
+const CHAPTER_PAGES: u32 = 2;
+const BAD_CHAPTER: u32 = 2;
 // The framebuffer descriptor, as the real helper takes it.
 const FRAMEBUFFER_FD: i32 = 3;
 
@@ -114,6 +118,10 @@ fn run(mode: &str, paper: &mut [u8]) -> ! {
     sys::exit(0)
 }
 
+fn counted(chapter: u32) -> Reply {
+    Reply::Counted { chapter, pages: CHAPTER_PAGES, is_last: chapter + 1 == CHAPTERS }
+}
+
 #[expect(clippy::too_many_lines, reason = "a fixture: one misdeed per mode, side by side")]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -178,20 +186,46 @@ fn main() {
         }
         "crash-on-open" => crash(),
         "flood" => {
-            send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false });
+            send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false, grows: false });
             for id in 0..64 {
                 send(&Reply::Rendered { id, width: 1, height: 1, features: 0, work: 0 });
             }
         }
-        _ => send(&Reply::Opened { pages, repaired: false, encrypted: false }),
+        _ => {
+            let grows = mode.starts_with("counts");
+            let pages = if grows { CHAPTER_PAGES } else { pages };
+            send(&Reply::Opened { pages, repaired: false, encrypted: false, grows });
+        }
     }
     let mut selection = 0;
+    // Of the `counts` modes: the pages that this helper was asked to count, or was told of.
+    let mut numbered = CHAPTER_PAGES;
     while let Some(frame) = read_frame() {
         let request = match Request::decode(&frame) {
             Ok(Request::Quit) | Err(_) => sys::exit(0),
             Ok(r) => r,
         };
         match request {
+            // Chapters of the same length each, or a lie or a fault at one of them.
+            Request::Count { chapter } => match mode.as_str() {
+                "counts-crash" if chapter == BAD_CHAPTER => crash(),
+                "counts-hang" if chapter == BAD_CHAPTER => hang(),
+                "counts-crash-always" => crash(),
+                "counts-full" if chapter == BAD_CHAPTER => {
+                    send(&Reply::Failed { id: chapter, why: Failure::OutOfMemory });
+                }
+                "counts-another" if chapter == BAD_CHAPTER => send(&counted(chapter + 1)),
+                _ => {
+                    numbered += CHAPTER_PAGES;
+                    send(&counted(chapter));
+                }
+            },
+            Request::Known { first, pages } => {
+                let told = pages.iter().take_while(|pages| **pages != 0).count();
+                let told = u32::try_from(told).unwrap_or(1);
+                numbered += told * CHAPTER_PAGES;
+                send(&counted(first + told - 1));
+            }
             Request::Geometry { page } => match mode.as_str() {
                 "geometry-wrong-page" => {
                     send(&Reply::Geometry {
@@ -214,9 +248,13 @@ fn main() {
             },
             Request::Render { id, page, width, height, .. } => {
                 match mode.as_str() {
-                    "crash-on-page-2" if page == BAD_PAGE => crash(),
+                    "crash-on-page-2" | "counts-crash-later" if page == BAD_PAGE => crash(),
                     "crash-always" | "one-crash" => crash(),
                     "count-changes" if page == 0 => crash(),
+                    _ if mode.starts_with("counts") && page >= numbered => {
+                        send(&Reply::Failed { id, why: Failure::NoSuchPage });
+                        continue;
+                    }
                     "fail-render" => {
                         send(&Reply::Failed { id, why: Failure::TooLarge });
                         continue;
