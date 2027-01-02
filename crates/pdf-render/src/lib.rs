@@ -142,7 +142,7 @@ impl Session<'_> {
     /// which `main` handles).
     pub fn handle(&self, request: Request, framebuffer: &mut [u8]) -> Option<Reply> {
         match request {
-            Request::Password(_) | Request::Go | Request::Quit => None,
+            Request::Password(_) | Request::Go | Request::Quit | Request::Dark { .. } => None,
             Request::Needle(piece) => {
                 self.reading.try_borrow_mut().ok()?.needle(piece.bytes());
                 None

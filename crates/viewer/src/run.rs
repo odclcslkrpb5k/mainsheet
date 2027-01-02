@@ -22,6 +22,8 @@ const PLACEHOLDER_BORDER: u32 = 0x00c0_4040;
 
 /// Paper.
 const PAPER: u32 = 0x00ff_ffff;
+/// Paper of a book with dark pages: what the helper makes of white.
+const DARK_PAPER: u32 = 0x001a_1a1a;
 
 /// How long a program may take to make its first page before the window opens without it: long enough for any simple
 /// drawing, and short enough that nothing seems to be wrong.
@@ -52,11 +54,12 @@ pub(crate) enum Shown {
         height: u32,
         at: (i32, i32),
     },
-    /// Empty paper, for a page that is still being made.
+    /// Empty paper, for a page that is still being made; dark where pages are, or it would flash.
     Paper {
         width: u32,
         height: u32,
         at: (i32, i32),
+        is_dark: bool,
     },
 }
 
@@ -64,8 +67,13 @@ fn microseconds(since: Instant) -> u128 {
     since.elapsed().as_micros()
 }
 
-/// Has the letters as large as they were when the document was left, or the page would be another; and says which page that was.
-fn as_left(doc: &mut document::Document, (page, step): Left) -> u32 {
+/// Has the pages of a book look as they did when it was left: dark, if they were, and with the letters as large, or the page would be another. Says
+/// which page that was.
+fn as_left(doc: &mut document::Document, (page, look): Left) -> u32 {
+    let (step, is_dark) = look.unzip();
+    if is_dark == Some(true) {
+        let _ignored = doc.darken(true);
+    }
     if let (Some(step), Some((now, _))) = (step, doc.letters())
         && step != now
     {
@@ -209,7 +217,7 @@ fn show(display: &mut Display, shown: Shown) -> Result<(), String> {
     let (width, height, (left, top)) = match shown {
         Shown::Page { width, height, at }
         | Shown::Placeholder { width, height, at }
-        | Shown::Paper { width, height, at } => (width, height, at),
+        | Shown::Paper { width, height, at, is_dark: _ } => (width, height, at),
     };
     let right = left.saturating_add(i32::try_from(width).unwrap_or(i32::MAX));
     let bottom = top.saturating_add(i32::try_from(height).unwrap_or(i32::MAX));
@@ -223,8 +231,9 @@ fn show(display: &mut Display, shown: Shown) -> Result<(), String> {
     display.fill(BACKGROUND, &around).map_err(|e| e.to_string())?;
     match shown {
         Shown::Page { .. } => display.present(width, height, left, top).map_err(|e| e.to_string()),
-        Shown::Paper { .. } => {
-            display.fill(PAPER, &[(left, top, width, height)]).map_err(|e| e.to_string())
+        Shown::Paper { is_dark, .. } => {
+            let paper = if is_dark { DARK_PAPER } else { PAPER };
+            display.fill(paper, &[(left, top, width, height)]).map_err(|e| e.to_string())
         }
         Shown::Placeholder { .. } => {
             let edge = i32::try_from(BORDER).unwrap_or(0);

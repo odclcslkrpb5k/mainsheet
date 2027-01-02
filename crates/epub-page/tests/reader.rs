@@ -302,3 +302,36 @@ fn a_drawing_may_be_a_file_or_a_chapter() {
     let viewport = Viewport { x: 0, y: 0, width: 60, height: 90 };
     assert_eq!(count(&reader.render((1, 0), DPI, viewport).unwrap(), RED), 60 * 90);
 }
+
+#[test]
+fn dark_pages_keep_hues_and_pictures() {
+    let block = "display: block; width: 20px; height: 20px";
+    // A ground in a colour, a picture, and a drawing of a black square in the middle of nothing.
+    let body = format!(
+        "<div style='{block}; background: #c80000'></div><img style='{block}' src='r.png'/>
+        {DRAWING} viewBox='0 0 20 20' style='{block}'><rect x='5' y='5' width='10' height='10'/></svg><p>Words</p>"
+    );
+    let data = made(&[&body], (20, 20));
+    let reader = Reader::open(&data).unwrap();
+    let light = shown(&reader, 0, 0);
+    reader.darken(true);
+    let dark = shown(&reader, 0, 0);
+    // White is 26 of 255 bright and black 230; this red, which is 59 bright, becomes 183, by 124 more in each channel.
+    let (paper, letters, red) = ([26; 3], [230; 3], [255, 124, 124]);
+    assert_eq!(dark.pixmap.data()[..3], paper);
+    assert!(count(&dark, letters) > 20);
+    assert_eq!((count(&light, RED), count(&dark, RED), count(&dark, red)), (800, 400, 400));
+    // The square stays black, and around it is the white that it was drawn for.
+    assert_eq!((count(&dark, [0; 3]), count(&dark, [255; 3])), (100, 300));
+    reader.darken(false);
+    assert!(shown(&reader, 0, 0).pixmap.data() == light.pixmap.data());
+}
+
+#[test]
+fn a_fixed_page_is_never_dark() {
+    let data = fixed("<meta name='viewport' content='width=300, height=400'/>", "<p>a</p>");
+    let reader = Reader::open(&data).unwrap();
+    reader.darken(true);
+    let viewport = Viewport { x: 0, y: 0, width: 300, height: 400 };
+    assert_eq!(reader.render((0, 0), DPI, viewport).unwrap().pixmap.data()[..3], [255; 3]);
+}

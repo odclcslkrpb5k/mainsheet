@@ -63,6 +63,7 @@ fn request() -> impl Strategy<Value = Request> {
         any::<u32>().prop_map(|from| Request::Selected { from }),
         any::<[u32; 2]>().prop_map(|[entry, from]| Request::Title { entry, from }),
         any::<u32>().prop_map(|chapter| Request::Count { chapter }),
+        any::<bool>().prop_map(|is_dark| Request::Dark { is_dark }),
         any::<u32>().prop_map(|page| Request::PlaceOf { page }),
         any::<[u32; 2]>().prop_map(|[chapter, at]| Request::PageWith { chapter, at }),
         (0..number(LETTERS.len())).prop_map(|step| Request::Letters { step }),

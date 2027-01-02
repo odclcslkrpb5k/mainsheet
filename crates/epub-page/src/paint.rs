@@ -37,6 +37,8 @@ pub struct Painter<'a> {
     pub(crate) boxes: &'a Boxes,
     pub(crate) styled: &'a Styled,
     pub(crate) letters: Letters<'a>,
+    /// Light letters on dark paper (docs/plan-epub.md D4).
+    is_dark: bool,
     outlines: Outlines,
 }
 
@@ -46,6 +48,7 @@ struct Onto<'p> {
     pictures: &'p mut dyn Pictures,
     budget: &'p mut Budget,
     clip: Clip,
+    is_dark: bool,
 }
 
 /// A painter at work.
@@ -76,6 +79,34 @@ fn rgb(colour: Colour) -> Rgb {
     Rgb([colour.red, colour.green, colour.blue])
 }
 
+/// The paper of an ordinary page.
+pub(crate) const PAPER: Colour =
+    Colour { red: u8::MAX, green: u8::MAX, blue: u8::MAX, alpha: u8::MAX };
+
+/// A colour as it is painted: on dark pages as much lighter as it was dark, or as much darker, with each of its channels changed by the same,
+/// which keeps the hue. White comes to a dark grey, and black to a light one: neither glares.
+pub(crate) fn shade(colour: Colour, is_dark: bool) -> Rgb {
+    /// How much each channel has to do with how bright a colour looks, in thousandths (as television had it: Rec. 601).
+    const WEIGHTS: [i32; 3] = [299, 587, 114];
+    /// How bright black and white come to be, of 255.
+    const WHITE: i32 = 255;
+    const OF_BLACK: i32 = 230;
+    const OF_WHITE: i32 = 26;
+    let Rgb(channels) = rgb(colour);
+    if !is_dark {
+        return Rgb(channels);
+    }
+    let weighed = channels.iter().zip(WEIGHTS).map(|(it, by)| i32::from(*it).saturating_mul(by));
+    let bright = weighed.fold(0, i32::saturating_add) / 1000;
+    let range = OF_BLACK.saturating_sub(OF_WHITE);
+    let wanted = OF_BLACK.saturating_sub(bright.saturating_mul(range) / WHITE);
+    let by = wanted.saturating_sub(bright);
+    Rgb(channels.map(|it| {
+        let it = i32::from(it).saturating_add(by).clamp(0, u8::MAX.into());
+        u8::try_from(it).unwrap_or(u8::MAX)
+    }))
+}
+
 fn ink(colour: Colour) -> Ink {
     Ink { alpha: f64::from(colour.alpha) / f64::from(u8::MAX), ..Ink::PLAIN }
 }
@@ -89,6 +120,12 @@ fn meant(said: Said, style: &Style) -> Colour {
 }
 
 impl<'a> Painter<'a> {
+    /// Paints light on dark from now on, or not: paper and letters change places, colours keep their hue, and pictures stay as they are.
+    #[must_use]
+    pub fn dark(self, is_dark: bool) -> Self {
+        Self { is_dark, ..self }
+    }
+
     /// Goes on with the outlines that another painter of the same chapter read.
     #[must_use]
     pub fn with(self, outlines: Outlines) -> Self {
@@ -105,7 +142,7 @@ impl<'a> Painter<'a> {
     #[must_use]
     pub fn new(flow: &'a Flow, boxes: &'a Boxes, styled: &'a Styled, files: &'a FontFiles) -> Self {
         let letters = Letters::new(Fonts::new(files));
-        Self { flow, boxes, styled, letters, outlines: Outlines::default() }
+        Self { flow, boxes, styled, letters, is_dark: false, outlines: Outlines::default() }
     }
 
     /// Paints a page on a pixmap that is of one colour.
@@ -124,7 +161,11 @@ impl<'a> Painter<'a> {
         let colour = meant(ground.background_color, ground);
         if colour.alpha > 0 {
             let all = [0.0, 0.0, f64::from(pixmap.width()), f64::from(pixmap.height())];
-            let paint = Paint { colour: rgb(colour), ink: ink(colour), clip: &Clip::none() };
+            let paint = Paint {
+                colour: shade(colour, self.is_dark),
+                ink: ink(colour),
+                clip: &Clip::none(),
+            };
             let rule = FillRule::NonZero;
             fill(pixmap, &rectangle(all), &Transform::IDENTITY, rule, &paint, budget)?;
         }
@@ -136,8 +177,13 @@ impl<'a> Painter<'a> {
             let size = (pixmap.width(), pixmap.height());
             let (flat, rule) = (Transform::IDENTITY, FillRule::NonZero);
             let clip = Clip::none().intersect_shape(size, &part, &flat, rule, budget)?;
-            let onto =
-                Onto { pixmap: &mut *pixmap, pictures: &mut *pictures, budget: &mut *budget, clip };
+            let onto = Onto {
+                pixmap: &mut *pixmap,
+                pictures: &mut *pictures,
+                budget: &mut *budget,
+                clip,
+                is_dark: self.is_dark,
+            };
             walk(flow, window, (look, top), &mut Painting { painter: self, onto })?;
         }
         Ok(())
@@ -432,7 +478,8 @@ fn inner([left, top, right, bottom]: Sides, style: &Style) -> Sides {
 
 impl Onto<'_> {
     fn fill(&mut self, path: &Path, place: Place, colour: Colour) -> Result<(), Exhausted> {
-        let paint = Paint { colour: rgb(colour), ink: ink(colour), clip: &self.clip };
+        let paint =
+            Paint { colour: shade(colour, self.is_dark), ink: ink(colour), clip: &self.clip };
         fill(self.pixmap, path, &place.to_device, FillRule::NonZero, &paint, self.budget)
     }
 
@@ -452,6 +499,11 @@ impl Onto<'_> {
         else {
             return self.fill(&path, Place { to_device: ctm, ..place }, GREY);
         };
+        if self.is_dark && picture.has_opacity() {
+            // (What is seen through it was meant to be paper: dark lines on a dark page would be lost.)
+            let paint = Paint { colour: rgb(PAPER), ink: Ink::PLAIN, clip: &self.clip };
+            fill(self.pixmap, &path, &ctm, FillRule::NonZero, &paint, self.budget)?;
+        }
         let how = (Repeat::None, false);
         let viewport = [left, top, wide, high];
         let tiles = Tiles::new(picture, all_of(picture), viewport, how, &ctm, self.budget)?;

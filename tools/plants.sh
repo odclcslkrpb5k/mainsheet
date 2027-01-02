@@ -1386,10 +1386,10 @@ plant_letters_lose_the_place() {
   sed -i 's/^        Ok(Reply::PageIs { page: self\.page_of(chapter, page)\.ok_or(Failure::NoSuchPage)? })$/        Ok(Reply::PageIs { page: self.page_of(chapter, page >> 3).ok_or(Failure::NoSuchPage)? })/' crates/epub-render/src/lib.rs
 }
 plant_letters_by_any_step() {
-  sed -i 's/^        if self\.letters\.is_none() || step >= last {$/        if self.letters.is_none() \&\& step >= last {/' crates/viewer/src/document.rs
+  sed -i 's/^        let Some((_, is_dark)) = self\.look\.filter(|_| step < last) else {$/        let Some((_, is_dark)) = self.look.filter(|_| step > 0 || last > 0) else {/' crates/viewer/src/document.rs
 }
 plant_letters_not_kept() {
-  sed -i 's/^        let letters = letters\.map_or_else(String::new, |step| format!(" {step}"));$/        let letters = letters.map_or_else(String::new, |step| format!(" {}", step.min(1)));/' crates/viewer/src/keeper.rs
+  sed -i 's/^        let look = look\.map_or_else(String::new, |(step, is_dark)| {$/        let look = look.map_or_else(String::new, |(step, is_dark)| {\n            let step = step.min(1);/' crates/viewer/src/keeper.rs
 }
 plant_webp_is_free() {
   sed -i 's/^    budget\.spend(work\.min(max_work))?;$/    budget.spend(work.min(1))?;/' crates/picture/src/lib.rs
@@ -1399,4 +1399,18 @@ plant_drawing_stays_as_large_as_first() {
 }
 plant_drawing_has_no_colour_of_the_text() {
   sed -i 's/^            put("color", format!("#{:02x}{:02x}{:02x}", colour\.red, colour\.green, colour\.blue));$/            put("colour", format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue));/' crates/epub-page/src/drawing.rs
+}
+plant_dark_pictures_have_no_paper() {
+  # Black lines that are drawn on nothing are lost on a dark page.
+  sed -i 's/^        if self\.is_dark \&\& picture\.has_opacity() {$/        if self.is_dark \&\& !picture.has_opacity() {/' crates/epub-page/src/paint.rs
+}
+plant_dark_loses_the_hue() {
+  sed -i 's/^        let it = i32::from(it)\.saturating_add(by)\.clamp(0, u8::MAX\.into());$/        let it = (i32::from(it) \/ 9).saturating_add(by).clamp(0, u8::MAX.into());/' crates/epub-page/src/paint.rs
+}
+plant_dark_fixed_pages() {
+  sed -i 's/^            let is_dark = self\.is_dark\.get() \&\& !asked\.is_fixed;$/            let is_dark = self.is_dark.get() \&\& (!asked.is_fixed || width > 1);/' crates/epub-page/src/reader.rs
+}
+plant_dark_until_the_helper_dies() {
+  # A new helper is not told, and the next page glares.
+  sed -i 's/^                    if self\.is_dark() {$/                    if self.is_dark() \&\& self.look.is_none() {/' crates/viewer/src/document.rs
 }

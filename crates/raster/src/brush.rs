@@ -601,6 +601,12 @@ impl Picture {
         (self.width, self.height)
     }
 
+    /// Whether anything may be seen through it.
+    #[must_use]
+    pub fn has_opacity(&self) -> bool {
+        matches!(self.samples, Samples::GreyAlpha | Samples::Rgba)
+    }
+
     /// The bytes it takes, with its smaller copies.
     #[must_use]
     pub fn bytes(&self) -> usize {

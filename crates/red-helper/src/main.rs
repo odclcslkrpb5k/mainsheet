@@ -408,7 +408,11 @@ fn main() {
                 _ => Reply::Found { page, count: 0 },
             }),
             Request::Match { page, .. } => send(&Reply::Part { page, boxes: 0, len: 0 }),
-            Request::Needle(_) | Request::Password(_) | Request::Go | Request::Quit => {}
+            Request::Needle(_)
+            | Request::Password(_)
+            | Request::Dark { .. }
+            | Request::Go
+            | Request::Quit => {}
         }
     }
     sys::exit(0)

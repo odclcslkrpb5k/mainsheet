@@ -219,6 +219,8 @@ pub enum Request {
     /// Has everything in a book shown larger or smaller, by steps of [`LETTERS`]. All pages are others then: the answer is `Counted`, for the first
     /// chapter, and the others are to be counted again.
     Letters { step: u32 },
+    /// Has the pages of a book painted light on dark from now on, or not. It has no answer.
+    Dark { is_dark: bool },
     /// Exit.
     Quit,
 }
@@ -493,6 +495,7 @@ const KNOWN_PAGES: u8 = 20;
 const PLACE_OF: u8 = 21;
 const PAGE_WITH: u8 = 22;
 const LETTERS_OF: u8 = 23;
+const DARK: u8 = 24;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -556,6 +559,7 @@ impl Request {
             | Self::PlaceOf { .. }
             | Self::PageWith { .. }
             | Self::Letters { .. }
+            | Self::Dark { .. }
             | Self::Quit => None,
         }
     }
@@ -598,6 +602,7 @@ impl Request {
             Self::PlaceOf { page } => frame(PLACE_OF, [page, 0, 0, 0, 0, 0, 0]),
             Self::PageWith { chapter, at } => frame(PAGE_WITH, [chapter, at, 0, 0, 0, 0, 0]),
             Self::Letters { step } => frame(LETTERS_OF, [step, 0, 0, 0, 0, 0, 0]),
+            Self::Dark { is_dark } => frame(DARK, [u32::from(is_dark), 0, 0, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -648,6 +653,11 @@ impl Request {
             COUNT => spare_zero(&w, 1).map(|()| Self::Count { chapter: w0 }),
             PLACE_OF => spare_zero(&w, 1).map(|()| Self::PlaceOf { page: w0 }),
             PAGE_WITH => spare_zero(&w, 2).map(|()| Self::PageWith { chapter: w0, at: w1 }),
+            DARK => {
+                spare_zero(&w, 1)?;
+                at_most(w0, 1)?;
+                Ok(Self::Dark { is_dark: w0 == 1 })
+            }
             LETTERS_OF => {
                 spare_zero(&w, 1)?;
                 // (Steps count from 0.)

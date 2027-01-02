@@ -123,6 +123,10 @@ impl Desk<'_> {
                 todo.retitle = true;
                 return todo.trouble = self.toggle_keeper().err();
             }
+            Key::Dark => {
+                todo.rerender = true;
+                return todo.trouble = self.doc.darken(!self.doc.is_dark()).err();
+            }
             Key::LettersLarger | Key::LettersSmaller => {
                 return todo.trouble = self.enlarge(key == Key::LettersLarger, todo).err();
             }
@@ -203,7 +207,12 @@ impl Desk<'_> {
             return self.keeper.end();
         }
         let document = self.doc.bytes().map_err(|e| format!("cannot keep the place: {e}"))?;
-        self.keeper.begin(document.bytes(), (self.view.page(), self.doc.letters().map(|l| l.0)))
+        self.keeper.begin(document.bytes(), (self.view.page(), self.look()))
+    }
+
+    /// How the pages of a book look, if it is one.
+    fn look(&self) -> Option<(u32, bool)> {
+        self.doc.letters().map(|(step, _)| (step, self.doc.is_dark()))
     }
 
     /// `shown` was put on the screen: the place to come back to, if it is kept and there is a page to see. One that
@@ -214,11 +223,7 @@ impl Desk<'_> {
     pub(crate) fn keep(&mut self, shown: Shown) -> Result<(), String> {
         // Nor while the page to come back to is still being made.
         let is_there = matches!(shown, Shown::Page { .. }) && self.awaited.is_none();
-        if is_there {
-            self.keeper.shown((self.view.page(), self.doc.letters().map(|l| l.0)))
-        } else {
-            Ok(())
-        }
+        if is_there { self.keeper.shown((self.view.page(), self.look())) } else { Ok(()) }
     }
 
     /// Opens the window with the document's outline, or closes it.
@@ -366,7 +371,10 @@ impl Desk<'_> {
             Outcome::Poisoned(why) => {
                 (placeholder, format!(" — this page could not be drawn: {why}"))
             }
-            Outcome::NotYet => (Shown::Paper { width, height, at: dest }, NOT_YET.to_owned()),
+            Outcome::NotYet => {
+                let is_dark = doc.is_dark();
+                (Shown::Paper { width, height, at: dest, is_dark }, NOT_YET.to_owned())
+            }
         };
         self.note = note;
         (shown, self.title())

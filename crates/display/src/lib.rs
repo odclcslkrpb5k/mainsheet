@@ -203,6 +203,8 @@ pub enum Key {
     /// Everything in a book larger on its pages, or smaller.
     LettersLarger,
     LettersSmaller,
+    /// The pages of a book light on dark, or as they are written.
+    Dark,
     Quit,
 }
 
@@ -245,6 +247,7 @@ mod keysym {
     pub(super) const SLASH: u32 = 0x2f;
     pub(super) const CAPITAL_N: u32 = 0x4e;
     pub(super) const C: u32 = 0x63;
+    pub(super) const D: u32 = 0x64;
     pub(super) const F: u32 = 0x66;
     pub(super) const L: u32 = 0x6c;
     pub(super) const N: u32 = 0x6e;
@@ -285,7 +288,7 @@ fn alt_key_of(sym: u32) -> Option<Key> {
 
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
-        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, GREATER, HOME, KP_ADD, KP_SUBTRACT, L,
+        BACKSPACE, CAPITAL_N, D, DOWN, END, EQUAL, ESCAPE, GREATER, HOME, KP_ADD, KP_SUBTRACT, L,
         LEFT, LESS, MINUS, N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, T, UP, ZERO,
     };
     Some(match sym {
@@ -308,6 +311,7 @@ fn key_of(sym: u32) -> Option<Key> {
         T => Key::Keep,
         GREATER => Key::LettersLarger,
         LESS => Key::LettersSmaller,
+        D => Key::Dark,
         Q | ESCAPE => Key::Quit,
         _ => return None,
     })

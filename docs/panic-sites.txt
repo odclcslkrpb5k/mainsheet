@@ -253,6 +253,8 @@
 #
 # Reviewed 2027-01-02, drawings: lists of the elements of a drawing, which the chapter's tree has already, and of the names of fonts that one asks for, 131,072 questions at most; the
 # pictures it names, by their addresses. The copy of a picture that is handed over is reserved fallibly, as its size is the book's. The rest is within std's map, or a cell that is dropped.
+#
+# Reviewed 2027-01-02, dark pages: the count of chapters in one frame, which is there since books are counted, and now has a place of its own. It is at most the words of a frame.
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-cmap: <mainsheet_cmap::map::CMap as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
@@ -889,6 +891,7 @@ mainsheet-font: mainsheet_font::type1::read_encoding -> alloc::raw_vec::handle_e
 mainsheet-font: mainsheet_font::type1::read_numbers -> alloc::raw_vec::handle_error (through <core::iter::adapters::filter_map::FilterMap as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-font: mainsheet_font::type1::read_subrs -> alloc::raw_vec::handle_error (through <core::iter::adapters::take::Take as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-ipc: <mainsheet_ipc::Request>::decode -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::take_while::TakeWhile as core::iter::traits::iterator::Iterator>::count)
 mainsheet-jbig2: <mainsheet_jbig2::bitmap::Bitmap>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
 mainsheet-jbig2: <mainsheet_jbig2::huffman::Table>::new -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)

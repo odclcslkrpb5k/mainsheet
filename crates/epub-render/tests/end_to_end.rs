@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use common::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
 use mainsheet_viewer::{
-    Deadlines, Link, Spec, check, enlarged, find, links, outline, render_png, select,
+    Deadlines, Link, Spec, check, darkened, enlarged, find, links, outline, render_png, select,
 };
 
 fn spec() -> Spec {
@@ -175,4 +175,12 @@ fn larger_letters_are_on_more_pages_and_the_place_is_found_again() {
     let (pages, page) = enlarged(spec(), &book, 0, ordinary.0 - 1).unwrap();
     assert!(pages < ordinary.0 && page == pages - 1, "{pages} {page}");
     assert!(enlarged(spec(), &book, 99, 0).is_err());
+}
+
+#[test]
+fn dark_pages_stay_dark_with_another_helper() {
+    let [first, second] = darkened(spec(), &of_chapters(&["<p>a</p>"]), 0).unwrap();
+    // White comes to 26 of 255, in each of blue, green and red.
+    assert_eq!(first[..3], [26; 3]);
+    assert_eq!(second, first);
 }

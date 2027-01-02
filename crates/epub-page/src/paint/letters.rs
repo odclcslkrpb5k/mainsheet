@@ -232,7 +232,7 @@ impl Painter<'_> {
         let unit = hand.size.pixels() / em;
         let lean = if hand.font.is_slanted { SLANT } else { 0.0 };
         let paint = Paint {
-            colour: super::rgb(hand.colour),
+            colour: super::shade(hand.colour, onto.is_dark),
             ink: super::ink(hand.colour),
             clip: &onto.clip,
         };

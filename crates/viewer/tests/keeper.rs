@@ -129,13 +129,13 @@ fn where_nothing_can_be_written_it_says_so() {
     std::fs::remove_file(&folder.0).unwrap();
 }
 
-/// Where letters can be larger their size is kept with the page, which would be another without it.
+/// The size of a book's letters is kept with the page, which would be another without it; and that its pages are dark.
 #[test]
-fn the_size_of_the_letters_is_kept_with_the_page() {
+fn the_look_of_a_book_is_kept_with_the_page() {
     let folder = Folder::new("letters");
     let mut keeper = folder.keeper();
-    keeper.begin(b"a book", (6, Some(5))).unwrap();
-    assert_eq!(folder.keeper().look(b"a book"), Some((6, Some(5))));
-    keeper.shown((9, Some(2))).unwrap();
-    assert_eq!(folder.keeper().look(b"a book"), Some((9, Some(2))));
+    keeper.begin(b"a book", (6, Some((5, false)))).unwrap();
+    assert_eq!(folder.keeper().look(b"a book"), Some((6, Some((5, false)))));
+    keeper.shown((9, Some((2, true)))).unwrap();
+    assert_eq!(folder.keeper().look(b"a book"), Some((9, Some((2, true)))));
 }

@@ -18,6 +18,9 @@ const MOST_BYTES: u64 = 64 << 10;
 /// The first line: which program's file this is, and the form of the rest.
 const HEAD: &str = "mainsheet places 1";
 
+/// What stands at the end of a line for dark pages.
+const DARK: &str = "dark";
+
 /// Only the user may read the file and look into its folder.
 const FILE_MODE: u32 = 0o600;
 const FOLDER_MODE: u32 = 0o700;
@@ -50,9 +53,9 @@ impl Mark {
     }
 }
 
-/// A place: the page, which counts from 0, and how large the letters are, as a step, where that can be changed: with others the page would be
-/// another.
-pub type Left = (u32, Option<u32>);
+/// A place: the page, which counts from 0; and of a book how large its letters are, as a step, for with others the page would be another, and whether
+/// its pages are dark.
+pub type Left = (u32, Option<(u32, bool)>);
 
 /// A document's place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,20 +65,27 @@ struct Entry {
 }
 
 impl Entry {
-    /// `SIZE FINGERPRINT PAGE`, the page counted from 1; and behind it the step of the letters, if there is one.
+    /// `SIZE FINGERPRINT PAGE`, the page counted from 1; and of a book the step of its letters behind it, and `dark` if its pages are.
     fn read(line: &str) -> Option<Self> {
         let mut parts = line.split(' ');
         let (size, print, page) = (parts.next()?, parts.next()?, parts.next()?);
         let page = page.parse::<u32>().ok()?.checked_sub(1)?;
         let mark = Mark { size: size.parse().ok()?, print: u64::from_str_radix(print, 16).ok()? };
-        let letters = parts.next().map(str::parse::<u32>).transpose().ok()?;
-        parts.next().is_none().then_some(Self { mark, place: (page, letters) })
+        let step = parts.next().map(str::parse::<u32>).transpose().ok()?;
+        let dark = parts.next();
+        if dark.is_some_and(|word| word != DARK) {
+            return None;
+        }
+        let look = step.map(|step| (step, dark.is_some()));
+        parts.next().is_none().then_some(Self { mark, place: (page, look) })
     }
 
     fn line(self) -> String {
-        let Self { mark: Mark { size, print }, place: (page, letters) } = self;
-        let letters = letters.map_or_else(String::new, |step| format!(" {step}"));
-        format!("{size} {print:016x} {}{letters}\n", page.saturating_add(1))
+        let Self { mark: Mark { size, print }, place: (page, look) } = self;
+        let look = look.map_or_else(String::new, |(step, is_dark)| {
+            format!(" {step}{}{}", if is_dark { " " } else { "" }, if is_dark { DARK } else { "" })
+        });
+        format!("{size} {print:016x} {}{look}\n", page.saturating_add(1))
     }
 }
 

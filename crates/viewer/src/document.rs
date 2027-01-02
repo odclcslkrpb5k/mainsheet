@@ -185,8 +185,8 @@ pub struct Document {
     making: Option<Making>,
     /// For a document whose pages are counted: how many there are so far.
     counting: Option<Counting>,
-    /// How large its letters are shown, by steps of [`LETTERS`], if it has any that can be made larger.
-    letters: Option<u32>,
+    /// Of a book: how large its letters are shown, by steps of [`LETTERS`], and whether its pages are light on dark.
+    look: Option<(u32, bool)>,
     loaded: Option<u32>,
     respawns: u32,
     /// The last helper was ended for want of memory: the next one is not counted among those.
@@ -280,7 +280,7 @@ impl Pending {
                 Ok(Started::Opened { helper, pages, repaired, encrypted, grows, letters }) => {
                     return Ok(Document {
                         counting: (grows || letters).then(|| Counting::begun(pages, !grows)),
-                        letters: letters.then_some(ORDINARY_LETTERS),
+                        look: letters.then_some((ORDINARY_LETTERS, false)),
                         password,
                         helper: Some(helper),
                         pages,
@@ -318,7 +318,7 @@ impl Document {
             helper: None,
             making: None,
             counting: None,
-            letters: None,
+            look: None,
             loaded: None,
             respawns: 0,
             is_replaced: false,
@@ -590,7 +590,7 @@ impl Document {
                 });
             match started {
                 Ok(Started::Opened { mut helper, pages, letters, .. }) => {
-                    let is_same = letters == self.letters.is_some()
+                    let is_same = letters == self.look.is_some()
                         && pages == self.first_pages(&mut helper, pages)?;
                     if !is_same {
                         helper.quit();
@@ -599,6 +599,10 @@ impl Document {
                         );
                     }
                     self.tell_counts(&mut helper)?;
+                    if self.is_dark() {
+                        let told = helper.tell(Request::Dark { is_dark: true });
+                        told.map_err(|fault| fault.to_string())?;
+                    }
                     for &(line, shown) in &self.switched {
                         let by = clock::after(self.spec.deadlines.geometry);
                         let told = helper.ask(Request::Switch { line, shown }, by);
@@ -619,7 +623,8 @@ impl Document {
     /// what it finds with the letters as large as they are now.
     fn first_pages(&self, helper: &mut Helper, pages: u32) -> Result<u32, String> {
         let Some(counting) = &self.counting else { return Ok(self.pages) };
-        let Some(step) = self.letters.filter(|step| *step != ORDINARY_LETTERS) else {
+        let step = self.look.map(|(step, _)| step);
+        let Some(step) = step.filter(|step| *step != ORDINARY_LETTERS) else {
             return Ok(counting.first());
         };
         let by = clock::after(self.spec.deadlines.render);
@@ -636,9 +641,33 @@ impl Document {
         }
     }
 
+    /// Whether its pages are shown light on dark.
+    pub(crate) fn is_dark(&self) -> bool {
+        self.look.is_some_and(|(_, is_dark)| is_dark)
+    }
+
+    /// Shows its pages light on dark from now on, or not.
+    ///
+    /// # Errors
+    /// Why it cannot be done.
+    pub(crate) fn darken(&mut self, is_dark: bool) -> Result<(), String> {
+        let Some((step, _)) = self.look else {
+            return Err("only books have dark pages".to_owned());
+        };
+        self.hear_count();
+        // (One that is started for it is told by that what it was before, and then this.)
+        let told = self.helper()?.tell(Request::Dark { is_dark });
+        told.map_err(|fault| {
+            self.lost();
+            fault.to_string()
+        })?;
+        self.look = Some((step, is_dark));
+        Ok(())
+    }
+
     /// How large the letters are shown, in percent, if that can be changed.
     pub(crate) fn letters(&self) -> Option<(u32, u32)> {
-        let step = self.letters?;
+        let (step, _) = self.look?;
         Some((step, *LETTERS.get(usize::try_from(step).ok()?)?))
     }
 
@@ -654,9 +683,9 @@ impl Document {
         by: clock::Instant,
     ) -> Result<u32, String> {
         let last = u32::try_from(LETTERS.len()).unwrap_or(0);
-        if self.letters.is_none() || step >= last {
+        let Some((_, is_dark)) = self.look.filter(|_| step < last) else {
             return Err("the letters of this document have no such size".to_owned());
-        }
+        };
         let quick = self.spec.deadlines.render;
         // (Of a page that cannot be read the place is not known: the book is shown from its beginning.)
         let place = match self.ask_of(Request::PlaceOf { page }, quick) {
@@ -671,7 +700,7 @@ impl Document {
             Ok(other) => return Err(self.broken(&format!("{other:?} for larger letters"))),
         };
         self.counting = Some(counting);
-        self.letters = Some(step);
+        self.look = Some((step, is_dark));
         self.sizes.clear();
         self.poisoned.clear();
         self.address = None;
@@ -757,8 +786,24 @@ impl Document {
         }
     }
 
+    /// The first pixel of a page, as the helper paints it.
+    ///
+    /// # Errors
+    /// Why there is none.
+    pub(crate) fn first_pixel(&mut self, page: u32) -> Result<Vec<u8>, String> {
+        /// 72 dots to the inch, in thousandths: a point a pixel.
+        const DPI_MILLI: u32 = 72_000;
+        let viewport = (0, 0, 1, 1);
+        match self.render(page, DPI_MILLI, viewport) {
+            Outcome::Rendered { .. } => self.read_pixels(1, 1).map_err(|e| e.to_string()),
+            other @ (Outcome::Failed(_) | Outcome::Poisoned(_) | Outcome::NotYet) => {
+                Err(format!("{other:?}"))
+            }
+        }
+    }
+
     /// The helper is gone. One that has made pages is started for each anyway, so there each loss counts at once.
-    fn lost(&mut self) {
+    pub(crate) fn lost(&mut self) {
         self.helper = None;
         if self.making.is_some() {
             self.respawns = self.respawns.saturating_add(1);

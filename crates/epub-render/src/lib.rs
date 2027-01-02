@@ -252,6 +252,10 @@ impl Session<'_> {
         let index = |chapter: u32| usize::try_from(chapter).unwrap_or(usize::MAX);
         match request {
             Request::Password(_) | Request::Go | Request::Quit => None,
+            Request::Dark { is_dark } => {
+                self.reader.darken(is_dark);
+                None
+            }
             Request::Needle(piece) => {
                 self.reading.try_borrow_mut().ok()?.needle(piece.bytes());
                 None

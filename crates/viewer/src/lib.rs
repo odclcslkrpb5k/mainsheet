@@ -141,6 +141,21 @@ pub fn enlarged(spec: Spec, bytes: &[u8], step: u32, page: u32) -> Result<(u32, 
     Ok((pages, page))
 }
 
+/// The first pixel of page `page` (from 0) of `bytes` when its pages are dark: from `spec`'s helper that was told so, and from the next one, for
+/// helpers come and go.
+///
+/// # Errors
+/// Why the document cannot be opened or shown, or has no dark pages.
+pub fn darkened(spec: Spec, bytes: &[u8], page: u32) -> Result<[Vec<u8>; 2], String> {
+    let mut doc = opened(spec, bytes)?;
+    doc.darken(true)?;
+    let first = doc.first_pixel(page)?;
+    doc.lost();
+    let second = doc.first_pixel(page)?;
+    doc.close();
+    Ok([first, second])
+}
+
 /// How often each page of `bytes` says `wanted`, through `spec`'s helper.
 ///
 /// # Errors

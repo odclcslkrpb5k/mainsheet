@@ -1,7 +1,7 @@
 //! A book that is read: its chapters are laid out when they are asked for, and painted page by page (docs/plan-epub.md §4).
 
 use crate::drawing::Chapter;
-use crate::paint::Outlines;
+use crate::paint::{Outlines, PAPER, shade};
 use crate::places::{Places, Tops};
 use crate::saying::{Said, Saying};
 use crate::shelf::{Named, Shelf};
@@ -14,7 +14,7 @@ use mainsheet_css::{Base, Meter, Px, Rules};
 use mainsheet_epub_syntax::{
     Book, Error as SyntaxError, Kind, Language, MAX_CHAPTER, Node, PartId, Tree,
 };
-use mainsheet_raster::{Budget, Pixmap, Rgb};
+use mainsheet_raster::{Budget, Pixmap};
 use std::cell::{Cell, RefCell};
 
 /// A page is 6 by 9 inches, and three quarters of an inch are free on each side (docs/plan-epub.md D1). In pixels of CSS, 96 to the inch.
@@ -204,6 +204,7 @@ pub struct Reader<'b> {
     /// The one that was painted last stands first. `Err` for one that cannot be laid out.
     laid: RefCell<Vec<(Which, Result<Laid, Trouble>)>>,
     zoom: Cell<f64>,
+    is_dark: Cell<bool>,
 }
 
 fn trouble(error: Error) -> Trouble {
@@ -236,6 +237,7 @@ impl<'b> Reader<'b> {
             shelf: RefCell::default(),
             laid: RefCell::default(),
             zoom: Cell::new(1.0),
+            is_dark: Cell::new(false),
         })
     }
 
@@ -243,6 +245,11 @@ impl<'b> Reader<'b> {
     #[must_use]
     pub fn chapters(&self) -> usize {
         self.book.chapters().len()
+    }
+
+    /// Paints pages light on dark from now on, or not. Those of fixed size stay as they are: dark letters may lie on a light picture there.
+    pub fn darken(&self, is_dark: bool) {
+        self.is_dark.set(is_dark);
     }
 
     /// Shows everything on ordinary pages so many times larger from now on, a tenth at least and ten times at most. All pages are others then.
@@ -527,11 +534,13 @@ impl<'b> Reader<'b> {
             let mut pictures = known.of(own, &laid.pictures);
             let begin = |at: u32| f64::from(laid.sheet.margin) * scale - f64::from(at);
             let look = Look { scale: scale * laid.sheet.zoom, left: begin(x), top: begin(y) };
-            let white = Rgb([u8::MAX; 3]);
-            let mut pixmap = Pixmap::new(width, height, white).ok_or(Trouble::OutOfMemory)?;
+            let is_dark = self.is_dark.get() && !asked.is_fixed;
+            let mut pixmap =
+                Pixmap::new(width, height, shade(PAPER, is_dark)).ok_or(Trouble::OutOfMemory)?;
             let outlines = std::mem::take(&mut laid.outlines);
-            let mut painter =
-                Painter::new(&laid.flow, &laid.boxes, &laid.styled, &laid.files).with(outlines);
+            let mut painter = Painter::new(&laid.flow, &laid.boxes, &laid.styled, &laid.files)
+                .with(outlines)
+                .dark(is_dark);
             let mut budget = Budget::new(PAINT_WORK);
             let done = painter.page(page, look, &mut pixmap, &mut pictures, &mut budget);
             laid.outlines = painter.into_outlines();

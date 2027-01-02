@@ -359,5 +359,8 @@ fn counting_is_given_up_after_too_many_faults() {
 fn letters_are_enlarged_only_where_there_are_any() {
     // (Chapters of two pages each; the place asked for is the beginning of a chapter.)
     assert_eq!(enlarged(spec(), b"%PDF-red:counts", 5, 7), Ok((10, 6)));
-    assert!(enlarged(spec(), b"%PDF-red:good", 5, 1).is_err());
+    // The viewer says so itself, and asks no helper: one would take the question for a broken one. (There are eleven steps.)
+    let none = Err("the letters of this document have no such size".to_owned());
+    assert_eq!(enlarged(spec(), b"%PDF-red:good", 5, 1), none);
+    assert_eq!(enlarged(spec(), b"%PDF-red:counts", 11, 1), none);
 }
