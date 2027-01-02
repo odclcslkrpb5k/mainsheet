@@ -24,6 +24,7 @@ fn main() -> std::process::ExitCode {
         name: "XPS",
         program: "mainsheet-xps",
         is_one: is_xps,
+        books: Some("mainsheet-epub"),
         runner: None,
         helper: "mainsheet-xps-render",
         heap_mib: Some(HEAP_MIB),

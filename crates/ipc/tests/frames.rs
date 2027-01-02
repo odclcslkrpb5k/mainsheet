@@ -89,6 +89,7 @@ fn reply() -> impl Strategy<Value = Reply> {
     ];
     let refusal = prop_oneof![
         Just(Refusal::Ambiguous),
+        Just(Refusal::Book),
         Just(Refusal::NotThisFormat),
         Just(Refusal::Unreadable),
         Just(Refusal::NoPages),

@@ -24,6 +24,7 @@ fn main() -> std::process::ExitCode {
         name: "EPUB",
         program: "mainsheet-epub",
         is_one: is_epub,
+        books: None,
         runner: None,
         helper: "mainsheet-epub-render",
         heap_mib: Some(HEAP_MIB),

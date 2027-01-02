@@ -158,6 +158,12 @@ pub struct Document<'a> {
     places: OnceCell<Places>,
 }
 
+/// Whether a file that is no XPS document is a book.
+#[must_use]
+pub fn is_book(data: &[u8]) -> bool {
+    mainsheet_xps_syntax::is_book(data, &mut Meter::new(OPEN_WORK))
+}
+
 impl<'a> Document<'a> {
     /// Opens `data`, and finds its pages.
     ///

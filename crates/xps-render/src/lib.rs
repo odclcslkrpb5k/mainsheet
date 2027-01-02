@@ -65,6 +65,9 @@ pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
         return Err(Refusal::NotThisFormat);
     }
     let document = Document::open(bytes).map_err(|why| match why {
+        SyntaxError::NotXps | SyntaxError::Zip(_) if mainsheet_xps_page::is_book(bytes) => {
+            Refusal::Book
+        }
         SyntaxError::NotXps | SyntaxError::Zip(mainsheet_xps_page::ZipError::NotAZip) => {
             Refusal::NotThisFormat
         }

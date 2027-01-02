@@ -354,7 +354,7 @@ Left for E4: drawings, rounded corners, several pictures behind one box, colours
 **E2, the viewer (2027-01-02).** `mainsheet-epub` and its confined helper show whole books; they are in no release yet. All 121 files go through them, 14,000 pages, without a fault. A first page is there 20 to 35 ms after its file is opened. **Simpler than §4 had it:** the pages of a whole book are counted
 in 0.2 s in the median, in 1.1 s for nine of ten, in 10 s for the largest of 35 MB. So a page has one number, from the beginning of the book; the first chapter is laid out at once, and the viewer has the others counted one by one while it waits for keys, as it does with the pages of a PostScript program. It keeps the numbers and tells them to a helper that takes over; a
 chapter that ends a helper, or takes too long, costs one page that says so, and after four such the counting stops. What a chapter may cost goes by its size alone: fonts and pictures that were read for an earlier one are charged again. One that runs out is a placeholder as a whole (§5 had it cut at the last block; no book comes near). JPEG and PNG decoding is XPS's, now shared (`mainsheet-picture`).
-Left for E3: `data:` addresses (in none of the 121 books); the hand-over from the XPS viewer. Then the reviews.
+What was left of E3 then is told below.
 
 **E3, links, contents and text (2027-01-02).** One walk over a page serves the painter and who asks what stands where. Links and named places are found by their elements, and their pages once the chapter is laid out; of some 10,000 in the corpus practically all lead where they should. The contents wait for the pages to be counted, two seconds at most. Selecting and
 searching (E4) came with it, as the other formats' text crate needed nothing but letters and places. Notes are links: Alt+Left leads back from one.
@@ -367,3 +367,6 @@ chapters, likewise. They have the fonts that the chapter has, the pictures of th
 
 **E3, dark pages (2027-01-02).** `d` turns them on and off, for books only, and with `t` that is kept beside the page. A colour changes all its channels by the same amount, so that black comes to 230 of 255 and white to 26, and the hue stays. Pictures stay; where one can be seen through, its ground is white, as it was drawn for. Pages of fixed size stay light. A helper that is started
 later is told too, and the empty paper before a page is there is dark as well, or it would flash.
+
+**E3, which viewer (2027-01-02).** As §5 has it. The dispatcher knows a book by its first entry, and says what it is if no viewer for books is installed, as in every release until the first with EPUB. The XPS helper answers "a book" for a zip that is no XPS document and has `META-INF/container.xml`, by the rules of EPUB; its viewer, the trusted side, then starts `mainsheet-epub` in its own place, with the
+file from its beginning and the same options. The viewer for books hands nothing on. **E3 is done but for `data:` addresses, which are in none of the 121 books.** Next: the reviews.

@@ -95,6 +95,33 @@ judged_zip no 'PK\x03'
 judged_zip no ' PK\x03\x04'
 judged_zip no 'PK\x05\x06'
 judged_zip no 'PK\x03\x04%%PDF-1.4\n'
+
+# A book goes to the viewer for books, and without that the dispatcher says what it is.
+book='PK\x03\x04the head of the first partmimetypeapplication/epub+zip'
+# shellcheck disable=SC2059 # the format is the test's own
+printf "$book" >"$work/docs/book"
+out=$(run "$work/docs/book") && fail "a book was opened without a viewer for books: $out"
+grep -q 'is a book (EPUB)' <<<"$out" || fail "wrong words for a book: $out"
+sed 's/args:/epub-args:/' "$work/bin/mainsheet-pdf" >"$work/bin/mainsheet-epub"
+chmod +x "$work/bin/mainsheet-epub"
+out=$(run "$work/docs/book") || fail "a book was refused: $out"
+grep -qxF 'epub-args:--stdin --name book' <<<"$out" || fail "a book did not go to its viewer: $out"
+judged_zip xps 'PK\x03\x04the head of the first part.mimetypeapplication/epub+zip'
+# One that was packed by hand says nothing of it in front: the XPS viewer has the other show it, from its first byte on, with the
+# same options, whether it was given the file or its name. Without that it says what it is.
+real=$work/real
+mkdir "$real"
+cp "$xps_viewer" "$xps_helper" "$real/"
+packed=corpus/fixtures/packed-by-hand.epub
+out=$("$real/mainsheet-xps" --check "$packed")
+grep -qx 'open: refused: this is a book (EPUB), which this version cannot show' <<<"$out" || fail "wrong words for a book: $out"
+cp "$work/bin/mainsheet-epub" "$real/"
+wanted="stdin:$(sha256sum <"$packed" | cut -d' ' -f1)"
+out=$("$real/mainsheet-xps" --check --dpi 40 "$packed")
+[[ $out == "epub-args:--stdin --name packed-by-hand.epub --check --dpi 40"$'\n'"$wanted" ]] || fail "a book was not handed on: $out"
+out=$("$real/mainsheet-xps" --stdin --name 'a b' --render --page 2 --size 64 --format ppm --output "$work/t.ppm" <"$packed")
+[[ $out == "epub-args:--stdin --name a b --render --page 2 --size 64 --format ppm --output $work/t.ppm"$'\n'"$wanted" ]] ||
+  fail "a book was not handed on as it came: $out"
 out=$(run "$work/docs/straddle") && fail "what is no document was accepted: $out"
 grep -q 'is not a document Mainsheet can show' <<<"$out" || fail "wrong refusal: $out"
 

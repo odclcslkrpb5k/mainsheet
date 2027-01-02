@@ -1414,3 +1414,10 @@ plant_dark_until_the_helper_dies() {
   # A new helper is not told, and the next page glares.
   sed -i 's/^                    if self\.is_dark() {$/                    if self.is_dark() \&\& self.look.is_none() {/' crates/viewer/src/document.rs
 }
+plant_book_is_not_told() {
+  sed -i 's/^    has(b"META-INF\/container\.xml") \&\& !has(b"_rels\/\.rels")$/    has(b"META-INF\/container.xml") \&\& has(b"_rels\/.rels")/' crates/xps-syntax/src/package.rs
+}
+plant_book_from_its_end() {
+  # The other viewer gets the file as this one left it: read to its end.
+  sed -i 's/^    file\.rewind()\.map_err(said)?;$/    file.seek(std::io::SeekFrom::End(0)).map_err(said)?;/' crates/viewer/src/lib.rs
+}

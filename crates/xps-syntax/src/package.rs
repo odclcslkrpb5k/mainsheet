@@ -277,6 +277,15 @@ pub(crate) fn owned(text: &str) -> Result<String, Error> {
     Ok(out)
 }
 
+/// Whether a file that is no XPS document is a book, by the rules for those: most say so in their first bytes, and one that was packed by hand may not
+/// (docs/plan-epub.md §5). Whether it can be read the viewer for books finds out.
+#[must_use]
+pub fn is_book(data: &[u8], meter: &mut Meter) -> bool {
+    let Ok(archive) = Archive::open(data, Rules::Epub, meter) else { return false };
+    let has = |name: &[u8]| archive.find(name).is_some();
+    has(b"META-INF/container.xml") && !has(b"_rels/.rels")
+}
+
 impl<'a> Package<'a> {
     /// Finds the one document in `data`, and its pages. The pages themselves are not read.
     ///

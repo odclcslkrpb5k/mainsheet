@@ -64,9 +64,18 @@ else
   done
   if [[ $rest == " 25 21"* || $head == " c5 d0 d3 c6"* ]]; then format='ps'; fi
   # A zip (PK 03 04) whose first entry is at its beginning: XPS, whose viewer looks inside (docs/plan-xps.md §10).
-  if [[ $head == " 50 4b 03 04"* ]]; then format=xps; fi
+  # A book (EPUB) says what it is in its first entry, whose name begins at byte 30: "mimetypeapplication/epub+zip". One that does
+  # not goes to the XPS viewer, which hands it on (docs/plan-epub.md §5).
+  if [[ $head == " 50 4b 03 04"* ]]; then
+    format=xps
+    book=" 6d 69 6d 65 74 79 70 65 61 70 70 6c 69 63 61 74 69 6f 6e 2f 65 70 75 62 2b 7a 69 70"
+    # (Each byte is three characters here.)
+    if [[ ${head:30*3} == "$book"* ]]; then format=epub; fi
+  fi
 fi
 [[ -n $format ]] || die "$(basename -- "$file") is not a document Mainsheet can show"
 
 here=$(dirname -- "$(readlink -f -- "$0")")
+[[ $format != epub || -x $here/mainsheet-epub ]] ||
+  die "$(basename -- "$file") is a book (EPUB), which this version cannot show"
 exec "$here/mainsheet-$format" --stdin --name "$(basename -- "$file")" ${options[@]+"${options[@]}"} <&3 3<&-

@@ -89,3 +89,12 @@ fn hungry_pages_do_not_spoil_the_next() {
     assert_eq!(found.iter().filter(is_ok).count(), 9, "{found:#?}");
     assert!(found.iter().any(|line| line.starts_with("page 5: failed")), "{found:#?}");
 }
+
+#[test]
+fn a_book_is_told_from_other_files() {
+    let book = include_bytes!("../../../corpus/fixtures/packed-by-hand.epub");
+    assert_eq!(
+        lines(book),
+        ["open: refused: this is a book (EPUB), which this version cannot show"]
+    );
+}

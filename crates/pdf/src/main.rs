@@ -20,6 +20,7 @@ fn main() -> std::process::ExitCode {
         name: "PDF",
         program: "mainsheet-pdf",
         is_one: is_pdf,
+        books: None,
         runner: None,
         helper: "mainsheet-pdf-render",
         heap_mib: None,

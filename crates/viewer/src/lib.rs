@@ -53,6 +53,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub use address::address;
+use document::Ended;
 pub use document::{Bounds, Document, Entry, Layer, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
 pub use keeper::{Keeper, Left};
@@ -70,7 +71,8 @@ pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u
         format: render::ImageFormat::Png,
         output: None,
     };
-    render::run(spec, bytes.to_vec(), &request).map(|(image, _features)| image)
+    let made = render::run(spec, bytes.to_vec(), &request);
+    made.map(|(image, _features)| image).map_err(|why| why.to_string())
 }
 
 /// The headless check: every page rendered once through `spec`'s helper, one line each.
@@ -78,7 +80,11 @@ pub fn render_png(spec: Spec, bytes: &[u8], page: u32, dpi: u32) -> Result<Vec<u
 /// # Errors
 /// Only when the viewer cannot set up.
 pub fn check(spec: Spec, bytes: &[u8], dpi: u32) -> Result<Vec<String>, String> {
-    check::run(spec, bytes.to_vec(), dpi)
+    match check::run(spec, bytes.to_vec(), dpi) {
+        Err(Ended::Book) => Ok(vec![format!("open: refused: {}", Ended::Book)]),
+        Err(Ended::Said(why)) => Err(why),
+        Ok(lines) => Ok(lines),
+    }
 }
 
 /// Opens `bytes`; the pages of a program are all made first.
@@ -200,6 +206,8 @@ pub struct Format {
     pub program: &'static str,
     /// Whether a file is one, by its first bytes.
     pub is_one: fn(&[u8]) -> bool,
+    /// The viewer for books, found beside this one, for a format that a book may be taken for.
+    pub books: Option<&'static str>,
     /// The program that runs a document and makes its pages, for a format that needs one, found beside the helper.
     pub runner: Option<&'static str>,
     /// The render helper's program name, found beside the viewer's own.
@@ -421,20 +429,15 @@ pub fn is_xps(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PK\x03\x04") && !is_pdf(bytes)
 }
 
-/// Whether a file is a book, by its first bytes: its first part is `mimetype`, which says so, neither packed nor behind anything
-/// (EPUB 3.3 §4.2.2).
+/// Whether a file may be a book: a zip file, and no PDF. A book ought to say in its first bytes that it is one (EPUB 3.3 §4.2.2), and the dispatcher
+/// goes by that; one that was packed by hand may not, and the viewer for XPS hands it on. The helper finds out.
 #[must_use]
 pub fn is_epub(bytes: &[u8]) -> bool {
-    /// Where the name of the first part stands in a zip file, and what has to stand there.
-    const NAME: usize = 30;
-    const MARK: &[u8] = b"mimetypeapplication/epub+zip";
-    bytes.starts_with(b"PK\x03\x04")
-        && bytes.get(NAME..).is_some_and(|rest| rest.starts_with(MARK))
-        && !is_pdf(bytes)
+    is_xps(bytes)
 }
 
 /// `--render`: one page as an image file.
-fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
+fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> Result<ExitCode, Ended> {
     let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
     // Pixels a page chose would reach a terminal as raw bytes (escape sequences included):
     // an image goes to stdout only when stdout is not a terminal.
@@ -442,7 +445,7 @@ fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
         warn(
             "mainsheet: not writing an image to a terminal; give --output FILE or redirect stdout",
         );
-        return ExitCode::from(2);
+        return Ok(ExitCode::from(2));
     }
     let format = args.format.unwrap_or_else(|| {
         let ppm = output
@@ -457,13 +460,7 @@ fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
     };
     let page = args.page.unwrap_or(1).saturating_sub(1);
     let request = render::Request { page, scale, format, output: output.clone() };
-    let (image, features) = match render::run(spec, bytes, &request) {
-        Ok(done) => done,
-        Err(e) => {
-            warn(&format!("mainsheet: {e}"));
-            return ExitCode::FAILURE;
-        }
-    };
+    let (image, features) = render::run(spec, bytes, &request)?;
     if let Some(note) = describe(&features) {
         warn(&format!("mainsheet: this page: {note}"));
     }
@@ -471,12 +468,51 @@ fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> ExitCode {
         Some(path) => std::fs::write(path, &image),
         None => write_stdout(&image),
     };
-    match written {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            warn(&format!("mainsheet: cannot write the image: {e}"));
-            ExitCode::FAILURE
+    written.map_err(|e| format!("cannot write the image: {e}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Has the viewer for books show the file in place of this program, with the same options. Comes back only if that cannot be, and says why.
+fn hand_on(args: &Args, program: &str) -> Result<std::convert::Infallible, String> {
+    use std::io::Seek;
+    use std::os::fd::AsFd;
+    use std::os::unix::process::CommandExt;
+    let said = |e: std::io::Error| format!("cannot hand the file to the viewer for books: {e}");
+    let mut file = match &args.file {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the trusted viewer opens the file it was given"
+        )]
+        Some(path) => std::fs::File::open(path).map_err(said)?,
+        None => std::io::stdin().as_fd().try_clone_to_owned().map_err(said)?.into(),
+    };
+    // (It was read to its end. What comes through a pipe is gone, and nobody gives it that way: the dispatcher opens files.)
+    file.rewind().map_err(said)?;
+    let mut viewer = std::process::Command::new(beside(program)?);
+    viewer.arg("--stdin").arg("--name").arg(display_name(args)).stdin(file);
+    let switches = [
+        (args.check, "--check"),
+        (args.render, "--render"),
+        (args.trace, "--trace"),
+        (args.exit_after_first_frame, "--exit-after-first-frame"),
+    ];
+    viewer.args(switches.iter().filter(|(is, _)| *is).map(|(_, name)| name));
+    let numbers = [("--dpi", args.dpi), ("--page", args.page), ("--size", args.size)];
+    for (name, number) in numbers {
+        if let Some(number) = number {
+            viewer.arg(name).arg(number.to_string());
         }
+    }
+    if let Some(format) = args.format {
+        let ppm = matches!(format, render::ImageFormat::Ppm);
+        viewer.arg("--format").arg(if ppm { "ppm" } else { "png" });
+    }
+    if let Some(output) = &args.output {
+        viewer.arg("--output").arg(output);
+    }
+    match viewer.exec() {
+        why if why.kind() == std::io::ErrorKind::NotFound => Err(Ended::Book.to_string()),
+        why => Err(said(why)),
     }
 }
 
@@ -526,24 +562,41 @@ pub fn main(format: Format) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if args.render {
-        return render_to_file(spec, bytes, &args);
-    }
-    let result = if args.check {
+    let result = if args.render {
+        render_to_file(spec, bytes, &args)
+    } else if args.check {
         check::run(spec, bytes, args.dpi.unwrap_or(72))
             .map(|lines| lines.iter().for_each(|l| say(l)))
+            .map(|()| ExitCode::SUCCESS)
     } else {
         let options =
             run::Options { trace: args.trace, exit_after_first_frame: args.exit_after_first_frame };
-        beside(ask::PROGRAM).and_then(|asker| run::run(spec, &asker, bytes, &name, options, &warn))
+        let asker = beside(ask::PROGRAM).map_err(Ended::Said);
+        asker
+            .and_then(|asker| run::run(spec, &asker, bytes, &name, options, &warn))
+            .map(|()| ExitCode::SUCCESS)
     };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            warn(&format!("mainsheet: {e}"));
-            ExitCode::FAILURE
+    let why = match result {
+        Ok(code) => return code,
+        Err(Ended::Said(why)) => why,
+        Err(Ended::Book) => {
+            // (With a helper that it was told to use it stays with that: so the tests know what it says.)
+            let books = format.books.filter(|_| args.helper.is_none());
+            let why = match books.map(|program| hand_on(&args, program)) {
+                Some(Ok(never)) => match never {},
+                Some(Err(why)) => why,
+                None => Ended::Book.to_string(),
+            };
+            if args.check {
+                // (As with everything else that is refused.)
+                say(&format!("open: refused: {why}"));
+                return ExitCode::SUCCESS;
+            }
+            why
         }
-    }
+    };
+    warn(&format!("mainsheet: {why}"));
+    ExitCode::FAILURE
 }
 
 /// What is said of a page for its features, those first that matter most.

@@ -21,6 +21,7 @@ fn main() -> std::process::ExitCode {
         name: "PostScript",
         program: "mainsheet-ps",
         is_one: is_postscript,
+        books: None,
         runner: Some("mainsheet-ps-run"),
         helper: "mainsheet-pdf-render",
         heap_mib: None,

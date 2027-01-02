@@ -8,7 +8,7 @@ use mainsheet_display::{BACKGROUND, Display};
 
 use crate::clock::{self, Instant};
 use crate::desk::{Desk, Todo};
-use crate::document::{self, OpenError};
+use crate::document::{self, Ended, OpenError};
 use crate::hand::Hand;
 use crate::helper::Spec;
 use crate::keeper::{Keeper, Left};
@@ -94,7 +94,7 @@ pub(crate) fn run(
     name: &str,
     options: Options,
     warn: &dyn Fn(&str),
-) -> Result<(), String> {
+) -> Result<(), Ended> {
     let started = Instant::now();
     let mut keeper = Keeper::at_home();
     let left = keeper.look(&bytes);
@@ -109,7 +109,7 @@ pub(crate) fn run(
         Ok(doc) => doc,
         // The user's own choice: nothing to say about it.
         Err(OpenError::NotGiven) => return Ok(()),
-        Err(e) => return Err(format!("{name}: {e}")),
+        Err(e) => return Err(Ended::of(&e, Some(name))),
     };
     doc.make(1, Some(clock::after(FIRST_PAGE))).map_err(|e| format!("{name}: {e}"))?;
     let left = left.map(|place| as_left(&mut doc, place));

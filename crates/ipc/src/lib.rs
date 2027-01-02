@@ -290,6 +290,8 @@ pub enum Refusal {
     UnknownEncryption,
     /// It says two things, or breaks a rule by which others could read it as another document.
     Ambiguous,
+    /// It is a book (EPUB), and the viewer for those has to show it.
+    Book,
 }
 
 /// A place in the document: a page, and how many thousandths of a point down it as shown.
@@ -722,6 +724,7 @@ impl Refusal {
             Self::Locked => 4,
             Self::UnknownEncryption => 5,
             Self::Ambiguous => 6,
+            Self::Book => 7,
         }
     }
 
@@ -733,6 +736,7 @@ impl Refusal {
             4 => Ok(Self::Locked),
             5 => Ok(Self::UnknownEncryption),
             6 => Ok(Self::Ambiguous),
+            7 => Ok(Self::Book),
             _ => Err(Error::BadField),
         }
     }

@@ -18,6 +18,8 @@ an exact cross-reference table, pure vector content, so both oracles agree on th
   installer.
 - `reading.epub`: a book of three chapters with 1, 2 and 1 pages; on the first page a quarter of it each that leads to an address,
   one that leads to the second page of the second chapter, nothing, and two words; its contents have four entries.
+- `packed-by-hand.epub`: the same book as somebody packs it who knows nothing of `mimetype`: that is the last part, and packed. For the
+  dispatcher's test.
 - `reading.xps`: two pages of 400 by 400 units; on the first a band that leads to an address, one that leads to the second
   page, and two words; on the second two more, and bookmarks to both, for `tools/window-check`. Its font is not in it: what a
   page says does not hang on that.

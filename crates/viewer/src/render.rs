@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use mainsheet_ipc::Failure;
 
-use crate::document::{self, Outcome};
+use crate::document::{self, Ended, Outcome};
 use crate::helper::Spec;
 use crate::image;
 use crate::view::FRAMEBUFFER_SIDE;
@@ -91,20 +91,21 @@ pub(crate) fn run(
     spec: Spec,
     bytes: Vec<u8>,
     request: &Request,
-) -> Result<(Vec<u8>, Vec<&'static str>), String> {
+) -> Result<(Vec<u8>, Vec<&'static str>), Ended> {
     let pending = document::start(spec, &bytes);
     // Sealed into the memfd now: the viewer keeps no second copy of the file.
     drop(bytes);
-    let mut doc = pending.and_then(document::Pending::finish).map_err(|e| e.to_string())?;
+    let opened = pending.and_then(document::Pending::finish);
+    let mut doc = opened.map_err(|e| Ended::of(&e, None))?;
     let needed = usize::try_from(request.page).unwrap_or(usize::MAX).saturating_add(1);
     doc.make(needed, None).map_err(|e| e.to_string())?;
     let pages = doc.pages();
     if request.page >= pages {
         doc.close();
-        return Err(format!(
+        return Err(Ended::Said(format!(
             "there is no page {}: the document has {pages}",
             request.page.saturating_add(1)
-        ));
+        )));
     }
     let size = doc.size(request.page);
     let dpi = dpi_milli(size, request.scale);
@@ -132,5 +133,5 @@ pub(crate) fn run(
         Outcome::Poisoned(why) => Err(format!("the page could not be rendered: {why}")),
     };
     doc.close();
-    result
+    result.map_err(Ended::Said)
 }

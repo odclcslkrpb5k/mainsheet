@@ -423,3 +423,5 @@ dark_pictures_have_no_paper|tests|dark_pages_keep_hues_and_pictures
 dark_loses_the_hue|tests|dark_pages_keep_hues_and_pictures
 dark_fixed_pages|tests|a_fixed_page_is_never_dark
 dark_until_the_helper_dies|tests|dark_pages_stay_dark_with_another_helper
+book_is_not_told|tests|a_book_is_told_from_other_files
+book_from_its_end|dispatcher|a book was not handed on

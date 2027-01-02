@@ -29,7 +29,7 @@ pub use mainsheet_zip::{Error as ZipError, Meter};
 pub use markup::{NodeId, Tree, Value};
 pub use names::resolve;
 pub use navigate::{Bookmark, Places, Target};
-pub use package::{Kind, Package, Page, PartId};
+pub use package::{Kind, Package, Page, PartId, is_book};
 pub use schema::{Attribute, Element};
 
 use std::borrow::Cow;

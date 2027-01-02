@@ -2,9 +2,9 @@
 //! no window. The laugh-it-off gate runs hostile documents through it, so what it proves is
 //! what ships: the lockdown check, deadlines, respawns and poisoning are the viewer's own.
 
-use mainsheet_ipc::Failure;
+use mainsheet_ipc::{Failure, Refusal};
 
-use crate::document::{self, OpenError, Outcome};
+use crate::document::{self, Ended, OpenError, Outcome};
 use crate::helper::Spec;
 use crate::view::FRAMEBUFFER_SIDE;
 
@@ -43,8 +43,8 @@ fn failure(f: Failure) -> &'static str {
 /// Renders every page (up to [`MAX_PAGES`]) at `dpi` and reports one line each, then a summary.
 ///
 /// # Errors
-/// Only when the viewer cannot set up; a document's failures are in the report.
-pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, String> {
+/// Only when the viewer cannot set up, or has a book before it that another viewer shows; a document's failures are in the report.
+pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, Ended> {
     let pending = document::start(spec, &bytes);
     // Sealed into the memfd now: the viewer keeps no second copy of the file.
     drop(bytes);
@@ -54,7 +54,8 @@ pub(crate) fn run(spec: Spec, bytes: Vec<u8>, dpi: u32) -> Result<Vec<String>, S
     let made = opened.and_then(|mut doc| doc.make(most, None).map(|()| doc));
     let mut doc = match made {
         Ok(doc) => doc,
-        Err(OpenError::Setup(e)) => return Err(e),
+        Err(OpenError::Setup(e)) => return Err(Ended::Said(e)),
+        Err(OpenError::Refused(Refusal::Book)) => return Err(Ended::Book),
         Err(e @ (OpenError::Refused(_) | OpenError::Another(_))) => {
             return Ok(vec![format!("open: refused: {e}")]);
         }

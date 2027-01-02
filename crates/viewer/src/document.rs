@@ -56,6 +56,41 @@ pub enum OpenError {
     NoPages(String),
 }
 
+/// Why there is nothing to show.
+#[derive(Debug)]
+pub(crate) enum Ended {
+    /// It is a book, for the viewer for books.
+    Book,
+    /// What is said of it.
+    Said(String),
+}
+
+impl From<String> for Ended {
+    fn from(said: String) -> Self {
+        Self::Said(said)
+    }
+}
+
+impl Ended {
+    /// Why a document could not be opened; its name stands before that, if it is given.
+    pub(crate) fn of(why: &OpenError, name: Option<&str>) -> Self {
+        match name {
+            _ if *why == OpenError::Refused(Refusal::Book) => Self::Book,
+            Some(name) => Self::Said(format!("{name}: {why}")),
+            None => Self::Said(why.to_string()),
+        }
+    }
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Book => OpenError::Refused(Refusal::Book).fmt(f),
+            Self::Said(said) => f.write_str(said),
+        }
+    }
+}
+
 /// The article before the name of a format, as it is spoken: "an XPS file", "a PDF file".
 pub(crate) fn article(format: &str) -> &'static str {
     if format.starts_with(['E', 'X']) { "an" } else { "a" }
@@ -68,6 +103,9 @@ impl std::fmt::Display for OpenError {
             Self::Another(format) => write!(f, "this is not {} {format} file", article(format)),
             Self::Refused(Refusal::Ambiguous) => {
                 f.write_str("the file could be read as another document too, and is not shown")
+            }
+            Self::Refused(Refusal::Book) => {
+                f.write_str("this is a book (EPUB), which this version cannot show")
             }
             Self::Refused(Refusal::Unreadable) => f.write_str("the file is damaged beyond repair"),
             Self::Refused(Refusal::NoPages) => f.write_str("the document has no pages"),

@@ -91,7 +91,7 @@ mainsheet-xps-page::draw 16
 mainsheet-xps-page::pictures 8
 mainsheet-xps-page::reading 6
 mainsheet-xps-page::review 11
-mainsheet-xps-render::end_to_end 3
+mainsheet-xps-render::end_to_end 4
 mainsheet-xps-render::session 3
 mainsheet-xps-syntax::hostile 12
 mainsheet-xps-syntax::navigate 6
