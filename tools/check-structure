@@ -131,7 +131,7 @@ for dir in "${product_crates[@]}"; do
   tree=$(cargo tree --locked -e normal --target x86_64-unknown-linux-gnu -p "$name" \
     --prefix none --format '{p}' | sed -E 's/ \(\*\)$//')
   foreign=$(grep -v -e ' (/' -e '^$' <<<"$tree" || true)
-  for codec in paranoid-gif paranoid-jpeg paranoid-png paranoid-tiff paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt paranoid-unicode paranoid-xml paranoid-font paranoid-woff; do
+  for codec in paranoid-gif paranoid-jpeg paranoid-png paranoid-tiff paranoid-pixels paranoid-inflate paranoid-brotli paranoid-lzw paranoid-ccitt paranoid-unicode paranoid-xml paranoid-font paranoid-webp paranoid-woff paranoid-svg paranoid-vector; do
     foreign=$(grep -vF "$codec v0.1.0 $codecs_source" <<<"$foreign" || true)
   done
   foreign=$(grep -vF "paranoid-sandbox v0.1.0 $sandbox_source" <<<"$foreign" || true)

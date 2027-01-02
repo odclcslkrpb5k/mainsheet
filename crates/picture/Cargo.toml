@@ -18,6 +18,7 @@ paranoid-gif.workspace = true
 paranoid-jpeg.workspace = true
 paranoid-pixels.workspace = true
 paranoid-png.workspace = true
+paranoid-webp.workspace = true
 
 [lints]
 workspace = true

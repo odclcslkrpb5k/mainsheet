@@ -1,10 +1,11 @@
 //! The pictures of a book: where a chapter names them, how large they are, and their pixels, kept from page to page up to a bound.
 
+use crate::drawing::{self, Chapter};
 use crate::paint::Pictures;
 use crate::{Boxes, Error, Picture, Styled, spend};
 use mainsheet_css::Meter;
-use mainsheet_epub_syntax::{Book, Error as Wrong, Language, Node, NodeId, PartId, Tree};
-use mainsheet_picture::{gif, is_enough, is_gif, is_jpeg, is_png, jpeg, png};
+use mainsheet_epub_syntax::{Book, Error as Wrong, Kind, Language, Node, NodeId, PartId, Tree};
+use mainsheet_picture::{gif, is_enough, is_gif, is_jpeg, is_png, is_webp, jpeg, png, webp};
 use mainsheet_raster::Budget;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -42,6 +43,10 @@ struct Image {
     full: (u32, u32),
     /// Eighths of its size that it was decoded at, if it could be larger.
     eighths: Option<usize>,
+    /// It was drawn, as large as it was wanted then, and is drawn again if it is wanted larger.
+    is_drawn: bool,
+    /// Something of it could not be shown.
+    lacks: bool,
 }
 
 /// What a part's size was found to be, and what that cost.
@@ -51,12 +56,15 @@ struct Size {
     cost: u64,
 }
 
+/// What a picture that is kept is: a part, or a drawing in one.
+type Whose = (PartId, Option<NodeId>);
+
 /// All of them that are known.
 #[derive(Debug, Default)]
 pub(crate) struct Shelf {
     sizes: BTreeMap<PartId, Size>,
     /// `None` for one that cannot be shown.
-    known: BTreeMap<PartId, Option<Image>>,
+    known: BTreeMap<Whose, Option<Image>>,
     bytes: usize,
 }
 
@@ -77,7 +85,8 @@ fn drawn_size(tree: &Tree, node: NodeId) -> Option<(u32, u32)> {
     });
     let sides =
         || Some((side(tree.attribute(node, "width"))?, side(tree.attribute(node, "height"))?));
-    viewbox.or_else(sides)
+    // (One that says nothing has the size that browsers give it, CSS 2.1 §10.3.2.)
+    viewbox.or_else(sides).or(Some((300, 150)))
 }
 
 /// The one picture in a drawing that has nothing else in it, as most covers are.
@@ -174,7 +183,11 @@ impl Shelf {
         let size = match book.read(part, MOST_FILE, meter) {
             Ok(data) => {
                 let mut budget = Budget::new(meter.left());
-                let size = mainsheet_picture::size(&data, &mut budget);
+                let size = if book.kind(part) == Kind::Svg {
+                    drawing::file_size(&data, &mut budget)
+                } else {
+                    mainsheet_picture::size(&data, &mut budget)
+                };
                 spend(meter, meter.left().saturating_sub(budget.remaining()))?;
                 size.map_err(|why| match why {
                     mainsheet_picture::Error::Exhausted => {
@@ -191,16 +204,16 @@ impl Shelf {
     }
 
     /// The pictures of a chapter, for one page.
-    pub(crate) fn of<'s>(&'s mut self, book: &'s Book<'s>, named: &'s Named) -> OnPage<'s> {
+    pub(crate) fn of<'s>(&'s mut self, chapter: Chapter<'s>, named: &'s Named) -> OnPage<'s> {
         let budget = Budget::new(PAGE_WORK);
-        OnPage { shelf: self, book, named, budget, is_missing: false, is_out_of_memory: false }
+        OnPage { shelf: self, chapter, named, budget, is_missing: false, is_out_of_memory: false }
     }
 }
 
 /// The pictures that a page is painted with.
 pub(crate) struct OnPage<'s> {
     shelf: &'s mut Shelf,
-    book: &'s Book<'s>,
+    chapter: Chapter<'s>,
     named: &'s Named,
     budget: Budget,
     /// One could not be shown.
@@ -208,14 +221,27 @@ pub(crate) struct OnPage<'s> {
     pub(crate) is_out_of_memory: bool,
 }
 
-/// Decodes the picture in a part, no smaller than it is wanted.
+/// Decodes or draws a picture, no smaller than it is wanted.
 fn read(
-    book: &Book<'_>,
-    part: PartId,
+    chapter: Chapter<'_>,
+    (part, drawing): Whose,
     wanted: (u32, u32),
     budget: &mut Budget,
 ) -> Result<Option<Image>, mainsheet_picture::Error> {
     use mainsheet_picture::Error as Fault;
+    let of_drawn = |drawn: Option<drawing::Drawn>| {
+        drawn.map(|(picture, is_whole)| Image {
+            picture,
+            full: wanted,
+            eighths: None,
+            is_drawn: true,
+            lacks: !is_whole,
+        })
+    };
+    if let Some(node) = drawing {
+        return drawing::inline(chapter, node, wanted, budget).map(of_drawn);
+    }
+    let book = chapter.book;
     let mut meter = Meter::new(budget.remaining());
     let data = book.read(part, MOST_FILE, &mut meter);
     budget.spend(meter.used())?;
@@ -225,6 +251,9 @@ fn read(
         Err(Wrong::WorkLimit) => return Err(Fault::Exhausted),
         Err(_) => return Ok(None),
     };
+    if book.kind(part) == Kind::Svg {
+        return drawing::file((book, part), &data, wanted, budget).map(of_drawn);
+    }
     // (Names and lists of kinds are often wrong, and every reader goes by the first bytes.)
     let decoded = if is_jpeg(&data) {
         jpeg(&data, &|_, _| wanted, budget)?
@@ -232,6 +261,8 @@ fn read(
         png(&data, budget)?
     } else if is_gif(&data) {
         gif(&data, budget)?
+    } else if is_webp(&data) {
+        webp(&data, budget)?
     } else {
         None
     };
@@ -239,7 +270,7 @@ fn read(
     let Some(decoded) = decoded else { return Ok(None) };
     let (full, eighths) = (decoded.full, decoded.eighths);
     let picture = decoded.finish(budget)?;
-    Ok(picture.map(|(picture, _)| Image { picture, full, eighths }))
+    Ok(picture.map(|(picture, _)| Image { picture, full, eighths, is_drawn: false, lacks: false }))
 }
 
 impl Pictures for OnPage<'_> {
@@ -252,12 +283,19 @@ impl Pictures for OnPage<'_> {
         picture: &Picture,
         wanted: (u32, u32),
     ) -> Option<&mut mainsheet_raster::Picture> {
-        let found = self.named.0.get(&name(picture)).and_then(|(part, _)| *part);
+        let found = self.named.0.get(&name(picture)).and_then(|(part, _)| match (part, picture) {
+            (Some(part), _) => Some((*part, None)),
+            (None, Picture::Drawn(node)) => Some((self.chapter.part, Some(*node))),
+            (None, Picture::Named(_) | Picture::Styled(_)) => None,
+        });
         let Some(part) = found else {
             self.is_missing = true;
             return None;
         };
-        let is_enough = |image: &Image| is_enough(image.full, image.eighths, wanted);
+        let is_enough = |image: &Image| {
+            let is_smaller = image.is_drawn && (image.full.0 < wanted.0 || image.full.1 < wanted.1);
+            !is_smaller && is_enough(image.full, image.eighths, wanted)
+        };
         let Shelf { known, bytes, .. } = &mut *self.shelf;
         let is_known = known.get(&part).is_some_and(|known| known.as_ref().is_none_or(is_enough));
         if !is_known {
@@ -268,7 +306,7 @@ impl Pictures for OnPage<'_> {
             if *bytes > KEPT / 2 {
                 known.clear();
             }
-            match read(self.book, part, wanted, &mut self.budget) {
+            match read(self.chapter, part, wanted, &mut self.budget) {
                 Ok(image) => {
                     known.insert(part, image);
                 }
@@ -280,7 +318,7 @@ impl Pictures for OnPage<'_> {
             }
         }
         let image = known.get_mut(&part).and_then(Option::as_mut);
-        self.is_missing |= image.is_none();
+        self.is_missing |= image.as_ref().is_none_or(|image| image.lacks);
         image.map(|image| &mut image.picture)
     }
 }

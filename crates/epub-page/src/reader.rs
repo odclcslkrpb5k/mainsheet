@@ -1,5 +1,6 @@
 //! A book that is read: its chapters are laid out when they are asked for, and painted page by page (docs/plan-epub.md §4).
 
+use crate::drawing::Chapter;
 use crate::paint::Outlines;
 use crate::places::{Places, Tops};
 use crate::saying::{Said, Saying};
@@ -144,6 +145,8 @@ fn viewport(tree: &Tree) -> Option<(f64, f64)> {
 #[derive(Debug)]
 struct Laid {
     sheet: Sheet,
+    /// For the drawings in it, which are drawn when they are seen.
+    tree: Tree,
     styled: Styled,
     boxes: Boxes,
     files: FontFiles,
@@ -335,8 +338,8 @@ impl<'b> Reader<'b> {
         let syntax = |error| trouble(Error::Part(error));
         let is_picture = match self.book.kind(part) {
             Kind::Xhtml => false,
-            Kind::Picture => true,
-            Kind::Svg | Kind::Style | Kind::Font | Kind::Ncx | Kind::Other => {
+            Kind::Picture | Kind::Svg => true,
+            Kind::Style | Kind::Font | Kind::Ncx | Kind::Other => {
                 return Err(Trouble::Unreadable);
             }
         };
@@ -375,7 +378,6 @@ impl<'b> Reader<'b> {
             Named::find(at, &tree, (&styled, &boxes), &mut known, meter).map_err(trouble)?;
         let places = Places::find(&tree, &boxes, meter).map_err(trouble)?;
         let is_cut = tree.cut().is_some();
-        drop(tree);
         let natural = |picture: &Picture| {
             let (width, height) = pictures.size(picture)?;
             Some((Px::new(width.into()), Px::new(height.into())))
@@ -396,6 +398,7 @@ impl<'b> Reader<'b> {
         let outlines = Outlines::default();
         Ok(Laid {
             sheet,
+            tree,
             styled,
             boxes,
             files,
@@ -506,12 +509,22 @@ impl<'b> Reader<'b> {
         if u64::from(width).saturating_mul(height.into()) > MOST_PIXELS {
             return Err(Trouble::TooLarge);
         }
+        let asked = self.book.chapters().get(chapter).ok_or(Trouble::NoSuchPage)?;
+        let part = asked.part.ok_or(Trouble::Unreadable)?;
         self.with(chapter, true, |laid| {
             let number = usize::try_from(page).map_err(|_e| Trouble::NoSuchPage)?;
             let &page = laid.pages.get(number).ok_or(Trouble::NoSuchPage)?;
             let mut known = self.shelf.try_borrow_mut().map_err(|_e| Trouble::Unreadable)?;
-            let mut pictures = known.of(&self.book, &laid.pictures);
             let scale = dpi / PX_PER_INCH;
+            let own = Chapter {
+                book: &self.book,
+                part,
+                tree: &laid.tree,
+                styled: &laid.styled,
+                files: &laid.files,
+                scale: scale * laid.sheet.zoom,
+            };
+            let mut pictures = known.of(own, &laid.pictures);
             let begin = |at: u32| f64::from(laid.sheet.margin) * scale - f64::from(at);
             let look = Look { scale: scale * laid.sheet.zoom, left: begin(x), top: begin(y) };
             let white = Rgb([u8::MAX; 3]);

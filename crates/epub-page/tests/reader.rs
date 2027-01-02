@@ -102,6 +102,9 @@ fn a_picture_in_a_line_leaves_room_for_the_letters() {
     assert_eq!(reader.pages(0), Ok(1));
     let seen = shown(&reader, 0, 0);
     assert!(!seen.features.is_cut && count(&seen, RED) > 0);
+    let larger = "<p><a style='font-size: 60px'><img src='r.png'/></a></p>";
+    let data_of_larger = made(&[larger], (20, 2000));
+    assert!(!shown(&Reader::open(&data_of_larger).unwrap(), 0, 0).features.is_cut);
     // An empty chapter has an empty page.
     assert_eq!(reader.pages(1), Ok(1));
     assert_eq!(count(&shown(&reader, 1, 0), [255; 3]), 576 * 864);
@@ -219,4 +222,83 @@ fn a_page_says_a_size_within_reason() {
     {
         assert_eq!(size(none), (432.0, 648.0), "{none}");
     }
+}
+
+/// What stands around what is drawn in the tests of drawings.
+const DRAWING: &str =
+    "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'";
+
+#[test]
+fn drawings_are_drawn_as_large_as_they_are_laid_out() {
+    // A square of a quarter of the drawing, which is made twice as large by the style; and the colour of the text around it.
+    let square = format!(
+        "<div style='color: #c80000'>{DRAWING} viewBox='0 0 40 40' style='display: block; width: 80px'>
+        <g><rect x='10' y='10' width='20' height='20' fill='currentColor'/></g></svg></div>"
+    );
+    // One that has a picture of the book in it among other things, twice, and one that is not in the book.
+    let with = format!(
+        "{DRAWING} width='100' height='100' style='display: block'><rect width='1' height='1'/>
+        <image xlink:href='r.png' width='30' height='40'/><image href='r.png' x='50' width='30' height='40'/></svg>"
+    );
+    let gone = format!(
+        "{DRAWING} width='50' height='50'><rect width='9' height='9'/><image href='http://x.example/r.png' width='9' height='9'/></svg>"
+    );
+    let data = made(&[&square, &with, &gone], (30, 40));
+    let reader = Reader::open(&data).unwrap();
+    let seen = shown(&reader, 0, 0);
+    assert_eq!(count(&seen, RED), 40 * 40);
+    assert!(!seen.features.has_lost_pictures);
+    let whole = Viewport { x: 0, y: 0, width: PAGE.0 * 2, height: PAGE.1 * 2 };
+    // Twice as large it is drawn anew, and its edges are as sharp.
+    assert_eq!(count(&reader.render((0, 0), DPI * 2.0, whole).unwrap(), RED), 80 * 80);
+    // (The first pixel is under the other square.)
+    assert_eq!(count(&shown(&reader, 1, 0), RED), 2 * 30 * 40);
+    assert!(shown(&reader, 2, 0).features.has_lost_pictures);
+}
+
+#[test]
+fn letters_in_drawings_are_of_the_books_fonts() {
+    let words = |more: &str| {
+        let text = format!("<text x='10' y='50' font-size='40' {more}>mmm</text>");
+        format!("{DRAWING} width='300' height='100' style='display: block'>{text}</svg>")
+    };
+    let data = made(
+        &[&words(""), &words("font-family='monospace'"), &words("font-family='gone'")],
+        (1, 1),
+    );
+    let reader = Reader::open(&data).unwrap();
+    // How far to the right there is anything.
+    let reach = |chapter| {
+        let seen = shown(&reader, chapter, 0);
+        assert!(!seen.features.has_lost_pictures);
+        let dark = |(_, pixel): &(usize, &[u8; 3])| pixel[0] < 128;
+        let pixels = seen.pixmap.data().as_chunks::<3>().0;
+        pixels.iter().enumerate().filter(dark).map(|(at, _)| at % 576).max().unwrap() - 72
+    };
+    // An m is 0.778 of its size wide in the one, and 0.6 in the other.
+    let (serif, mono, other) = (reach(0), reach(1), reach(2));
+    assert!((98..=104).contains(&serif) && (78..=83).contains(&mono), "{serif} {mono}");
+    assert_eq!(other, serif);
+}
+
+#[test]
+fn a_drawing_may_be_a_file_or_a_chapter() {
+    let drawing = format!(
+        "{DRAWING} width='60' height='90'><rect width='60' height='90' fill='#c80000'/></svg>"
+    );
+    let chapter = "<html xmlns='http://www.w3.org/1999/xhtml'><head/><body style='margin: 0'><img src='d.svg' style='display: block'/></body></html>";
+    let items = item("c", "c.xhtml", "") + &item("d", "d.svg", "");
+    let spine = "<spine><itemref idref='c'/><itemref idref='d'/></spine>";
+    let meta = "<meta property='rendition:layout'>pre-paginated</meta>";
+    let data = book(&vec![
+        (CONTAINER.into(), container(&root(PACKAGE)).into()),
+        (PACKAGE.into(), package(meta, &items, spine).into()),
+        ("OEBPS/c.xhtml".into(), chapter.into()),
+        ("OEBPS/d.svg".into(), drawing.into()),
+    ]);
+    let reader = Reader::open(&data).unwrap();
+    assert_eq!(count(&shown(&reader, 0, 0), RED), 60 * 90);
+    assert_eq!(reader.page_size(1), (45.0, 67.5));
+    let viewport = Viewport { x: 0, y: 0, width: 60, height: 90 };
+    assert_eq!(count(&reader.render((1, 0), DPI, viewport).unwrap(), RED), 60 * 90);
 }

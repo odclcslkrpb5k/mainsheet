@@ -16,6 +16,7 @@
 
 mod boxes;
 mod counting;
+mod drawing;
 mod ends;
 mod flow;
 mod fonts;

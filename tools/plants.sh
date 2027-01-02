@@ -1391,3 +1391,12 @@ plant_letters_by_any_step() {
 plant_letters_not_kept() {
   sed -i 's/^        let letters = letters\.map_or_else(String::new, |step| format!(" {step}"));$/        let letters = letters.map_or_else(String::new, |step| format!(" {}", step.min(1)));/' crates/viewer/src/keeper.rs
 }
+plant_webp_is_free() {
+  sed -i 's/^    budget\.spend(work\.min(max_work))?;$/    budget.spend(work.min(1))?;/' crates/picture/src/lib.rs
+}
+plant_drawing_stays_as_large_as_first() {
+  sed -i 's/^            !is_smaller \&\& is_enough(image\.full, image\.eighths, wanted)$/            is_smaller || is_enough(image.full, image.eighths, wanted)/' crates/epub-page/src/shelf.rs
+}
+plant_drawing_has_no_colour_of_the_text() {
+  sed -i 's/^            put("color", format!("#{:02x}{:02x}{:02x}", colour\.red, colour\.green, colour\.blue));$/            put("colour", format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue));/' crates/epub-page/src/drawing.rs
+}

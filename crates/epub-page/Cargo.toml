@@ -18,6 +18,7 @@ mainsheet-picture.workspace = true
 mainsheet-raster.workspace = true
 mainsheet-text.workspace = true
 paranoid-font.workspace = true
+paranoid-svg.workspace = true
 paranoid-unicode.workspace = true
 paranoid-woff.workspace = true
 

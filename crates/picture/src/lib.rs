@@ -10,7 +10,7 @@
     clippy::unimplemented
 )]
 #![forbid(unsafe_code)]
-//! The pictures of XPS documents and of books: JPEG, PNG and, for books, GIF, decoded within limits of size, memory and work, and brought to the colours of
+//! The pictures of XPS documents and of books: JPEG, PNG and, for books, GIF and WebP, decoded within limits of size, memory and work, and brought to the colours of
 //! the screen by the profile that they bring. Written for XPS and shared since EPUB needs the same.
 
 pub mod directory;
@@ -266,6 +266,27 @@ pub fn gif(data: &[u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> {
     on_screen(screen, place, size, &raster.into_samples(), budget)
 }
 
+/// Decodes a WebP; of one that moves the first picture, on a clear ground as large as all of it. `None` if it cannot be. One whose data ends
+/// early is shown as far as it goes, as everywhere.
+///
+/// # Errors
+/// [`Error`]
+pub fn webp(data: &[u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> {
+    use paranoid_webp::{Error as Fault, Limits};
+    let max_work = budget.remaining();
+    let limits = Limits { max_side: MOST_SIDE, max_pixels: MOST_PIXELS, max_work };
+    let mut work = 0;
+    let image = paranoid_webp::decode_metered(data, limits, &mut work);
+    // (What was refused is in it, and may be more than there was.)
+    budget.spend(work.min(max_work))?;
+    match image {
+        Ok(image) => Ok(Some(whole(image.raster))),
+        Err(Fault::WorkLimit) => Err(Error::Exhausted),
+        Err(Fault::OutOfMemory) => Err(Error::OutOfMemory),
+        Err(Fault::Truncated | Fault::Corrupt(_) | Fault::TooLarge { .. }) => Ok(None),
+    }
+}
+
 /// Bytes of a pixel with its opacity.
 const RGBA: usize = 4;
 
@@ -436,6 +457,17 @@ pub fn size(data: &[u8], budget: &mut Budget) -> Result<Option<(u32, u32)>, Erro
         said.map(|&[a, b, c, d]| {
             (u16::from_le_bytes([a, b]).into(), u16::from_le_bytes([c, d]).into())
         })
+    } else if is_webp(data) {
+        // (It costs a unit for each byte, and does not say how many were spent.)
+        budget.spend_usize(data.len())?;
+        let max_work = u64::try_from(data.len()).unwrap_or(u64::MAX);
+        let limits =
+            paranoid_webp::Limits { max_side: MOST_SIDE, max_pixels: MOST_PIXELS, max_work };
+        match paranoid_webp::probe(data, limits) {
+            Ok(info) => Some((info.width, info.height)),
+            Err(paranoid_webp::Error::OutOfMemory) => return Err(Error::OutOfMemory),
+            Err(_) => None,
+        }
     } else {
         None
     };
@@ -446,6 +478,13 @@ pub fn size(data: &[u8], budget: &mut Budget) -> Result<Option<(u32, u32)>, Erro
 #[must_use]
 pub fn is_gif(data: &[u8]) -> bool {
     data.starts_with(b"GIF8")
+}
+
+#[must_use]
+pub fn is_webp(data: &[u8]) -> bool {
+    /// Where the name of the format stands, behind the length of the file.
+    const NAME: usize = 8;
+    data.starts_with(b"RIFF") && data.get(NAME..).is_some_and(|rest| rest.starts_with(b"WEBP"))
 }
 
 impl Decoded {

@@ -9,6 +9,7 @@ use mainsheet_epub_syntax::{Book, PartId};
 use paranoid_font::Face;
 use paranoid_unicode::{is_ignorable, is_mark};
 use standing::{FAR, SANS, SERIF, STANDING};
+pub(crate) use standing::{GENERIC_MONO, GENERIC_SANS, GENERIC_SERIF};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -148,7 +149,7 @@ fn named(styled: &Styled) -> BTreeSet<String> {
 }
 
 /// What names of fonts are compared by: capitals make no difference.
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     name.to_lowercase()
 }
 
@@ -256,6 +257,15 @@ impl<'f> Fonts<'f> {
         }
     }
 
+    /// The file of a font.
+    pub(crate) fn data(&self, font: FontId) -> Option<&'f [u8]> {
+        let own = || {
+            let own = self.files.own.get(font.0.checked_sub(STANDING.len())?)?;
+            self.files.files.get(own.1).map(|data| data.as_slice())
+        };
+        STANDING.get(font.0).copied().or_else(own)
+    }
+
     /// The fonts for a style.
     ///
     /// # Errors
@@ -266,11 +276,20 @@ impl<'f> Fonts<'f> {
         let work = u64::try_from(pairs).unwrap_or(u64::MAX).saturating_mul(NAME_WORK);
         spend(meter, work)?;
         let names: Vec<String> = style.font_family.iter().map(spoken).collect();
-        let alike = (names, style.font_weight, style.is_italic);
+        self.choose_named((names, style.font_weight, style.is_italic), meter)
+    }
+
+    /// The fonts for names of families, a weight, and letters that lean or not.
+    pub(crate) fn choose_named(
+        &mut self,
+        alike: Alike,
+        meter: &mut Meter,
+    ) -> Result<FontsId, Error> {
+        spend(meter, NAME_WORK)?;
         if let Some(&id) = self.kept.get(&alike) {
             return Ok(id);
         }
-        let (weight, is_italic) = (style.font_weight, style.is_italic);
+        let (weight, is_italic) = (alike.1, alike.2);
         let mut list: Vec<Used> = Vec::new();
         for name in &alike.0 {
             if let Some(own) = self.own(name, weight, is_italic)? {

@@ -143,8 +143,11 @@ impl Making<'_, '_> {
         }
         self.settle(at, out)?;
         let mut atoms = BTreeMap::new();
-        // (A picture as high as the page leaves the room below the letters of its line free.)
-        let (held, below) = (self.held, self.strut(own)?.1);
+        // (A picture as high as the page leaves the room below the letters of its line free: those of the elements in it too.)
+        let (held, mut below) = (self.held, self.strut(own)?.1);
+        for unit in paragraph.units.iter().filter(|unit| matches!(unit.kind, Kind::Open)) {
+            below = below.max(self.strut(unit.style)?.1);
+        }
         for (number, unit) in paragraph.units.iter_mut().enumerate() {
             if let Kind::Atom(id) = unit.kind {
                 self.held = held.map(|held| less(held, below.max(Px::default())));

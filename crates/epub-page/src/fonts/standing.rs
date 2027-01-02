@@ -26,9 +26,9 @@ pub(super) const MONO: usize = 8;
 pub(super) const FAR: usize = 12;
 
 /// What the families are called that CSS has names for. (A book's own has no space before its name.)
-pub(super) const GENERIC_SERIF: &str = " serif";
-pub(super) const GENERIC_SANS: &str = " sans-serif";
-pub(super) const GENERIC_MONO: &str = " monospace";
+pub(crate) const GENERIC_SERIF: &str = " serif";
+pub(crate) const GENERIC_SANS: &str = " sans-serif";
+pub(crate) const GENERIC_MONO: &str = " monospace";
 
 /// The family that stands in for one of this name, in small letters: for those that Liberation was made to replace, width for
 /// width, and for the most usual that look like one of its families.
