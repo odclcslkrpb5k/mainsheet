@@ -8,8 +8,8 @@ use crate::formula;
 use crate::styled::{StyleId, Styled};
 use crate::{Error, push, spend};
 use mainsheet_css::{
-    Address, Content, ContentPart, Display, Float, ListStyle, Meter, Position, Quotes, Style,
-    TextTransform, WhiteSpace,
+    Address, Colour, Content, ContentPart, Display, Float, ListStyle, Meter, Paint, Position,
+    Quotes, Style, TextTransform, WhiteSpace,
 };
 use mainsheet_epub_syntax::{Language, Node, NodeId, Tree};
 
@@ -131,6 +131,8 @@ pub struct Boxes {
     /// All text that is shown, item after item.
     text: String,
     root: BoxId,
+    /// The style whose background is that of all the page: that of the outermost element, or if it has none that of `body` (CSS 2.1 §14.2).
+    ground: StyleId,
     /// Whether there are formulas, which are written in a row.
     has_formulas: bool,
 }
@@ -155,8 +157,19 @@ impl Boxes {
         let top = tree.root().ok_or(Error::Limit("a chapter without a root"))?;
         let body = tree.children(top).find(is_body).unwrap_or(top);
         let root = making.block(body, None)?;
+        let (outer, looks) = styled.of(top);
+        let ground = match looks.background_color {
+            Paint::Is(Colour { alpha: 0, .. }) => styled.of(body).0,
+            Paint::Is(_) | Paint::Text => outer,
+        };
         let Making { boxes, text, has_formulas, .. } = making;
-        Ok(Self { all: boxes, text, root, has_formulas })
+        Ok(Self { all: boxes, text, root, ground, has_formulas })
+    }
+
+    /// The style whose background is that of all the page.
+    #[must_use]
+    pub fn ground(&self) -> StyleId {
+        self.ground
     }
 
     #[must_use]

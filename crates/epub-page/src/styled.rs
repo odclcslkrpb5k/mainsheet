@@ -197,6 +197,11 @@ impl Styled {
         (before.map(StyleId), after.map(StyleId))
     }
 
+    /// The style of an element's first line, if it has one of its own.
+    pub(crate) fn first_line(&self, node: NodeId) -> Option<StyleId> {
+        self.parts(node).first_line.map(StyleId)
+    }
+
     pub(crate) fn first_letter(&self, node: NodeId) -> Option<StyleId> {
         self.parts(node).first_letter.map(StyleId)
     }

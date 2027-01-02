@@ -198,19 +198,24 @@ pub(crate) fn border_right(style: &Style) -> Px {
 }
 
 impl Paragraph {
-    /// Measures what stands in the lines of a box of the style `own`.
+    /// Measures what stands in the lines of a box of the style `own`. What is directly in the box looks as `shown` says.
     ///
     /// # Errors
     /// When the work is used up, or the memory, or there is too much in one box.
     pub(crate) fn new(
         items: &[Item],
-        own: StyleId,
+        (own, shown): (StyleId, StyleId),
         width: Option<Px>,
         measure: &mut Measure<'_, '_>,
     ) -> Result<Self, Error> {
         let base = u8::from(measure.styled.style_of(own).direction == Direction::Rtl);
         let mut all = Self { base, ..Self::default() };
         all.take(items, own, width, measure)?;
+        if own != shown {
+            for unit in all.units.iter_mut().filter(|unit| unit.style == own) {
+                unit.style = shown;
+            }
+        }
         let count = u64::try_from(all.units.len()).unwrap_or(u64::MAX);
         spend(measure.meter, count.saturating_mul(UNIT_WORK))?;
         all.find_ends(measure)?;
@@ -463,13 +468,13 @@ impl Paragraph {
             level = unit.level;
             is_apart |= measure.styled.style_of(unit.style).letter_spacing != Em::default();
             // (A letter may have two capitals.)
-            let capitals = run.is_small.then(|| c.to_uppercase()).into_iter().flatten();
+            let capitals = run.is_small.then(|| capitals(c)).into_iter().flatten();
             let own = (!run.is_small).then_some(c);
             for c in own.into_iter().chain(capitals) {
                 push(&mut text, Char { c, cluster: at, apart: false })?;
             }
         }
-        let how = how(&run, level, !is_apart);
+        let how = shaping(run.script, level, !is_apart);
         let allowed = measure.meter.left() / FUEL_WORK;
         let mut fuel = Fuel::new(allowed);
         let glyphs = face.shape(&text, how, &mut fuel);
@@ -542,16 +547,44 @@ const REMOVED: u8 = u8::MAX;
 /// The script of letters that are of any, as long as nothing else is known.
 const NONE: [u8; 4] = *b"zyyy";
 
-/// How a run is shaped, here and when it is painted.
-pub(crate) fn how(run: &Run, level: u8, has_ligatures: bool) -> Shaping {
+/// How letters are shaped, here and when they are painted.
+pub(crate) fn shaping(script: [u8; 4], level: u8, has_ligatures: bool) -> Shaping {
     Shaping {
-        script: if run.script == NONE { *b"latn" } else { run.script },
+        script: if script == NONE { *b"latn" } else { script },
         backward: !level.is_multiple_of(2),
         ligatures: has_ligatures,
         kerning: true,
         small_capitals: false,
         vertical: false,
     }
+}
+
+/// Whether what is between two letters can be made wider to fill a line: spaces, and what is around the signs of Chinese and Japanese, which stand
+/// without spaces.
+pub(crate) fn opens(c: char, next: Option<char>) -> bool {
+    if next.is_some_and(is_mark) {
+        return false;
+    }
+    matches!(c, ' ' | '\u{A0}') || is_ideograph(c) || next.is_some_and(is_ideograph)
+}
+
+/// Signs as wide as they are high: Chinese and Japanese ones with their punctuation.
+fn is_ideograph(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2E80}'..='\u{312F}'
+            | '\u{3190}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE4F}'
+            | '\u{FF01}'..='\u{FF60}'
+            | '\u{20000}'..='\u{3FFFF}'
+    )
+}
+
+/// The capitals that stand for a small letter: more than one for a few.
+pub(crate) fn capitals(c: char) -> impl Iterator<Item = char> {
+    c.to_uppercase()
 }
 
 /// The letter whose font is looked for.

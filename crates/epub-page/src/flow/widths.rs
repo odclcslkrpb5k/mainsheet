@@ -75,7 +75,7 @@ impl Making<'_, '_> {
     }
 
     fn line_widths(&mut self, items: &[Item], own: StyleId) -> Result<(Px, Px), Error> {
-        let paragraph = Paragraph::new(items, own, None, &mut self.measure)?;
+        let paragraph = Paragraph::new(items, (own, own), None, &mut self.measure)?;
         // What stands since the last place where a line may end, and since the last where it must: as far as the last ink, and with
         // the spaces behind it.
         let (mut word, mut line) = (Ink::default(), Ink::default());

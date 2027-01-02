@@ -344,3 +344,9 @@ line ends; of those in tables 97.4, where it had 92.7.
 **E2, pages (2027-01-02).** All places where nothing stands across are found once, and each page takes the best of those in its lower half; 25 µs a chapter in the median. Of 2,323 page ends, each judged from Chrome's own beginning of the page, 88.6% are at the same word and 95% within
 two lines. What differs is mostly chosen: a heading goes with what follows it, and a paragraph of three lines is not parted. Chapters made to be dear cost what their size does, 21 kinds of them; on 8,000 chapters made by chance no line lay on a float, and on 3,000 none was lost
 between pages or shown twice.
+
+**E2, the rest of the layout, and painting (2027-01-02).** Marks of lists, first lines that look otherwise, what is painted beside its place or placed by itself, grounds and borders of elements in a line, heads of tables again on each page, and tables that are
+too wide made smaller. A page is painted with the library that PDF and XPS use; letters are shaped again as they were measured, borders and pictures go to whole pixels. A page takes some 5 to 20 ms the first time and under one once its letters are known.
+Beside Chrome's pictures of 222 chapters, 3,000 pixels of each, in bands of 100: 90.0% are alike. What is not is vertical Japanese, drawings (SVG), columns, formulas, and lines that we choose not to fill. Looking at pictures found what positions had not shown: a float at the top of a box goes down with a margin that comes later; spaces after
+`<br/>` in an element; Chinese is filled between its signs; percent of a table's padding; the height of a line is rounded where other lengths are cut. **A line that would need spaces wider than three quarters of its letters' size is not filled** (D2): without hyphens those look torn.
+Left for E4: drawings, rounded corners, several pictures behind one box, colours that change, the order of what lies on each other.

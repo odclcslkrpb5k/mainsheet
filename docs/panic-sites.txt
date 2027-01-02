@@ -236,6 +236,10 @@
 # Reviewed 2026-12-27, the standard PostScript fonts: maps filled from our own bundled files, and shared values dropped.
 #
 # Reviewed 2026-12-27, after the review of the PostScript runner: std again, maps and shared values, and our own bundled files.
+#
+# Reviewed 2027-01-02, the rest of EPUB's layout and its painting: handle_error and handle_alloc_error, where a list grows by what stands in a line or a box, which was
+# paid for before; by the letters of a stretch, paid for by its text; or by at most eight stripes of a border. An outline is kept once read, 20,000 at most. `split_off` is held to
+# the length. `clamp`: between a hundredth and an eighth of a size that is finite and not below nothing. Sums of `enumerate` and `count`: of things in memory. The rest is within std's map.
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-cmap: <mainsheet_cmap::map::CMap as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
@@ -397,8 +401,11 @@ mainsheet-css: mainsheet_css::sheet::fits::{closure#4} -> alloc::raw_vec::handle
 mainsheet-epub-page: <*mut [mainsheet_epub_page::styled::Open]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(i64, i64, mainsheet_epub_page::pages::Wish)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_css::fonts::FontFace, usize)>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::boxes::BoxId, (mainsheet_css::value::Px, mainsheet_css::value::Px))>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::boxes::BoxId, mainsheet_css::value::Px, i64)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::boxes::Group, core::option::Option<mainsheet_epub_page::styled::StyleId>)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::flow::Fragment, i64, mainsheet_epub_page::flow::tables::Base)>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::flow::lines::Raise, (mainsheet_css::value::Px, mainsheet_css::value::Px))>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::styled::StyleId, mainsheet_epub_syntax::tree::NodeId)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<(mainsheet_epub_page::styled::StyleId, u32)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_css::fonts::FontFace>>::grow_one -> alloc::raw_vec::handle_error
@@ -407,12 +414,14 @@ mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_css::style::Style>>::grow
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::boxes::Block>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::boxes::Cell>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Fragment>>::grow_one -> alloc::raw_vec::handle_error
-mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Line>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Mark>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Placed>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Span>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::Stretch>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::columns::Span>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::floats::One>>::grow_one -> alloc::raw_vec::handle_error
+mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::lines::InLine>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::lines::Open>>::grow_one -> alloc::raw_vec::handle_error
-mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::lines::Raise>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::flow::tables::Place>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::pages::Page>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <alloc::raw_vec::RawVec<mainsheet_epub_page::pages::Place>>::grow_one -> alloc::raw_vec::handle_error
@@ -455,12 +464,12 @@ mainsheet-epub-page: <mainsheet_epub_page::boxes::Making>::rows -> alloc::raw_ve
 mainsheet-epub-page: <mainsheet_epub_page::boxes::Making>::table -> alloc::raw_vec::handle_error (through <core::iter::sources::successors::Successors as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::boxes::Making>::whole -> alloc::raw_vec::handle_error (through <core::iter::sources::successors::Successors as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Flow>::new -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::block -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::split_off)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::cells -> alloc::raw_vec::handle_error (through alloc::vec::from_elem)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::fill -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::fill -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::fill -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::fill -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::line -> alloc::raw_vec::handle_error
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::line -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::line -> core::option::unwrap_failed (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::line_widths -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -476,6 +485,7 @@ mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::metric -> core::slice:
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::places -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::resize)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::places -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::take_while::TakeWhile as core::iter::traits::iterator::Iterator>::count)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::said_columns -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::table -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::widths -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::widths -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::widths -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -483,6 +493,9 @@ mainsheet-epub-page: <mainsheet_epub_page::flow::Making>::widths -> core::slice:
 mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Filling>::gaps -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::filter::Filter as core::iter::traits::iterator::Iterator>::count)
 mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Filling>::order -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
 mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Filling>::order -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Open as <[_]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::with_capacity_in)
+mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Spans>::find -> alloc::raw_vec::handle_error (through <core::ops::range::Range as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-epub-page: <mainsheet_epub_page::flow::lines::Spans>::new -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::fonts::FontFiles>::read -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::fonts::FontFiles>::read -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::fonts::FontFiles>::read -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -508,6 +521,19 @@ mainsheet-epub-page: <mainsheet_epub_page::pages::Finding>::fragment -> core::op
 mainsheet-epub-page: <mainsheet_epub_page::pages::Finding>::fragment -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: <mainsheet_epub_page::pages::Finding>::fragment -> core::panicking::panic (through <alloc::collections::btree::map::entry::Entry>::or_insert)
 mainsheet-epub-page: <mainsheet_epub_page::pages::Finding>::fragment -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::entry::Entry>::or_insert)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::glyphs -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::marked -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::rules -> core::panicking::panic_fmt (through <f64>::clamp)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::stretch -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::stretch -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::stretch -> alloc::raw_vec::handle_error (through <core::option::IntoIter as core::iter::traits::iterator::Iterator>::collect)
+mainsheet-epub-page: <mainsheet_epub_page::paint::Painter>::stretch -> core::panicking::panic_const::panic_const_add_overflow
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::paint::letters::Outlines>::get::{closure#1} -> alloc::alloc::handle_alloc_error (through <alloc::rc::Rc>::new)
 mainsheet-epub-page: <mainsheet_epub_page::paragraph::Letters>::list -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::paragraph::Letters>::list -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::paragraph::Letters>::list -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -596,6 +622,10 @@ mainsheet-epub-page: mainsheet_epub_page::hints::hints -> alloc::raw_vec::handle
 mainsheet-epub-page: mainsheet_epub_page::hints::hints::{closure#0} -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-page: mainsheet_epub_page::hints::kind -> alloc::raw_vec::handle_error (through <str>::to_ascii_lowercase)
 mainsheet-epub-page: mainsheet_epub_page::hints::sides -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::paint::borders::paint -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::paint::borders::paint -> core::panicking::panic_const::panic_const_add_overflow (through <core::iter::adapters::enumerate::Enumerate as core::iter::traits::iterator::Iterator>::next)
+mainsheet-epub-page: mainsheet_epub_page::paint::borders::stripes -> alloc::alloc::handle_alloc_error
+mainsheet-epub-page: mainsheet_epub_page::paint::borders::stripes::{closure#3} -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-epub-page: mainsheet_epub_page::push::<(mainsheet_css::value::Px, i64, mainsheet_epub_page::flow::FragmentId)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<(mainsheet_epub_syntax::package::PartId, mainsheet_css::sheet::Sheet)> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<alloc::vec::Vec<mainsheet_epub_page::fonts::Used>> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
@@ -603,6 +633,9 @@ mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::boxes::Box
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::boxes::Item> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::boxes::Row> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::flow::Area> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::flow::Head> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::flow::Line> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
+mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::flow::Shift> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::fonts::Used> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::sheets::Found> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_page::styled::Open> -> core::option::unwrap_failed (through core::ptr::drop_glue)

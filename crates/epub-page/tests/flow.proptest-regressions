@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc db6c9a8eb02d42d895db052b5f689fdd80083518f79589f3efa0b92d0e1c7654 # shrinks to body = "<p><span style='float: right; clear: none; width: 46px; height: 1px'></span></p>", more = "<p><span style='float: right; clear: none; width: 94px; height: 1px'></span><span style='float: right; clear: none; width: 79px; height: 37px'></span>a a </p>"

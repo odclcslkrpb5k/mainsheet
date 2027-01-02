@@ -170,6 +170,9 @@ fn align(name: &str, word: &str, out: &mut Vec<Set>) {
         ("img" | "table" | "hr" | "caption", _) => {}
         (_, "left") => out.push(Set::TextAlign(TextAlign::Left)),
         (_, "right") => out.push(Set::TextAlign(TextAlign::Right)),
+        ("div" | "td" | "th" | "tr" | "tbody" | "thead" | "tfoot", "center" | "middle") => {
+            out.push(Set::TextAlign(TextAlign::CenterAll));
+        }
         (_, "center" | "middle") => out.push(Set::TextAlign(TextAlign::Center)),
         (_, "justify") => out.push(Set::TextAlign(TextAlign::Justify)),
         _ => {}

@@ -1,15 +1,25 @@
 //! Lines: how much goes into each, how high it is, and where in it everything stands (CSS 2.1 §9.4.2, §10.8).
 
-use super::{At, Down, Fragment, FragmentId, Line, Making, Own, Stretch, add, half, less, px};
+use super::{
+    At, Down, Fragment, FragmentId, Line, Making, Own, Span, Stretch, add, half, less, px, shifted,
+};
 use crate::fonts::Heights;
-use crate::paragraph::{FINE, Kind, Paragraph, Run, Unit, fine};
+use crate::pages::is_seen;
+use crate::paragraph::{FINE, Kind, Paragraph, Run, Unit, fine, opens};
 use crate::{BoxId, Error, Item, StyleId, push, spend};
-use mainsheet_css::{Align, Em, LineHeight, Px, Style, TextAlign, WhiteSpace};
+use mainsheet_css::{
+    Align, Decoration, Direction, Em, LineHeight, Position, Px, Size, Style, TextAlign, WhiteSpace,
+};
 use paranoid_unicode::{Break, Levels};
 use std::collections::BTreeMap;
 
 /// Units of work for each thing in a line, once more: where it stands.
 const PLACE_WORK: u64 = 60;
+/// Spaces are made wider by no more than three quarters of the letters' size to fill a line: one that would need more is
+/// set as text that is not justified (docs/plan-epub.md D2).
+const WIDEST_QUARTERS: i64 = 3;
+/// What is painted where it stands.
+const NOWHERE: (Px, Px) = (Px::from_whole(0), Px::from_whole(0));
 /// A line may be wider than its room by so much, which is what widths are rounded by.
 const SLACK: i64 = FINE;
 
@@ -35,11 +45,16 @@ enum Raise {
     Bottom,
 }
 
+/// How high a unit stands, and how far beside its place it is painted.
+type Stand = (Raise, (Px, Px));
+
 /// An element that is open where a line begins, or is come to.
 #[derive(Debug, Clone, Copy)]
 struct Open {
     style: StyleId,
     raise: Raise,
+    /// How far beside its place it is painted, with all that it is in.
+    shift: (Px, Px),
 }
 
 /// How much of a paragraph goes into a line.
@@ -107,19 +122,26 @@ impl Making<'_, '_> {
         at: &mut At,
         out: &mut Fragment,
     ) -> Result<(), Error> {
-        let mut paragraph = Paragraph::new(items, own, Some(room.1), &mut self.measure)?;
+        let mut paragraph = Paragraph::new(items, (own, own), Some(room.1), &mut self.measure)?;
         let style = self.measure.styled.style_of(own);
         if !paragraph.units.iter().any(|unit| self.is_ink(unit)) {
             // There is no line: what floats stands where one would be.
             let y = at.y.saturating_add(at.margins.sum());
+            if at.first.is_some() {
+                return self.beside(&paragraph.units, room, y, out);
+            }
+            // Where that is, is not known yet.
             for unit in &paragraph.units {
                 if let Kind::Float(id) = unit.kind {
-                    self.float(id, room, y, out)?;
+                    push(&mut self.pending, (id, room))?;
                 }
             }
-            return Ok(());
+            let others: Vec<Unit> = paragraph.units;
+            let others: Vec<Unit> =
+                others.into_iter().filter(|unit| !matches!(unit.kind, Kind::Float(_))).collect();
+            return self.beside(&others, room, y, out);
         }
-        at.settle();
+        self.settle(at, out)?;
         let mut atoms = BTreeMap::new();
         for (number, unit) in paragraph.units.iter_mut().enumerate() {
             if let Kind::Atom(id) = unit.kind {
@@ -128,9 +150,23 @@ impl Making<'_, '_> {
                 atoms.insert(number, own);
             }
         }
+        // A first line that looks otherwise is measured by itself: it has the same units.
+        let node = self.measure.boxes.get(of).and_then(|block| block.node);
+        let first_line = node.and_then(|node| self.measure.styled.first_line(node));
+        let mut others = None;
+        if let Some(first) = first_line {
+            let shown = (own, first);
+            let mut line = Paragraph::new(items, shown, Some(room.1), &mut self.measure)?;
+            for (unit, atom) in line.units.iter_mut().zip(&paragraph.units) {
+                if let Kind::Atom(_) = unit.kind {
+                    unit.wide = atom.wide;
+                }
+            }
+            others = Some(std::mem::replace(&mut paragraph, line));
+        }
         let mut filling = Filling {
             of,
-            own,
+            own: first_line.unwrap_or(own),
             style,
             paragraph,
             atoms,
@@ -140,7 +176,30 @@ impl Making<'_, '_> {
         };
         let mut start = 0;
         while let Some(begun) = filling.begin(start, self) {
+            filling.hide_spaces(begun, self);
             start = self.line(&mut filling, (begun, start == 0), at, out)?;
+            if let Some(others) = others.take() {
+                (filling.paragraph, filling.own) = (others, own);
+            }
+        }
+        let rest = filling.paragraph.units.get(start..).unwrap_or_default();
+        self.beside(rest, room, at.y, out)
+    }
+
+    /// Takes what stands in no line: floats, and boxes that stand by themselves.
+    fn beside(
+        &mut self,
+        units: &[Unit],
+        room: (Px, Px),
+        y: Down,
+        out: &mut Fragment,
+    ) -> Result<(), Error> {
+        for unit in units {
+            match unit.kind {
+                Kind::Float(id) => self.float(id, room, y, out)?,
+                Kind::Placed(id) => push(&mut self.waiting, (id, room.0, y))?,
+                Kind::Letter(..) | Kind::Open | Kind::Close | Kind::Break | Kind::Atom(_) => {}
+            }
         }
         Ok(())
     }
@@ -229,7 +288,8 @@ impl Making<'_, '_> {
             while let Some(&unit) = filling.paragraph.units.get(number) {
                 spend(self.measure.meter, PLACE_WORK)?;
                 let room = fine(less(band.1, band.0)).saturating_add(SLACK);
-                if unit.end != Break::No && number > start {
+                // (Behind nothing but hidden spaces no line ends.)
+                if unit.end != Break::No && number > start && place.at > fine(indent) {
                     let hyphen = filling.hyphen(number);
                     let ink = place.ink.saturating_add(hyphen.unwrap_or(0));
                     if hyphen.is_none() || ink <= room {
@@ -340,6 +400,11 @@ impl Making<'_, '_> {
         self.place_float(style, own, room, y, out)
     }
 
+    /// What a line of a style keeps free above and below where its letters stand, whatever is in it.
+    pub(super) fn strut(&mut self, id: StyleId) -> Result<(Px, Px), Error> {
+        self.metric(id).map(|metric| (metric.up, metric.down))
+    }
+
     /// How letters of a style stand in a line.
     fn metric(&mut self, id: StyleId) -> Result<Metric, Error> {
         if let Some(&known) = self.metrics.get(&id) {
@@ -406,7 +471,7 @@ impl Making<'_, '_> {
             let own = self.metric(one.style)?;
             all.take((own.up, own.down), one.raise);
         }
-        let root = Open { style: filling.own, raise: Raise::By(Px::default()) };
+        let root = Open { style: filling.own, raise: Raise::By(Px::default()), shift: NOWHERE };
         for number in start..end {
             let Some(&unit) = filling.paragraph.units.get(number) else { break };
             let around = open.last().copied().unwrap_or(root);
@@ -415,7 +480,7 @@ impl Making<'_, '_> {
                     let own = self.metric(unit.style)?;
                     let raise = self.raise(unit.style, around, (own.up, own.down))?;
                     all.take((own.up, own.down), raise);
-                    push(&mut open, Open { style: unit.style, raise })?;
+                    push(&mut open, Open { style: unit.style, raise, shift: NOWHERE })?;
                 }
                 Kind::Close => {
                     open.pop();
@@ -456,50 +521,22 @@ impl Making<'_, '_> {
         out: &mut Fragment,
     ) -> Result<(), Error> {
         let ink_end = filling.ink_end(start, fit.end);
-        let is_backward = filling.paragraph.base == 1;
-        let align = match filling.style.text_align {
-            TextAlign::Start if is_backward => TextAlign::Right,
-            TextAlign::End if is_backward => TextAlign::Left,
-            TextAlign::Start => TextAlign::Left,
-            TextAlign::End => TextAlign::Right,
-            other @ (TextAlign::Left
-            | TextAlign::Right
-            | TextAlign::Center
-            | TextAlign::Justify) => other,
-        };
-        let free = fine(less(right, left)).saturating_sub(fit.ink).max(0);
-        let mut wider = 0;
-        let mut before = match align {
-            TextAlign::Right => free,
-            TextAlign::Center => free / 2,
-            TextAlign::Left | TextAlign::Start | TextAlign::End | TextAlign::Justify => 0,
-        };
-        if align == TextAlign::Justify {
-            let gaps = filling.gaps(start, ink_end);
-            if fit.is_last || gaps == 0 {
-                before = if is_backward { free } else { 0 };
-            } else {
-                wider = free.checked_div(gaps).unwrap_or(0);
-            }
-        }
-        // (The indent is where the text begins: on the right, if it goes from there.)
-        let mut x = fine(left).saturating_add(before);
-        if !is_backward {
-            x = x.saturating_add(fine(indent));
-        }
+        let (mut x, wider) = filling.aligned((start, ink_end), fit, (left, right), indent);
         let first = out.stretches.len();
+        let mut spans = Spans::new(&filling.open);
         let raises = self.raises(filling, (start, fit.end))?;
+        spans.find(filling, (start, fit.end), &raises)?;
         let mut writer = Writer { open: None, out: &mut out.stretches };
         for number in filling.order(start, ink_end)? {
             let Some(unit) = filling.paragraph.units.get(number) else { continue };
             let raise = number.checked_sub(start).and_then(|at| raises.get(at)).copied();
-            let raise = raise.unwrap_or(Raise::By(Px::default()));
+            let (raise, shift) = raise.unwrap_or((Raise::By(Px::default()), NOWHERE));
+            let expands = number.saturating_add(1) < ink_end && filling.is_gap(number);
+            let more = if expands { wider } else { 0 };
             let wide = match unit.kind {
                 Kind::Letter('\t', _) => tab(x.saturating_sub(fine(left)), unit.wide),
-                Kind::Letter(' ' | '\u{A0}', _) => unit.wide.saturating_add(wider),
-                Kind::Letter(..) | Kind::Open | Kind::Close | Kind::Break | Kind::Atom(_) => {
-                    unit.wide
-                }
+                Kind::Letter(..) => unit.wide.saturating_add(more),
+                Kind::Open | Kind::Close | Kind::Break | Kind::Atom(_) => unit.wide,
                 Kind::Float(_) | Kind::Placed(_) => 0,
             };
             if let Kind::Atom(_) = unit.kind
@@ -512,23 +549,46 @@ impl Making<'_, '_> {
                     Raise::Bottom => less(add(up, down), add(above, below)),
                 };
                 if let Some(fragment) = own.fragment {
-                    let place = (px(x), top.saturating_add(down_by.parts().into()), fragment);
+                    let place = (
+                        add(px(x), shift.0),
+                        top.saturating_add(add(down_by, shift.1).parts().into()),
+                        fragment,
+                    );
                     push::<(Px, Down, FragmentId)>(&mut out.inner, place)?;
                 }
             }
             if let Kind::Letter(c, byte) = unit.kind
+                && !(c == ' ' && unit.wide == 0)
                 && let Some(run) = filling.run(number)
             {
-                let by = match raise {
-                    Raise::By(by) => by,
-                    Raise::Top => less(up, self.metric(unit.style)?.up),
-                    Raise::Bottom => less(self.metric(unit.style)?.down, down),
-                };
-                writer.letter(&Letter { run, unit, byte: (byte, c), x, wide, raise: by, wider })?;
+                let by = self.lift(raise, unit.style, (up, down))?;
+                writer.letter(&Letter {
+                    run,
+                    unit,
+                    byte: (byte, c),
+                    x,
+                    wide,
+                    raise: by,
+                    wider,
+                    shift,
+                })?;
             }
+            if let Kind::Placed(id) = unit.kind {
+                push(&mut self.waiting, (id, px(x), top))?;
+            }
+            spans.go(number, unit, (x, wide));
             x = x.saturating_add(wide);
         }
         writer.end()?;
+        // Those behind the last ink stand there.
+        for number in ink_end..fit.end {
+            if let Some(Kind::Placed(id)) =
+                filling.paragraph.units.get(number).map(|unit| unit.kind)
+            {
+                push(&mut self.waiting, (id, px(x), top))?;
+            }
+        }
+        let spans = self.put_spans(spans.done(), filling.room.1, (up, down), out)?;
         if fit.has_hyphen
             && let Some(last) = out.stretches.get_mut(first..).and_then(<[Stretch]>::last_mut)
         {
@@ -539,7 +599,48 @@ impl Making<'_, '_> {
         out.last_base = Some(base);
         let stretches = first..out.stretches.len();
         let height = add(up, down);
-        push(&mut out.lines, Line { of: filling.of, top, height, base: up, stretches })
+        push(&mut out.lines, Line { of: filling.of, top, height, base: up, stretches, spans })
+    }
+
+    /// Puts the elements of a line that are seen themselves where they stand.
+    fn put_spans(
+        &mut self,
+        all: Vec<InLine>,
+        room: Px,
+        (up, down): (Px, Px),
+        out: &mut Fragment,
+    ) -> Result<std::ops::Range<usize>, Error> {
+        let first = out.spans.len();
+        for InLine { open, from, until, begins, ends, .. } in all {
+            let style = self.measure.styled.style_of(open.style);
+            let has_rules = style.text_decoration != Decoration::default();
+            if !(is_seen(style) || has_rules) || until < from {
+                continue;
+            }
+            // Its margins are not of it. It begins on the left, if it goes from left to right.
+            let (on_left, on_right) =
+                if style.direction == Direction::Ltr { (begins, ends) } else { (ends, begins) };
+            let margin = |is_there: bool, size: Size| {
+                let size = size.of(Some(room)).filter(|_| is_there);
+                fine(size.unwrap_or_default())
+            };
+            let from = from.saturating_add(margin(on_left, style.margin_left));
+            let until = until.saturating_sub(margin(on_right, style.margin_right));
+            let raise = self.lift(open.raise, open.style, (up, down))?;
+            let width = less(px(until), px(from));
+            let (style, shift) = (open.style, open.shift);
+            push(&mut out.spans, Span { style, x: px(from), width, raise, begins, ends, shift })?;
+        }
+        Ok(first..out.spans.len())
+    }
+
+    /// How much higher than the line's letters something stands, now that it is known how high the line is.
+    fn lift(&mut self, raise: Raise, id: StyleId, (up, down): (Px, Px)) -> Result<Px, Error> {
+        Ok(match raise {
+            Raise::By(by) => by,
+            Raise::Top => less(up, self.metric(id)?.up),
+            Raise::Bottom => less(self.metric(id)?.down, down),
+        })
     }
 
     /// How high each unit of a line stands. What is open at its end stays so for the next.
@@ -547,8 +648,8 @@ impl Making<'_, '_> {
         &mut self,
         filling: &mut Filling<'_>,
         (start, end): (usize, usize),
-    ) -> Result<Vec<Raise>, Error> {
-        let root = Open { style: filling.own, raise: Raise::By(Px::default()) };
+    ) -> Result<Vec<Stand>, Error> {
+        let root = Open { style: filling.own, raise: Raise::By(Px::default()), shift: NOWHERE };
         let mut all = Vec::new();
         for number in start..end {
             let Some(&unit) = filling.paragraph.units.get(number) else { break };
@@ -557,19 +658,28 @@ impl Making<'_, '_> {
                 Kind::Open => {
                     let own = self.metric(unit.style)?;
                     let raise = self.raise(unit.style, around, (own.up, own.down))?;
-                    push(&mut filling.open, Open { style: unit.style, raise })?;
-                    raise
+                    let style = self.measure.styled.style_of(unit.style);
+                    let (right, down) = if style.position == Position::Relative {
+                        shifted(style, Some(filling.room.1))
+                    } else {
+                        NOWHERE
+                    };
+                    let shift = (add(around.shift.0, right), add(around.shift.1, down));
+                    push(&mut filling.open, Open { style: unit.style, raise, shift })?;
+                    (raise, shift)
                 }
                 Kind::Close => {
                     filling.open.pop();
-                    around.raise
+                    (around.raise, around.shift)
                 }
                 Kind::Atom(_) => {
                     let height =
                         filling.atoms.get(&number).map_or_else(Default::default, Own::stands);
-                    self.raise(unit.style, around, height)?
+                    (self.raise(unit.style, around, height)?, around.shift)
                 }
-                Kind::Letter(..) | Kind::Break | Kind::Float(_) | Kind::Placed(_) => around.raise,
+                Kind::Letter(..) | Kind::Break | Kind::Float(_) | Kind::Placed(_) => {
+                    (around.raise, around.shift)
+                }
             };
             push(&mut all, raise)?;
         }
@@ -628,11 +738,22 @@ impl Filling<'_> {
     /// From which unit on a line begins: spaces at its beginning are not shown, unless they are kept. `None` at the end.
     fn begin(&self, start: usize, making: &Making<'_, '_>) -> Option<usize> {
         let units = self.paragraph.units.get(start..)?;
-        if !units.iter().any(|unit| making.is_ink(unit) || matches!(unit.kind, Kind::Float(_))) {
+        if !units.iter().any(|unit| making.is_ink(unit)) {
             return None;
         }
         let is_shown = |unit: &Unit| !unit.is_space() || making.is_kept(unit);
         Some(start.saturating_add(units.iter().position(is_shown)?))
+    }
+
+    /// Spaces behind the beginning of an element, at the beginning of a line, are not shown either.
+    fn hide_spaces(&mut self, start: usize, making: &Making<'_, '_>) {
+        for unit in self.paragraph.units.get_mut(start..).unwrap_or_default() {
+            match unit.kind {
+                Kind::Letter(' ', _) if !making.is_kept(unit) => unit.wide = 0,
+                Kind::Open | Kind::Close | Kind::Float(_) | Kind::Placed(_) => {}
+                Kind::Letter(..) | Kind::Break | Kind::Atom(_) => break,
+            }
+        }
     }
 
     /// How wide the hyphen is that is shown if a line ends before a unit, if one is.
@@ -650,11 +771,77 @@ impl Filling<'_> {
         end.saturating_sub(behind)
     }
 
-    /// How many spaces can be made wider.
+    /// From where a line goes on to the right, and how much wider its spaces are made.
+    fn aligned(
+        &self,
+        (start, end): (usize, usize),
+        fit: Fit,
+        (left, right): (Px, Px),
+        indent: Px,
+    ) -> (i64, i64) {
+        let is_backward = self.paragraph.base == 1;
+        let align = match self.style.text_align {
+            TextAlign::Start if is_backward => TextAlign::Right,
+            TextAlign::End if is_backward => TextAlign::Left,
+            TextAlign::Start => TextAlign::Left,
+            TextAlign::End => TextAlign::Right,
+            TextAlign::CenterAll => TextAlign::Center,
+            other @ (TextAlign::Left
+            | TextAlign::Right
+            | TextAlign::Center
+            | TextAlign::Justify) => other,
+        };
+        let free = fine(less(right, left)).saturating_sub(fit.ink).max(0);
+        let mut wider = 0;
+        let mut before = match align {
+            TextAlign::Right => free,
+            TextAlign::Center => free / 2,
+            TextAlign::Left
+            | TextAlign::Start
+            | TextAlign::End
+            | TextAlign::Justify
+            | TextAlign::CenterAll => 0,
+        };
+        if align == TextAlign::Justify {
+            let gaps = self.gaps(start, end);
+            if fit.is_last || gaps == 0 {
+                before = if is_backward { free } else { 0 };
+            } else {
+                wider = free.checked_div(gaps).unwrap_or(0);
+                let widest = self.style.font_size.parts().saturating_mul(WIDEST_QUARTERS) / 4;
+                if wider > widest {
+                    // (Words are not divided here, so some lines have few: torn apart they are harder to read.)
+                    (wider, before) = (0, if is_backward { free } else { 0 });
+                }
+            }
+        }
+        // (The indent is where the text begins: on the right, if it goes from there.)
+        let mut x = fine(left).saturating_add(before);
+        if !is_backward {
+            x = x.saturating_add(fine(indent));
+        }
+        (x, wider)
+    }
+
+    /// How many places of a line can be made wider: none is behind its last letter.
     fn gaps(&self, start: usize, end: usize) -> i64 {
-        let units = self.paragraph.units.get(start..end).unwrap_or_default();
-        let is_gap = |unit: &&Unit| matches!(unit.kind, Kind::Letter(' ' | '\u{A0}', _));
-        i64::try_from(units.iter().filter(is_gap).count()).unwrap_or(i64::MAX)
+        let count = (start..end.saturating_sub(1)).filter(|at| self.is_gap(*at)).count();
+        i64::try_from(count).unwrap_or(i64::MAX)
+    }
+
+    /// Whether what is behind a unit can be made wider to fill a line.
+    fn is_gap(&self, number: usize) -> bool {
+        let mut units = self.paragraph.units.get(number..).unwrap_or_default().iter();
+        let Some(Unit { kind: Kind::Letter(c, _), wide, .. }) = units.next() else { return false };
+        if *c == ' ' && *wide == 0 {
+            return false;
+        }
+        let next = units.find_map(|unit| match unit.kind {
+            Kind::Letter(c, _) => Some(Some(c)),
+            Kind::Break | Kind::Atom(_) => Some(None),
+            Kind::Open | Kind::Close | Kind::Float(_) | Kind::Placed(_) => None,
+        });
+        opens(*c, next.flatten())
     }
 
     /// The units of a line from left to right.
@@ -696,6 +883,7 @@ struct Letter<'u> {
     wide: i64,
     raise: Px,
     wider: i64,
+    shift: (Px, Px),
 }
 
 /// Puts letters together that stand side by side and are alike.
@@ -707,7 +895,11 @@ struct Writer<'o> {
 
 impl Writer<'_> {
     fn letter(&mut self, letter: &Letter<'_>) -> Result<(), Error> {
-        let Letter { run, unit, byte: (start, c), x, wide, raise, wider } = *letter;
+        let Letter { run, unit, byte: (start, c), x, wide, raise, wider, shift } = *letter;
+        if c == '\t' {
+            // How far it goes is known here only, and there is nothing to see of it: none is within a stretch.
+            return self.end();
+        }
         let len = u32::try_from(c.len_utf8()).unwrap_or(0);
         let end = start.saturating_add(len);
         let right = x.saturating_add(wide);
@@ -732,6 +924,7 @@ impl Writer<'_> {
             x: px(x),
             width: Px::default(),
             raise,
+            shift,
             wider: px(wider),
             has_hyphen: false,
         };
@@ -743,5 +936,97 @@ impl Writer<'_> {
         let Some((mut stretch, _, until)) = self.open.take() else { return Ok(()) };
         stretch.width = less(px(until), stretch.x);
         push(self.out, stretch)
+    }
+}
+
+/// An element in a line, and how far it goes from left to right.
+#[derive(Debug, Clone, Copy)]
+struct InLine {
+    open: Open,
+    from: i64,
+    until: i64,
+    /// Whether it begins and ends in this line.
+    begins: bool,
+    ends: bool,
+    /// The element that it is in, if that is in the line too.
+    within: Option<usize>,
+}
+
+/// The elements of a line, the outer ones first.
+#[derive(Debug, Default)]
+struct Spans {
+    all: Vec<InLine>,
+    /// Which of them each unit is in directly, from the line's first on.
+    of: Vec<Option<usize>>,
+    first: usize,
+}
+
+impl Spans {
+    /// Those that are open where a line begins.
+    fn new(open: &[Open]) -> Self {
+        let one = |(at, open): (usize, &Open)| InLine {
+            open: *open,
+            from: i64::MAX,
+            until: i64::MIN,
+            begins: false,
+            ends: false,
+            within: at.checked_sub(1),
+        };
+        Self { all: open.iter().enumerate().map(one).collect(), ..Self::default() }
+    }
+
+    /// Finds what the units of a line are in.
+    fn find(
+        &mut self,
+        filling: &Filling<'_>,
+        (start, end): (usize, usize),
+        raises: &[Stand],
+    ) -> Result<(), Error> {
+        self.first = start;
+        let mut open: Vec<usize> = (0..self.all.len()).collect();
+        for (number, &(raise, shift)) in (start..end).zip(raises) {
+            let Some(unit) = filling.paragraph.units.get(number) else { break };
+            if unit.kind == Kind::Open {
+                let own = InLine {
+                    open: Open { style: unit.style, raise, shift },
+                    from: i64::MAX,
+                    until: i64::MIN,
+                    begins: true,
+                    ends: false,
+                    within: open.last().copied(),
+                };
+                push(&mut open, self.all.len())?;
+                push(&mut self.all, own)?;
+            }
+            push(&mut self.of, open.last().copied())?;
+            if unit.kind == Kind::Close
+                && let Some(one) = open.pop().and_then(|at| self.all.get_mut(at))
+            {
+                one.ends = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes a unit in its place into what it is in.
+    fn go(&mut self, number: usize, unit: &Unit, (x, wide): (i64, i64)) {
+        let at = number.checked_sub(self.first).and_then(|at| *self.of.get(at)?);
+        let Some(one) = at.and_then(|at| self.all.get_mut(at)) else { return };
+        if !matches!(unit.kind, Kind::Float(_) | Kind::Placed(_)) {
+            one.from = one.from.min(x);
+            one.until = one.until.max(x.saturating_add(wide));
+        }
+    }
+
+    /// All of them, each as far as what is in it goes.
+    fn done(mut self) -> Vec<InLine> {
+        for at in (0..self.all.len()).rev() {
+            let Some(&InLine { from, until, within, .. }) = self.all.get(at) else { continue };
+            if let Some(outer) = within.and_then(|at| self.all.get_mut(at)) {
+                outer.from = outer.from.min(from);
+                outer.until = outer.until.max(until);
+            }
+        }
+        self.all
     }
 }

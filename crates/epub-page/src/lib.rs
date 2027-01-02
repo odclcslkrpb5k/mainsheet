@@ -22,6 +22,7 @@ mod fonts;
 mod formula;
 mod hints;
 mod pages;
+mod paint;
 mod paragraph;
 mod sheets;
 mod styled;
@@ -30,9 +31,13 @@ use std::fmt;
 
 pub use boxes::{Block, BoxId, Boxes, Cell, Group, Inside, Item, Picture, Row, Table};
 pub use ends::line_ends;
-pub use flow::{Area, Down, Flow, Fragment, FragmentId, Line, PictureSize, Room, Stretch};
+pub use flow::{
+    Area, Down, Flow, Fragment, FragmentId, Head, Line, Mark, PictureSize, Placed, Room, Shift,
+    Span, Stretch,
+};
 pub use fonts::{FontFiles, FontId, Fonts, FontsId, Heights, Used};
 pub use pages::{Cuts, Page};
+pub use paint::{Look, Painter, Pictures};
 pub use styled::{Looks, StyleId, Styled};
 
 /// Why a chapter cannot be laid out. A placeholder stands in its place.

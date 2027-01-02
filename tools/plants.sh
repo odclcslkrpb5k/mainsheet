@@ -1290,3 +1290,42 @@ plant_pages_lose_lines_of_cells() {
 plant_pages_without_end() {
   sed -i 's/^            if pages\.len() >= MAX_PAGES {$/            if pages.len() > MAX_PAGES * 1000 {/' crates/epub-page/src/pages.rs
 }
+plant_flow_floats_do_not_wait() {
+  # A float at the top of a box stands where the box would without the margins to come.
+  sed -i 's/^            if at\.first\.is_some() {$/            if at.y >= 0 {/' crates/epub-page/src/flow/lines.rs
+}
+plant_flow_hidden_spaces_end_a_line() {
+  sed -i 's/^                if unit\.end != Break::No \&\& number > start \&\& place\.at > fine(indent) {$/                if unit.end != Break::No \&\& number > start {/' crates/epub-page/src/flow/lines.rs
+}
+plant_flow_chinese_is_not_filled() {
+  sed -i "s/^    matches!(c, ' ' | '\\\\u{A0}') || is_ideograph(c) || next\.is_some_and(is_ideograph)$/    matches!(c, ' ' | '\\\\u{A0}') || (is_ideograph(c) \&\& next.is_none())/" crates/epub-page/src/paragraph.rs
+}
+plant_flow_shifts_nothing() {
+  # What is painted beside its place has its lines left behind.
+  sed -i 's/^            lines: self\.lines\.\.out\.lines\.len(),$/            lines: self.lines..self.lines,/' crates/epub-page/src/flow.rs
+}
+plant_flow_tables_never_smaller() {
+  sed -i 's/^const SMALLEST: f64 = 0\.6;$/const SMALLEST: f64 = 1.0;/' crates/epub-page/src/flow.rs
+}
+plant_pages_heads_once() {
+  sed -i 's/^        let before = self\.heads\.partition_point(|head| head\.bottom <= from);$/        let before = self.heads.partition_point(|head| head.bottom <= from \&\& head.end < from);/' crates/epub-page/src/pages.rs
+}
+plant_paint_every_line_on_every_page() {
+  sed -i 's/^            self\.page\.shows(top, bottom)$/            self.page.shows(top, bottom) || top <= bottom/' crates/epub-page/src/paint.rs
+}
+plant_paint_hidden_shown() {
+  sed -i 's/^            if style\.is_visible {$/            if style.is_visible || !text.is_empty() {/; s/^            let style = self\.styled\.style_of(stretch\.style);$/&\n            let text = self.boxes.text(stretch.start, stretch.end.saturating_sub(stretch.start));/' crates/epub-page/src/paint.rs
+}
+plant_paint_spaces_not_filled() {
+  sed -i 's/^            let filled = if opens { stretch\.wider\.pixels() } else { 0\.0 };$/            let filled = if opens { stretch.wider.pixels() \/ 9.0 } else { 0.0 };/' crates/epub-page/src/paint/letters.rs
+}
+plant_paint_borders_blurred() {
+  # Borders are as wide as is said, and not whole pixels.
+  sed -i 's/(width \* scale)\.floor()\.max(1\.0)/width * scale/' crates/epub-page/src/paint/borders.rs
+}
+plant_paint_ground_forgotten() {
+  sed -i 's/^        if colour\.alpha > 0 {$/        if colour.alpha > 0 \&\& look.scale < 0.0 {/' crates/epub-page/src/paint.rs
+}
+plant_paint_shifts_do_not_end() {
+  sed -i 's/^        if let Some(end) = all\.get_mut(range\.end) {$/        if let Some(end) = all.get_mut(range.end).filter(|_| range.start > range.end) {/' crates/epub-page/src/paint.rs
+}

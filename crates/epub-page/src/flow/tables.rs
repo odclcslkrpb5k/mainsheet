@@ -1,9 +1,9 @@
 //! Tables: which cell stands in which columns and rows, how wide and high those are, and where it all goes (CSS 2.1 §17).
 
 use super::columns::{Column, Span, settle, share, wants};
-use super::{Area, At, Down, Fragment, Making, Pads, add, half, hold_width, inner, less};
+use super::{Area, At, Down, Fragment, Head, Making, Pads, add, half, hold_width, inner, less};
 use crate::paragraph::is_drawn;
-use crate::{BoxId, Error, Group, Inside, Table, push, spend};
+use crate::{BoxId, Error, Group, Inside, Row, Table, push, spend};
 use mainsheet_css::{Align, CaptionSide, Direction, Px, Size, Style};
 
 /// Units of work for a cell, and for each column that it goes over, each time that all are gone through.
@@ -56,15 +56,15 @@ fn borders(style: &Style) -> [Px; 4] {
 }
 
 impl Making<'_, '_> {
-    /// Finds the grid of a table, and what its columns want.
-    fn grid(&mut self, id: BoxId, table: &Table) -> Result<Grid, Error> {
+    /// Finds the grid of a table, and what its columns want. Percent of its padding are of `room`.
+    fn grid(&mut self, id: BoxId, table: &Table, room: Option<Px>) -> Result<Grid, Error> {
         let styled = self.measure.styled;
         let Some(block) = self.measure.boxes.get(id) else { return Ok(Grid::default()) };
         let style = styled.style_of(block.style);
         let is_joined = style.has_collapsed_borders;
         let mut grid = Grid {
             spacing: if is_joined { Default::default() } else { style.border_spacing },
-            pads: if block.is_nameless { Pads::default() } else { Pads::new(style, None) },
+            pads: if block.is_nameless { Pads::default() } else { Pads::new(style, room) },
             ..Grid::default()
         };
         self.places(table, &mut grid)?;
@@ -87,8 +87,7 @@ impl Making<'_, '_> {
         let mut begun: Vec<usize> = Vec::new();
         for kind in [Group::Head, Group::Body, Group::Foot] {
             for (number, row) in table.rows.iter().enumerate() {
-                let own = usize::try_from(row.group).ok().and_then(|at| table.groups.get(at));
-                if own.map_or(Group::Body, |own| own.0) != kind {
+                if self::kind(table, row) != kind {
                     continue;
                 }
                 // No cell goes out of its group.
@@ -348,7 +347,7 @@ impl Making<'_, '_> {
 
     /// How narrow a table can be and how wide it would like to be, with its borders and without its margins.
     pub(super) fn table_widths(&mut self, id: BoxId, table: &Table) -> Result<(Px, Px), Error> {
-        let grid = self.grid(id, table)?;
+        let grid = self.grid(id, table, None)?;
         let (least, most) = wants(&grid.columns);
         let beside = grid.beside();
         let (mut least, mut most) =
@@ -374,6 +373,11 @@ impl Making<'_, '_> {
     pub(super) fn table_width(&mut self, id: BoxId, room: Px, margins: Px) -> Result<Px, Error> {
         let (least, most) = self.widths(id)?;
         let Some(style) = self.style_of_box(id) else { return Ok(most.min(room).max(least)) };
+        let pads = |room| Pads::new(style, room).across();
+        let is_joined = style.has_collapsed_borders;
+        // Percent of paddings count for nothing until the room is known.
+        let more = if is_joined { Px::default() } else { less(pads(Some(room)), pads(None)) };
+        let (least, most) = (add(least, more), add(most, more));
         let stated = match style.width {
             Size::Auto => None,
             Size::Fixed(_) | Size::Percent(_) => {
@@ -393,17 +397,17 @@ impl Making<'_, '_> {
         Ok(hold_width(style, width, room, Pads::default()).max(least))
     }
 
-    /// Lays a table of a width out, with its captions.
+    /// Lays a table of a width out, with its captions. `around` is how wide what it is in is.
     pub(super) fn table(
         &mut self,
         id: BoxId,
-        (x, width): (Px, Px),
+        (x, width, around): (Px, Px, Px),
         at: &mut At,
         out: &mut Fragment,
     ) -> Result<(), Error> {
         let Some(block) = self.measure.boxes.get(id) else { return Ok(()) };
         let Inside::Table(table) = &block.inside else { return Ok(()) };
-        let grid = self.grid(id, table)?;
+        let grid = self.grid(id, table, Some(around))?;
         self.captions(table, CaptionSide::Top, (x, width), at, out)?;
         let style = self.measure.styled.style_of(block.style);
         let top = at.y;
@@ -427,6 +431,14 @@ impl Making<'_, '_> {
         }
         let first = at.y.saturating_add(parts(grid.pads.top));
         let tops = tops(first, &heights, parts(grid.spacing.1))?;
+        let heads = table.rows.iter().filter(|row| kind(table, row) == Group::Head).count();
+        if let (Some(&top), Some(&bottom), Some(&end)) =
+            (tops.first(), tops.get(heads), tops.last())
+            && heads > 0
+            && bottom < end
+        {
+            push(&mut out.heads, Head { top, bottom, end })?;
+        }
         let is_backward = style.direction == Direction::Rtl;
         for (cell, (fragment, high, base)) in grid.cells.iter().zip(laid) {
             let below = cell.row.saturating_add(cell.rows);
@@ -481,9 +493,9 @@ impl Making<'_, '_> {
             }
             // It keeps to itself, but its margins do not fall together with any.
             let around = std::mem::take(&mut self.floats);
-            let (mut own, mut inner) = (At::default(), Fragment::default());
+            let (mut own, mut inner) = (At::top(), Fragment::default());
             let done = self.block(*caption, (Px::default(), width), &mut own, &mut inner);
-            own.settle();
+            let done = done.and_then(|()| self.settle(&mut own, &mut inner));
             inner.height = own.y.max(self.floats.bottom());
             self.floats = around;
             done?;
@@ -552,8 +564,7 @@ impl Making<'_, '_> {
         let mut heights = Vec::new();
         for kind in [Group::Head, Group::Body, Group::Foot] {
             for row in &table.rows {
-                let own = usize::try_from(row.group).ok().and_then(|at| table.groups.get(at));
-                if own.map_or(Group::Body, |own| own.0) != kind {
+                if self::kind(table, row) != kind {
                     continue;
                 }
                 let stated =
@@ -579,6 +590,12 @@ impl Making<'_, '_> {
         }
         Ok(heights)
     }
+}
+
+/// Whether a row stands at the head of its table, at its foot, or between.
+fn kind(table: &Table, row: &Row) -> Group {
+    let own = usize::try_from(row.group).ok().and_then(|at| table.groups.get(at));
+    own.map_or(Group::Body, |own| own.0)
 }
 
 /// Where the letters of a cell's first line stand, and how much lower they are put.

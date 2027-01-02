@@ -285,7 +285,10 @@ impl Tree {
         if parent.is_none() && !name.is(XHTML, "html") {
             return Err(Error::Refused("a chapter that is no XHTML"));
         }
+        let is_choice = name.namespace == Namespace::Uri(OPS);
         let language = match name.namespace {
+            // Of a choice by what a reader knows, what is meant for all others is shown (EPUB 3.0.1 §2.1.3.4.2).
+            Namespace::Uri(OPS) if matches!(name.local, "switch" | "default") => Language::Xhtml,
             Namespace::Uri(XHTML) => Language::Xhtml,
             Namespace::Uri(SVG) => Language::Svg,
             Namespace::Uri(MATHML) => Language::MathMl,
@@ -315,7 +318,7 @@ impl Tree {
         }
         let count = self.attributes.len().saturating_sub(first);
         let attributes = Span { start: number(first)?, len: number(count)? };
-        let name = self.name(name.local)?;
+        let name = self.name(if is_choice { "div" } else { name.local })?;
         self.add(What::Element(language, name, attributes), parent).map(Some)
     }
 

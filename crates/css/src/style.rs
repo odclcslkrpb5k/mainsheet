@@ -156,7 +156,10 @@ impl Specified for WrittenHeight {
         match self {
             Self::Normal | Self::Size(Written::Auto) => LineHeight::Normal,
             Self::Times(times) => LineHeight::Times(*times),
-            Self::Size(Written::Length(length)) => LineHeight::Fixed(length.compute(around)),
+            // (Other lengths are cut to the part below, and this one is rounded, as browsers have it.)
+            Self::Size(Written::Length(length)) => {
+                LineHeight::Fixed(Px::new(length.pixels(around)))
+            }
             Self::Size(Written::Percent(percent)) => {
                 LineHeight::Fixed(Px::new(around.letters.pixels() * percent / 100.0))
             }
@@ -265,7 +268,8 @@ words! {
     Position { Static, Relative, Absolute, Fixed }
     Float { None, Left, Right }
     Clear { None, Left, Right, Both }
-    TextAlign { Start, End, Left, Right, Center, Justify }
+    /// The last is that of `<center>`: blocks that are narrower than their room stand in the middle too, and not only lines.
+    TextAlign { Start, End, Left, Right, Center, Justify, CenterAll }
     TextTransform { None, Capitalize, Uppercase, Lowercase }
     WhiteSpace { Normal, Pre, Nowrap, PreWrap, PreLine }
     Direction { Ltr, Rtl }

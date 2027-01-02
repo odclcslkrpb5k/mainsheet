@@ -98,6 +98,7 @@ fn text(name: &str, words: &mut Words<'_>) -> Option<Set> {
             ("left", TextAlign::Left),
             ("right", TextAlign::Right),
             ("center", TextAlign::Center),
+            ("-webkit-center", TextAlign::CenterAll),
             ("justify", TextAlign::Justify),
         ])?),
         "text-indent" => Set::TextIndent(words.size()?),

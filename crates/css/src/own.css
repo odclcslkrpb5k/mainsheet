@@ -19,7 +19,7 @@ h1, h2, h3, h4, h5, h6 { font-weight: bold; break-after: avoid }
 pre, listing, plaintext, xmp { white-space: pre }
 pre, code, kbd, samp, tt, listing, plaintext, xmp { font-family: monospace }
 nobr { white-space: nowrap }
-center { text-align: center }
+center { text-align: -webkit-center }
 hr { color: gray; border: 1px inset; margin: .5em auto }
 
 dd { margin-left: 40px }

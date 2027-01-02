@@ -5,8 +5,11 @@
 
 use libfuzzer_sys::fuzz_target;
 use mainsheet_css::{Base, Meter, Px, Rules};
-use mainsheet_epub_page::{Boxes, Cuts, Flow, FontFiles, Fragment, Page, Picture, Room, Styled};
+use mainsheet_epub_page::{
+    Boxes, Cuts, Flow, FontFiles, Fragment, Look, Page, Painter, Picture, Pictures, Room, Styled,
+};
 use mainsheet_epub_syntax::{Book, MAX_CHAPTER, Tree};
+use mainsheet_raster::{Budget, Pixmap, Rgb, Samples};
 
 /// The work allowed for all of it.
 const ALLOWED: u64 = 1 << 28;
@@ -35,9 +38,9 @@ const STYLES: [&str; 32] = [
     "display:table-cell",
     "width:30%",
     "width:70px;height:40px",
-    "margin:1em -5px",
+    "margin:1em -5px;border:9px dashed",
     "margin:20px 0 -30px",
-    "padding:3%;border:1px solid",
+    "padding:3%;border:3px double;text-decoration:underline",
     "position:absolute;top:3px",
     "position:relative;left:9px",
     "white-space:nowrap",
@@ -53,7 +56,7 @@ const STYLES: [&str; 32] = [
     "page-break-before:always",
     "page-break-inside:avoid",
     "page-break-after:avoid;orphans:9",
-    "border-collapse:collapse;width:100%",
+    "border-collapse:collapse;width:100%;background:url(a) 50% 3px/20px",
     "table-layout:fixed;width:90px",
     "min-width:500px",
     "max-width:1px",
@@ -133,14 +136,31 @@ fn made(data: &[u8]) -> String {
     out
 }
 
-/// The top and bottom of every line, from the top of the chapter.
-fn lines(flow: &Flow, part: &Fragment, y: i64, out: &mut Vec<(i64, i64)>) {
+/// The top and bottom of every line, from the top of the chapter. `by` is how much smaller they are painted.
+fn lines(flow: &Flow, part: &Fragment, y: i64, by: f64, out: &mut Vec<(i64, i64)>) {
+    let by = by * part.smaller.unwrap_or(1.0);
+    let down = |own: i64| y + (own as f64 * by).round() as i64;
     for line in &part.lines {
         assert!(line.stretches.end <= part.stretches.len());
-        out.push((y + line.top, y + line.top + i64::from(line.height.parts())));
+        out.push((down(line.top), down(line.top + i64::from(line.height.parts()))));
     }
     for (_, top, id) in &part.inner {
-        lines(flow, flow.get(*id).unwrap(), y + top, out);
+        lines(flow, flow.get(*id).unwrap(), down(*top), by, out);
+    }
+}
+
+/// One picture for all.
+struct One(mainsheet_raster::Picture);
+
+impl One {
+    fn new() -> Self {
+        Self(mainsheet_raster::Picture::new(2, 1, Samples::Grey, vec![9, 99]).unwrap())
+    }
+}
+
+impl Pictures for One {
+    fn get(&mut self, _picture: &Picture) -> Option<&mut mainsheet_raster::Picture> {
+        Some(&mut self.0)
     }
 }
 
@@ -196,7 +216,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let mut all = Vec::new();
-    lines(&flow, flow.root().unwrap(), 0, &mut all);
+    lines(&flow, flow.root().unwrap(), 0, 1.0, &mut all);
     for (top, bottom) in all.into_iter().take(500) {
         let on = |page: &&Page| page.shows(top, bottom);
         // (One of no height is seen on none.)
@@ -205,5 +225,15 @@ fuzz_target!(|data: &[u8]| {
             count == 1 || (count == 0 && top == bottom),
             "{top} {bottom}: {count} of {pages:?}"
         );
+    }
+    // The first pages painted, small.
+    let mut painter = Painter::new(&flow, &boxes, &styled, &files);
+    let mut budget = Budget::new(ALLOWED);
+    let look = Look { scale: 0.3, left: 2.0, top: 2.0 };
+    for page in pages.into_iter().take(3) {
+        let mut pixmap = Pixmap::new(64, 50, Rgb([255; 3])).unwrap();
+        if painter.page(page, look, &mut pixmap, &mut One::new(), &mut budget).is_err() {
+            return;
+        }
     }
 });

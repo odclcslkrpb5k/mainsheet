@@ -30,6 +30,7 @@ mainsheet-font = { path = "../crates/font" }
 mainsheet-color = { path = "../crates/color" }
 mainsheet-css = { path = "../crates/css" }
 mainsheet-epub-page = { path = "../crates/epub-page" }
+mainsheet-raster = { path = "../crates/raster" }
 mainsheet-epub-syntax = { path = "../crates/epub-syntax" }
 mainsheet-xps-page = { path = "../crates/xps-page" }
 mainsheet-xps-syntax = { path = "../crates/xps-syntax" }

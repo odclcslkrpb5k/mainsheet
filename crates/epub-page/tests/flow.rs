@@ -73,19 +73,40 @@ fn pages(body: &str, width: u16) -> Vec<Vec<String>> {
     let cuts = Cuts::new(&flow, (&boxes, &looks), PAGE, &mut meter).unwrap();
     let (pages, is_all) = cuts.pages(&mut meter).unwrap();
     assert!(is_all);
-    let mut seen = Vec::new();
-    see(&boxes, &flow, flow.root().unwrap(), (0.0, 0), &mut seen);
+    let mut all = Vec::new();
+    stand(&boxes, &flow, flow.root().unwrap(), (0, 1.0), &mut all);
+    all.sort();
     // Each line with its pages: one, if all is well.
-    let is_on = |page: &Page, line: &&Seen| {
-        let parts = |pixels: f64| Px::new(pixels).parts().into();
-        page.shows(parts(line.0), parts(line.0 + 20.0))
-    };
-    for line in &seen {
-        assert_eq!(pages.iter().filter(|page| is_on(page, &line)).count(), 1, "{line:?} {pages:?}");
+    for (top, bottom, text) in &all {
+        let count = pages.iter().filter(|page| page.shows(*top, *bottom)).count();
+        assert_eq!(count, 1, "{top} {bottom} {text} {pages:?}");
     }
-    let of =
-        |page| seen.iter().filter(|line| is_on(page, line)).map(|line| line.3.clone()).collect();
+    let of = |page: &Page| {
+        let on = all.iter().filter(|(top, bottom, _)| page.shows(*top, *bottom));
+        on.map(|line| line.2.clone()).collect()
+    };
     pages.iter().map(of).collect()
+}
+
+/// Where every line stands in the chapter as it is painted, from its top to its bottom, and its text.
+fn stand(
+    boxes: &Boxes,
+    flow: &Flow,
+    part: &Fragment,
+    (y, by): (i64, f64),
+    all: &mut Vec<(i64, i64, String)>,
+) {
+    let by = by * part.smaller.unwrap_or(1.0);
+    let down = |own: i64| y + i64::from(Px::new(pixels(own) * by).parts());
+    for line in &part.lines {
+        let stretches = &part.stretches[line.stretches.clone()];
+        let text = stretches.iter().map(|one| boxes.text(one.start, one.end - one.start));
+        let bottom = line.top + i64::from(line.height.parts());
+        all.push((down(line.top), down(bottom), text.collect()));
+    }
+    for (_, top, inner) in &part.inner {
+        stand(boxes, flow, flow.get(*inner).unwrap(), (down(*top), by), all);
+    }
 }
 
 fn see_all(head: &str, body: &str, width: u16) -> Vec<Seen> {
@@ -138,9 +159,13 @@ fn text_is_aligned() {
     assert_eq!(line("text-align: center"), ["aa bb@5,0", "cc@17,20"]);
     assert_eq!(line("text-indent: 16px"), ["aa@16,0", "bb cc@0,20"]);
     assert_eq!(line("direction: rtl"), ["aa bb@10,0", "cc@34,20"]);
-    let seen = see_all(MONO, "<p style='text-align: justify'>aa bb cc</p>", 50);
-    let ends: Vec<f64> = seen.iter().map(|line| line.2.round()).collect();
-    assert_eq!(ends, [50.0, 16.0], "all but the last line are filled");
+    let ends = |body: &str, width: u16| -> Vec<f64> {
+        see_all(MONO, body, width).iter().map(|line| line.2.round()).collect()
+    };
+    let words = "<p style='text-align: justify'>aa bb cc</p>";
+    // (One space takes 7 more; with 15 more it would be wider than three quarters of 16.)
+    assert_eq!(ends(words, 47), [47.0, 16.0], "all but the last line are filled");
+    assert_eq!(ends(words, 55), [40.0, 16.0], "but not by tearing words apart");
 }
 
 /// Words from right to left stand so, and what is in them from left to right does not.
@@ -176,6 +201,9 @@ fn text_goes_around_what_floats() {
     assert_eq!(places(&body, 81), ["abcdefgh@0,25"]);
     let body = format!("{}<p style='clear: left'>a</p>", float("left", 40, 25));
     assert_eq!(places(&body, 81), ["a@0,25"]);
+    // Behind the last line it makes no other.
+    let body = format!("<p>a<br/>{}</p><p>b</p>", float("left", 40, 25));
+    assert_eq!(places(&body, 81), ["a@0,0", "b@40,20"]);
     // One that is come to in a full line stands below that.
     let body = format!("<p>aa bb cc{} dd</p>", float("left", 40, 20));
     assert_eq!(places(&body, 65), ["aa bb cc@0,0", "dd@40,20"]);
@@ -240,6 +268,120 @@ fn cells_go_over_columns_and_rows() {
         places(body, 400),
         ["h@1,1", "bbbbbb@11,23", "a@1,34", "c@11,45", "d@36,45", "f@1,67"]
     );
+}
+
+/// The fragment of a chapter with letters 8 pixels wide and lines 20 high, for what its lines do not tell.
+fn whole<T>(body: &str, width: u16, check: impl FnOnce(&Boxes, &Flow, &Fragment) -> T) -> T {
+    let head = format!("<style>body {{ margin: 0 }} p {{ margin: 0 }}</style>{MONO}");
+    let (tree, looks) = styled(&head, body, &[]);
+    let mut meter = Meter::new(PLENTY);
+    let boxes = Boxes::new(&tree, &looks, &mut meter).unwrap();
+    let room = Room { width: Px::from_whole(width), height: PAGE, is_held: false };
+    let files = FontFiles::default();
+    let flow = Flow::new((&boxes, &looks), &files, &|_| None, room, &mut meter).unwrap();
+    check(&boxes, &flow, flow.root().unwrap())
+}
+
+#[test]
+fn marks_stand_beside_the_first_line() {
+    let body = "<ol style='margin: 0; padding: 0 0 0 30px'><li><p style='margin-top: 7px'>a</p></li>
+        <li/><li style='list-style: none'>c</li><li><ul style='margin: 0; padding: 0 0 0 30px'><li>d</li></ul></li></ol>";
+    whole(body, 200, |boxes, _, root| {
+        let of = |mark: &mainsheet_epub_page::Mark| {
+            let text = boxes.get(mark.of).unwrap().mark.clone().unwrap();
+            (text, mark.x.pixels(), pixels(mark.top), pixels(mark.bottom))
+        };
+        let mut marks: Vec<_> = root.marks.iter().map(of).collect();
+        marks.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.1.total_cmp(&b.1)));
+        let expected = [
+            ("1.", 30.0, 7.0, 27.0),
+            // An empty item has a line of its own for it.
+            ("2.", 30.0, 27.0, 47.0),
+            ("4.", 30.0, 67.0, 87.0),
+            ("\u{25E6}", 60.0, 67.0, 87.0),
+        ];
+        assert_eq!(marks, expected.map(|one| (one.0.to_owned(), one.1, one.2, one.3)));
+    });
+}
+
+/// In `<center>` narrow blocks stand in the middle too, and what is in one that is not centred does not.
+#[test]
+fn center_moves_blocks_too() {
+    let block = "<div style='width: 40px'>a</div>";
+    assert_eq!(places(&format!("<center>{block}</center>"), 100), ["a@46,0"]);
+    assert_eq!(places(&format!("<div align='center'>{block}</div>"), 100), ["a@46,0"]);
+    assert_eq!(places(&format!("<div style='text-align: center'>{block}</div>"), 100), ["a@16,0"]);
+    let table = "<table style='border-spacing: 0'><tr><td>a</td></tr></table>";
+    assert_eq!(places(&format!("<center>{table}</center>"), 100), ["a@46,1"]);
+    let inner = format!("<center><div style='text-align: left'>{block}</div></center>");
+    assert_eq!(places(&inner, 100), ["a@0,0"]);
+}
+
+#[test]
+fn a_first_line_may_look_otherwise() {
+    let body = "<style>p::first-line { letter-spacing: 8px }</style><p>aa bb cc dd ee</p>";
+    // Twice as wide, until it is full.
+    assert_eq!(places(body, 81), ["aa bb@0,0", "cc dd ee@0,20"]);
+}
+
+#[test]
+fn what_is_painted_beside_its_place_leaves_that_free() {
+    let body = "<p>a</p><div style='position: relative; left: 5px; top: -3px'><p>b</p></div>
+        <p>c<b style='position: relative; bottom: 4px'>d<i style='position: relative; left: 2px'>e</i></b></p>";
+    whole(body, 200, |_, _, root| {
+        let tops: Vec<f64> = root.lines.iter().map(|line| pixels(line.top)).collect();
+        assert_eq!(tops, [0.0, 20.0, 40.0]);
+        let [shift] = root.shifts.as_slice() else { panic!("{:?}", root.shifts) };
+        assert_eq!(
+            (shift.lines.clone(), shift.by.0.pixels(), shift.by.1.pixels()),
+            (1..2, 5.0, -3.0)
+        );
+        let by: Vec<_> = root.stretches[root.lines[2].stretches.clone()]
+            .iter()
+            .map(|one| (one.shift.0.pixels(), one.shift.1.pixels()))
+            .collect();
+        assert_eq!(by, [(0.0, 0.0), (0.0, -4.0), (2.0, -4.0)]);
+    });
+}
+
+#[test]
+fn boxes_are_placed_in_the_one_that_has_a_place() {
+    let placed = |style: &str| {
+        format!("<div style='position: absolute; width: 20px; height: 10px; {style}'/>")
+    };
+    let body = format!(
+        "<p>a</p><div style='position: relative; width: 100px; height: 60px'><p>b</p>{}{}{}</div>{}",
+        placed("top: 5px; left: 7px"),
+        placed("bottom: 0; right: 0"),
+        placed(""),
+        placed("left: -900px"),
+    );
+    whole(&body, 200, |_, _, root| {
+        let found: Vec<_> =
+            root.placed.iter().map(|one| (one.x.pixels(), pixels(one.top))).collect();
+        // The last is in no box that has a place: it counts from the page's left, and stands where it would.
+        assert_eq!(found, [(7.0, 25.0), (80.0, 70.0), (0.0, 40.0), (-900.0, 80.0)]);
+        assert_eq!(pixels(root.height), 80.0, "none of them takes room");
+    });
+}
+
+#[test]
+fn backgrounds_of_words_go_as_far_as_they_do() {
+    let body =
+        "<p>aa <b style='background: red; margin-left: 8px; padding-left: 8px'>bb cc</b> dd</p>";
+    whole(body, 75, |_, _, root| {
+        let spans: Vec<_> = root
+            .spans
+            .iter()
+            .map(|one| (one.x.pixels().round(), one.width.pixels().round(), one.begins, one.ends))
+            .collect();
+        // `aa `, a margin, and then a padding and `bb`; `cc` in the next line, and not the space behind it.
+        assert_eq!(spans, [(32.0, 24.0, true, false), (0.0, 16.0, false, true)]);
+        assert_eq!(
+            root.lines.iter().map(|line| line.spans.clone()).collect::<Vec<_>>(),
+            [0..1, 1..2]
+        );
+    });
 }
 
 /// Paragraphs of so many lines each, every line one letter.
@@ -312,6 +454,58 @@ fn what_stands_beside_a_picture_moves_with_it() {
     let picture = "<img src='x' style='float: left; width: 40px; height: 100px'/>";
     let body = format!("{}{picture}{}", letters(&[7]), letters(&[8]));
     assert_eq!(counts(&body), [7, 8]);
+}
+
+/// A table's head is shown again on each page that the table goes on to, and takes its room there.
+#[test]
+fn heads_of_tables_are_shown_again() {
+    let row = |text: &str| format!("<tr><td style='padding: 0'>{text}</td></tr>");
+    let table = |rows: usize| {
+        format!(
+            "<table style='border-spacing: 0'><thead>{}</thead>{}</table><p>x</p>",
+            row("h"),
+            row("a").repeat(rows)
+        )
+    };
+    let body = table(25);
+    whole(&body, 200, |boxes, flow, _| {
+        let (_, looks) = styled("", &body, &[]);
+        let cuts = Cuts::new(flow, (boxes, &looks), PAGE, &mut Meter::new(PLENTY)).unwrap();
+        let (pages, _) = cuts.pages(&mut Meter::new(PLENTY)).unwrap();
+        let of = |page: &Page| (pixels(page.to - page.from), page.head.map(|(a, b)| pixels(b - a)));
+        let found: Vec<_> = pages.iter().map(of).collect();
+        // Ten lines, and then nine and the head; the paragraph behind the table is on the last of them.
+        assert_eq!(found, [(200.0, None), (180.0, Some(20.0)), (160.0, Some(20.0))]);
+    });
+    // It is not left alone at the end of a page.
+    assert_eq!(counts(&format!("{}{}", letters(&[9]), table(3))), [9, 5]);
+}
+
+/// A table that is wider than its page is painted smaller, and only as a whole; if even that is too wide it is told.
+#[test]
+fn tables_are_made_smaller_to_fit() {
+    let wide = |count: usize, inner: &str| {
+        let cell = format!("<td style='padding: 0'>{}{inner}</td>", "m".repeat(10));
+        format!("<table style='border-spacing: 0'><tr>{}</tr></table>", cell.repeat(count))
+    };
+    let smaller = |body: &str| {
+        let head = format!("<style>body {{ margin: 0 }}</style>{MONO}");
+        let (tree, looks) = styled(&head, body, &[]);
+        let mut meter = Meter::new(PLENTY);
+        let boxes = Boxes::new(&tree, &looks, &mut meter).unwrap();
+        let room = Room { width: PAGE, height: PAGE, is_held: true };
+        let files = FontFiles::default();
+        let flow = Flow::new((&boxes, &looks), &files, &|_| None, room, &mut meter).unwrap();
+        let whole = flow.root().unwrap();
+        let first = whole.inner.first().and_then(|inner| flow.get(inner.2)?.smaller);
+        (first.map(|by| (by * 100.0).round()), pixels(whole.height).round(), flow.is_cut())
+    };
+    // 160 pixels fit; 240 are made 200, and a line of 20 pixels 17; 400 would be made 200, but are 240.
+    assert_eq!(smaller(&wide(2, "")), (None, 20.0, false));
+    assert_eq!(smaller(&wide(3, "")), (Some(83.0), 17.0, false));
+    assert_eq!(smaller(&wide(5, "")), (Some(60.0), 12.0, true));
+    let nested = wide(3, &wide(3, ""));
+    assert_eq!(smaller(&nested), (Some(60.0), 24.0, true));
 }
 
 /// Lines of cells beside each other that do not stand at one height: each cell is cut between lines of its own, and nothing is lost
@@ -436,9 +630,59 @@ proptest! {
     /// Every line is on one page and no other: `pages` looks at that.
     #[test]
     fn nothing_is_lost_between_pages(body in chapter(), more in chapter()) {
-        // (What is raised makes a line higher than the 20 pixels that `pages` takes it for.)
-        let plain = |body: String| body.replace("vertical-align", "x");
-        let cells = format!("<table><tr><td>{}</td><td>{}</td></tr></table>", plain(more), plain(body.clone()));
-        pages(&format!("{}{cells}", plain(body)), 150);
+        let cells = format!("<table><tr><td>{more}</td><td>{body}</td></tr></table>");
+        pages(&format!("{body}{cells}"), 150);
     }
+}
+
+/// What floats at the very top of a box goes down with it, when the margin of what comes next moves it.
+#[test]
+fn floats_wait_for_the_margin_that_moves_their_box() {
+    let float = "<div style='float: right; width: 40px'>f</div>";
+    let next = "<p style='margin-top: 30px'>a</p>";
+    assert_eq!(places(&format!("<div>{float}{next}</div>"), 400), ["a@0,30", "f@360,30"]);
+    // Something stands above it: then only margins that come before it count.
+    let after = format!("<p style='margin-bottom: 10px'>t</p>{float}{next}");
+    assert_eq!(places(&after, 400), ["t@0,0", "f@360,30", "a@0,50"]);
+    // One that is asked to be cleared is not waited for.
+    let clear = format!("<div>{float}<p style='clear: both; margin-top: 30px'>a</p></div>");
+    assert_eq!(places(&clear, 400), ["f@360,0", "a@0,30"]);
+    // Alone in a box that keeps to itself, it stands at its top.
+    let alone = format!("<div style='display: inline-block'>{float}</div>");
+    assert_eq!(places(&alone, 400), ["@0,0", "f@0,0"]);
+}
+
+/// Spaces at the beginning of a line are not shown, in an element neither, and no line ends behind nothing else.
+#[test]
+fn a_line_does_not_end_behind_hidden_spaces() {
+    assert_eq!(places("<p>a<br/> <i></i> bbbbbb</p>", 40), ["a@0,0", "bbbbbb@0,20"]);
+    assert_eq!(places("<p>a<br/><b> b</b></p>", 400), ["a@0,0", "b@0,20"]);
+}
+
+/// Between signs that stand without spaces there is room to fill a line, and around other words among them.
+#[test]
+fn chinese_lines_are_filled_between_the_signs() {
+    let body = "<p style='text-align: justify'>\u{4E00}\u{4E01}\u{4E02}\u{4E03}\u{4E04}</p>";
+    let style = "<style>p { font-size: 16px }</style>";
+    let seen = see_all(style, body, 55);
+    let first = seen.first().unwrap();
+    let last = seen.last().unwrap();
+    assert!((first.2 - 55.0).abs() < 0.1, "{seen:?}");
+    assert!(last.2 < 50.0, "the last line stays as it is: {seen:?}");
+}
+
+/// Percent of a table's padding are of the width of what the table is in.
+#[test]
+fn a_table_has_its_padding_in_percent() {
+    let body = "<table style='border-spacing: 0; padding: 5%'><tr><td style='padding: 0'>ab</td></tr></table>";
+    assert_eq!(places(body, 400), ["ab@20,20"]);
+}
+
+/// Of a choice between kinds of content, the one for readers that know none is shown.
+#[test]
+fn the_default_of_a_switch_is_shown() {
+    let body = "<switch xmlns='http://www.idpf.org/2007/ops'><case required-namespace='x'>
+        <p xmlns='http://www.w3.org/1999/xhtml'>no</p></case>
+        <default><p xmlns='http://www.w3.org/1999/xhtml'>yes</p></default></switch>";
+    assert_eq!(places(body, 400), ["yes@0,0"]);
 }
