@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use mainsheet_ipc::run::Allowance;
 use mainsheet_ipc::{
-    Failure, LayerState, MAX_NEEDLE, MAX_SELECTED, Piece, Refusal, Reply, Request, Spot, Unit,
-    feature_names,
+    Failure, LETTERS, LayerState, MAX_NEEDLE, MAX_SELECTED, ORDINARY_LETTERS, Piece, Refusal,
+    Reply, Request, Spot, Unit, feature_names,
 };
 use paranoid_sandbox::memfd;
 
@@ -185,6 +185,8 @@ pub struct Document {
     making: Option<Making>,
     /// For a document whose pages are counted: how many there are so far.
     counting: Option<Counting>,
+    /// How large its letters are shown, by steps of [`LETTERS`], if it has any that can be made larger.
+    letters: Option<u32>,
     loaded: Option<u32>,
     respawns: u32,
     /// The last helper was ended for want of memory: the next one is not counted among those.
@@ -275,9 +277,10 @@ impl Pending {
         loop {
             let Deadlines { ready, open, .. } = spec.deadlines;
             let why = match helper.open(password.bytes(), ready, open) {
-                Ok(Started::Opened { helper, pages, repaired, encrypted, grows }) => {
+                Ok(Started::Opened { helper, pages, repaired, encrypted, grows, letters }) => {
                     return Ok(Document {
-                        counting: grows.then(|| Counting::new(pages)),
+                        counting: (grows || letters).then(|| Counting::begun(pages, !grows)),
+                        letters: letters.then_some(ORDINARY_LETTERS),
                         password,
                         helper: Some(helper),
                         pages,
@@ -315,6 +318,7 @@ impl Document {
             helper: None,
             making: None,
             counting: None,
+            letters: None,
             loaded: None,
             respawns: 0,
             is_replaced: false,
@@ -537,6 +541,7 @@ impl Document {
                 repaired: false,
                 encrypted: false,
                 grows: false,
+                letters: false,
             }) => {
                 self.helper = Some(helper);
                 self.loaded = Some(page);
@@ -584,10 +589,15 @@ impl Document {
                     h.open(self.password.bytes(), d.ready, d.open)
                 });
             match started {
-                Ok(Started::Opened { mut helper, pages, grows, .. })
-                    if pages == self.counting.as_ref().map_or(self.pages, Counting::first)
-                        && grows == self.counting.is_some() =>
-                {
+                Ok(Started::Opened { mut helper, pages, letters, .. }) => {
+                    let is_same = letters == self.letters.is_some()
+                        && pages == self.first_pages(&mut helper, pages)?;
+                    if !is_same {
+                        helper.quit();
+                        return Err(
+                            "the render helper changed its mind about the page count".to_owned()
+                        );
+                    }
                     self.tell_counts(&mut helper)?;
                     for &(line, shown) in &self.switched {
                         let by = clock::after(self.spec.deadlines.geometry);
@@ -596,12 +606,6 @@ impl Document {
                     }
                     self.helper = Some(helper);
                 }
-                Ok(Started::Opened { helper, .. }) => {
-                    helper.quit();
-                    return Err(
-                        "the render helper changed its mind about the page count".to_owned()
-                    );
-                }
                 Ok(Started::Refused(_)) => {
                     return Err("the render helper refused the document".to_owned());
                 }
@@ -609,6 +613,81 @@ impl Document {
             }
         }
         self.helper.as_mut().ok_or_else(|| "no render helper".to_owned())
+    }
+
+    /// How many pages a helper that takes over has to have found: in the first chapter, if pages are counted; then `pages` are what it has found, or
+    /// what it finds with the letters as large as they are now.
+    fn first_pages(&self, helper: &mut Helper, pages: u32) -> Result<u32, String> {
+        let Some(counting) = &self.counting else { return Ok(self.pages) };
+        let Some(step) = self.letters.filter(|step| *step != ORDINARY_LETTERS) else {
+            return Ok(counting.first());
+        };
+        let by = clock::after(self.spec.deadlines.render);
+        match helper.ask(Request::Letters { step }, by) {
+            // (As many as it said at first then mean: as many as before.)
+            Ok(Reply::Counted { chapter: 0, pages: found, .. }) if found == counting.first() => {
+                Ok(pages)
+            }
+            Err(fault) => Err(fault.to_string()),
+            Ok(other) => {
+                let fault = Fault::Protocol(format!("{other:?} for larger letters"));
+                Err(helper.kill(fault).to_string())
+            }
+        }
+    }
+
+    /// How large the letters are shown, in percent, if that can be changed.
+    pub(crate) fn letters(&self) -> Option<(u32, u32)> {
+        let step = self.letters?;
+        Some((step, *LETTERS.get(usize::try_from(step).ok()?)?))
+    }
+
+    /// Shows the letters by this step of [`LETTERS`], and says which page `page` is then. All pages are counted again: until the one that shows
+    /// is, or until `by`.
+    ///
+    /// # Errors
+    /// Why it cannot be done.
+    pub(crate) fn enlarge(
+        &mut self,
+        step: u32,
+        page: u32,
+        by: clock::Instant,
+    ) -> Result<u32, String> {
+        let last = u32::try_from(LETTERS.len()).unwrap_or(0);
+        if self.letters.is_none() || step >= last {
+            return Err("the letters of this document have no such size".to_owned());
+        }
+        let quick = self.spec.deadlines.render;
+        // (Of a page that cannot be read the place is not known: the book is shown from its beginning.)
+        let place = match self.ask_of(Request::PlaceOf { page }, quick) {
+            Ok(Reply::PlaceIs { chapter, at }) => Some((chapter, at)),
+            Ok(Reply::Failed { .. }) => None,
+            Err(why) => return Err(why),
+            Ok(other) => return Err(self.broken(&format!("{other:?} for a place"))),
+        };
+        let counting = match self.ask_of(Request::Letters { step }, quick) {
+            Ok(Reply::Counted { chapter: 0, pages, is_last }) => Counting::begun(pages, is_last),
+            Err(why) => return Err(why),
+            Ok(other) => return Err(self.broken(&format!("{other:?} for larger letters"))),
+        };
+        self.counting = Some(counting);
+        self.letters = Some(step);
+        self.sizes.clear();
+        self.poisoned.clear();
+        self.address = None;
+        let Some((chapter, at)) = place else { return Ok(0) };
+        while self.counting.as_ref().is_some_and(|c| c.is_growing() && c.next() <= chapter) {
+            if clock::remaining_ms(by).is_none() {
+                return Ok(self.pages().saturating_sub(1));
+            }
+            self.count(Some(by));
+        }
+        match self.ask_of(Request::PageWith { chapter, at }, quick) {
+            Ok(Reply::PageIs { page }) if page < self.pages() => Ok(page),
+            Ok(Reply::Failed { .. }) => Ok(0),
+            Err(why) => Err(why),
+            Ok(other) => Err(self.broken(&format!("{other:?} for the page of a place"))),
+        }
     }
 
     /// Tells a helper that takes over what was counted before.

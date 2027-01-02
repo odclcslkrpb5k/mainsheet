@@ -166,3 +166,57 @@ fn what_was_read_before_is_charged_again() {
     let (first, second) = (read(), read());
     assert!(first == second && first > 100_000, "{first} {second}");
 }
+
+/// A book of pages of fixed size: a chapter with this head and body, and a picture that is a chapter itself.
+fn fixed(head: &str, body: &str) -> Vec<u8> {
+    let chapter = format!(
+        "<html xmlns='http://www.w3.org/1999/xhtml'><head>{head}</head><body>{body}</body></html>"
+    );
+    let meta = "<meta property='rendition:layout'>pre-paginated</meta>";
+    let items = item("c", "c.xhtml", "") + &item("r", "r.png", "");
+    let spine = "<spine><itemref idref='c'/><itemref idref='r'/></spine>";
+    book(&vec![
+        (CONTAINER.into(), container(&root(PACKAGE)).into()),
+        (PACKAGE.into(), package(meta, &items, spine).into()),
+        ("OEBPS/c.xhtml".into(), chapter.into()),
+        ("OEBPS/r.png".into(), png(30, 40, RED)),
+    ])
+}
+
+#[test]
+fn a_fixed_page_has_its_own_size_and_all_things_their_places() {
+    let style = "position: absolute; width: 50px; height: 20px; background: #c80000";
+    let body = format!(
+        "<div style='{style}; left: 250px; top: 290px'></div><div style='{style}; left: 0; top: 1000px'></div>"
+    );
+    let data = fixed("<meta name='viewport' content='width=300, height=400'/>", &body);
+    let reader = Reader::open(&data).unwrap();
+    // In points, of which three are four pixels.
+    assert_eq!(reader.page_size(0), (225.0, 300.0));
+    assert_eq!(reader.pages(0), Ok(1));
+    let viewport = Viewport { x: 0, y: 0, width: 300, height: 400 };
+    let seen = reader.render((0, 0), DPI, viewport).unwrap();
+    assert_eq!(count(&seen, RED), 50 * 20);
+    let at = (290 * 300 + 250) * 3;
+    assert_eq!(seen.pixmap.data()[at..at + 3], RED);
+    // The picture is a page of its own size, without a margin.
+    assert_eq!(reader.page_size(1), (22.5, 30.0));
+    let viewport = Viewport { x: 0, y: 0, width: 30, height: 40 };
+    assert_eq!(count(&reader.render((1, 0), DPI, viewport).unwrap(), RED), 30 * 40);
+}
+
+#[test]
+fn a_page_says_a_size_within_reason() {
+    let size = |content: &str| {
+        let head = format!("<meta name='viewport' content='{content}'/>");
+        Reader::open(&fixed(&head, "")).unwrap().page_size(0)
+    };
+    assert_eq!(size("width=1200px;height = 1600px"), (900.0, 1200.0));
+    assert_eq!(size("width=1e30, height=0.001"), (7500.0, 12.0));
+    // One that says none that is a number has the size of any other.
+    for none in
+        ["width=device-width, height=device-height", "width=300", "width=NaN, height=-5", ""]
+    {
+        assert_eq!(size(none), (432.0, 648.0), "{none}");
+    }
+}

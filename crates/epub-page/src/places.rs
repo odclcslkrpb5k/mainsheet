@@ -170,16 +170,26 @@ impl Tops {
         finding.tops
     }
 
+    /// How far down the line is that a byte of the text is in.
+    pub(crate) fn line_with(&self, byte: u32) -> Option<Down> {
+        let behind = self.lines.partition_point(|(first, _)| *first <= byte);
+        self.lines.get(behind.checked_sub(1)?).map(|(_, top)| *top)
+    }
+
+    /// The first byte of all lines from here on down; or that of the last line there is.
+    pub(crate) fn first_from(&self, from: Down) -> u32 {
+        let below =
+            self.lines.iter().filter(|(_, top)| *top >= from).map(|(first, _)| *first).min();
+        below.or_else(|| self.lines.last().map(|(first, _)| *first)).unwrap_or(0)
+    }
+
     /// How far down a place with a name is: that of the first thing seen in its element, or behind it if nothing is.
     pub(crate) fn of(&self, places: &Places, name: &str) -> Option<Down> {
         let node = *places.ids.get(name)?;
         let at = places.seen.partition_point(|(seen, _)| *seen < node);
         places.seen.get(at..)?.iter().find_map(|(_, first)| match first {
             First::Box(id) => self.boxes.get(id).copied(),
-            First::Text(byte) => {
-                let behind = self.lines.partition_point(|(first, _)| first <= byte);
-                self.lines.get(behind.checked_sub(1)?).map(|(_, top)| *top)
-            }
+            First::Text(byte) => self.line_with(*byte),
         })
     }
 }

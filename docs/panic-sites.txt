@@ -247,6 +247,9 @@
 #
 # Reviewed 2027-01-02, EPUB's links, contents and text: lists of a chapter's links, names and pieces of text, paid for node by node; of the letters of a stretch, paid for by its text;
 # and of headings, 16,384 at most. Sorts by numbers of nodes, bytes and heights: total orders. `get_or_init`: what reads the headings does not ask for them. The rest is within std.
+#
+# Reviewed 2027-01-02, larger letters and fixed pages: as the reader of books above, for three more questions to the list of two chapters laid out. `to_vec`: of a chapter of our
+# own, 200 bytes. `clear`: lets the chapters, or the places of headings, go.
 mainsheet-bytes: mainsheet_bytes::exercise::exercise -> alloc::raw_vec::handle_error (through alloc::fmt::format)
 mainsheet-bytes: mainsheet_bytes::find -> core::panicking::panic_const::panic_const_add_overflow (through <core::slice::iter::Windows as core::iter::traits::iterator::Iterator>::position)
 mainsheet-cmap: <mainsheet_cmap::map::CMap as core::clone::Clone>::clone -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::clone::Clone>::clone)
@@ -590,6 +593,8 @@ mainsheet-epub-page: <mainsheet_epub_page::places::Places>::find -> core::slice:
 mainsheet-epub-page: <mainsheet_epub_page::places::Places>::find -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, mainsheet_epub_syntax::tree::NodeId)]>::sort_unstable)
 mainsheet-epub-page: <mainsheet_epub_page::places::Tops>::find -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: <mainsheet_epub_page::places::Tops>::find -> core::slice::sort::shared::smallsort::panic_on_ord_violation (through <[(u32, i64)]>::sort_unstable)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::enlarge -> core::option::unwrap_failed (through <alloc::vec::Vec>::clear)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::lay_out -> alloc::raw_vec::handle_error (through <[u8]>::to_vec)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::lay_out -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::lay_out -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::render::{closure#0} -> core::option::unwrap_failed (through core::ptr::drop_glue)
@@ -607,10 +612,22 @@ mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epu
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Rendered, <mainsheet_epub_page::reader::Reader>::render::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Rendered, <mainsheet_epub_page::reader::Reader>::render::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Rendered, <mainsheet_epub_page::reader::Reader>::render::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Sheet, <mainsheet_epub_page::reader::Reader>::page_size::{closure#1}::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Sheet, <mainsheet_epub_page::reader::Reader>::page_size::{closure#1}::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Sheet, <mainsheet_epub_page::reader::Reader>::page_size::{closure#1}::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::reader::Sheet, <mainsheet_epub_page::reader::Reader>::page_size::{closure#1}::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::saying::Said, <mainsheet_epub_page::reader::Reader>::said::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::saying::Said, <mainsheet_epub_page::reader::Reader>::said::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::saying::Said, <mainsheet_epub_page::reader::Reader>::said::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<mainsheet_epub_page::saying::Said, <mainsheet_epub_page::reader::Reader>::said::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::begins::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::begins::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::begins::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::begins::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::page_with::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::page_with::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::page_with::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
+mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<u32, <mainsheet_epub_page::reader::Reader>::page_with::{closure#0}> -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<usize, <mainsheet_epub_page::reader::Reader>::pages::{closure#0}> -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<usize, <mainsheet_epub_page::reader::Reader>::pages::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::reader::Reader>::with::<usize, <mainsheet_epub_page::reader::Reader>::pages::{closure#0}> -> core::option::unwrap_failed (through <alloc::vec::Vec>::truncate)
@@ -627,7 +644,6 @@ mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::panick
 mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-epub-page: <mainsheet_epub_page::sheets::Search>::part -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
-mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::alloc::handle_alloc_error
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> alloc::raw_vec::handle_error (through <core::iter::adapters::map::Map as core::iter::traits::iterator::Iterator>::collect)
 mainsheet-epub-page: <mainsheet_epub_page::shelf::Named>::find -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
@@ -728,14 +744,16 @@ mainsheet-epub-page: mainsheet_epub_page::push::<mainsheet_epub_syntax::package:
 mainsheet-epub-page: mainsheet_epub_page::sheets::sheets -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-page: mainsheet_epub_page::sheets::sheets -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::remove)
 mainsheet-epub-page: mainsheet_epub_page::sheets::sheets -> core::panicking::panic_fmt (through <alloc::collections::btree::map::BTreeMap>::remove)
+mainsheet-epub-page: mainsheet_epub_page::shelf::only_picture -> alloc::alloc::handle_alloc_error (through <alloc::boxed::Box>::new_uninit)
 mainsheet-epub-page: mainsheet_epub_page::shelf::only_picture -> alloc::raw_vec::handle_error (through <alloc::vec::Vec as core::iter::traits::collect::Extend>::extend)
-mainsheet-epub-render: <*mut [(mainsheet_epub_syntax::package::PartId, core::result::Result<mainsheet_epub_page::reader::Laid, mainsheet_epub_page::reader::Trouble>)]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
+mainsheet-epub-render: <*mut [((mainsheet_epub_syntax::package::PartId, bool), core::result::Result<mainsheet_epub_page::reader::Laid, mainsheet_epub_page::reader::Trouble>)]>::drop_in_place -> core::option::unwrap_failed (through core::ptr::drop_in_place)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::add -> alloc::raw_vec::handle_error (through <alloc::vec::Vec>::push)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::heading_place -> alloc::alloc::handle_alloc_error (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::heading_place -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::heading_place -> core::panicking::panic (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::heading_place -> core::slice::index::slice_index_fail (through <alloc::collections::btree::map::BTreeMap>::insert)
 mainsheet-epub-render: <mainsheet_epub_render::Session>::headings -> core::panicking::panic_fmt (through <core::cell::once::OnceCell>::get_or_init)
+mainsheet-epub-render: <mainsheet_epub_render::Session>::letters -> core::option::unwrap_failed (through <alloc::collections::btree::map::BTreeMap>::clear)
 mainsheet-epub-render: mainsheet_epub_render::open -> core::option::unwrap_failed (through core::ptr::drop_glue)
 mainsheet-epub-syntax: <alloc::raw_vec::RawVec<(u16, mainsheet_epub_syntax::tree::Span)>>::grow_one -> alloc::raw_vec::handle_error
 mainsheet-epub-syntax: <alloc::raw_vec::RawVec<mainsheet_epub_syntax::contents::Heading>>::grow_one -> alloc::raw_vec::handle_error

@@ -49,7 +49,7 @@ fn geometry_is_the_page_as_shown_in_thousandths_of_a_point() {
     let session = open(&bytes, b"").unwrap();
     assert_eq!(
         session.opened(),
-        Reply::Opened { pages: 1, repaired: false, encrypted: false, grows: false }
+        Reply::Opened { pages: 1, repaired: false, encrypted: false, grows: false, letters: false }
     );
     assert_eq!(
         session.handle(Request::Geometry { page: 0 }, &mut []),

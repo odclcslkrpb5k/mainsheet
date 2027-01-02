@@ -55,7 +55,7 @@ use std::process::ExitCode;
 pub use address::address;
 pub use document::{Bounds, Document, Entry, Layer, Link, OpenError, Outcome};
 pub use helper::{Deadlines, Fault, Spec, sanitize};
-pub use keeper::Keeper;
+pub use keeper::{Keeper, Left};
 pub use trail::{Leap, Trail};
 pub use view::{Action, FRAMEBUFFER_SIDE, Hold, Layout, MARGIN, Place, View, opening_window};
 
@@ -124,6 +124,21 @@ pub fn select(
     let text = part.as_ref().and_then(|part| doc.selected(page, part));
     doc.close();
     Ok(part.zip(text).map(|(part, text)| (part.boxes, text)))
+}
+
+/// On how many pages `bytes` is with its letters by this step, and on which page then is what stood at the top of `page`, through `spec`'s
+/// helper.
+///
+/// # Errors
+/// Why the document cannot be opened, or its letters be others.
+pub fn enlarged(spec: Spec, bytes: &[u8], step: u32, page: u32) -> Result<(u32, u32), String> {
+    let mut doc = opened(spec, bytes)?;
+    let soon = clock::after(Deadlines::default().render);
+    let page = doc.enlarge(step, page, soon)?;
+    doc.make(usize::MAX, None).map_err(|e| e.to_string())?;
+    let pages = doc.pages();
+    doc.close();
+    Ok((pages, page))
 }
 
 /// How often each page of `bytes` says `wanted`, through `spec`'s helper.

@@ -186,7 +186,13 @@ fn main() {
         }
         "crash-on-open" => crash(),
         "flood" => {
-            send(&Reply::Opened { pages: PAGES, repaired: false, encrypted: false, grows: false });
+            send(&Reply::Opened {
+                pages: PAGES,
+                repaired: false,
+                encrypted: false,
+                grows: false,
+                letters: false,
+            });
             for id in 0..64 {
                 send(&Reply::Rendered { id, width: 1, height: 1, features: 0, work: 0 });
             }
@@ -194,7 +200,8 @@ fn main() {
         _ => {
             let grows = mode.starts_with("counts");
             let pages = if grows { CHAPTER_PAGES } else { pages };
-            send(&Reply::Opened { pages, repaired: false, encrypted: false, grows });
+            let letters = mode == "counts";
+            send(&Reply::Opened { pages, repaired: false, encrypted: false, grows, letters });
         }
     }
     let mut selection = 0;
@@ -225,6 +232,16 @@ fn main() {
                 let told = u32::try_from(told).unwrap_or(1);
                 numbered += told * CHAPTER_PAGES;
                 send(&counted(first + told - 1));
+            }
+            Request::PlaceOf { page } => {
+                send(&Reply::PlaceIs { chapter: page / CHAPTER_PAGES, at: 0 });
+            }
+            Request::PageWith { chapter, .. } => {
+                send(&Reply::PageIs { page: chapter * CHAPTER_PAGES });
+            }
+            Request::Letters { .. } => {
+                numbered = CHAPTER_PAGES;
+                send(&counted(0));
             }
             Request::Geometry { page } => match mode.as_str() {
                 "geometry-wrong-page" => {

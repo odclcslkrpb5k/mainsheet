@@ -4,7 +4,7 @@ use crate::paint::Pictures;
 use crate::{Boxes, Error, Picture, Styled, spend};
 use mainsheet_css::Meter;
 use mainsheet_epub_syntax::{Book, Error as Wrong, Language, Node, NodeId, PartId, Tree};
-use mainsheet_picture::{is_enough, is_jpeg, is_png, jpeg, png};
+use mainsheet_picture::{gif, is_enough, is_gif, is_jpeg, is_png, jpeg, png};
 use mainsheet_raster::Budget;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -160,7 +160,7 @@ impl Named {
 
 impl Shelf {
     /// How large the picture in a part is. What that is charged does not depend on whether it was known.
-    fn size(
+    pub(crate) fn size(
         &mut self,
         book: &Book<'_>,
         part: PartId,
@@ -230,6 +230,8 @@ fn read(
         jpeg(&data, &|_, _| wanted, budget)?
     } else if is_png(&data) {
         png(&data, budget)?
+    } else if is_gif(&data) {
+        gif(&data, budget)?
     } else {
         None
     };

@@ -41,6 +41,7 @@ THIRD-PARTY-NOTICES.
 |---|---|---|---|---|
 | `paranoid-jpeg` | `322af5f6` | `mainsheet-pdf-interp`, `mainsheet-picture`, `mainsheet-xps-page` | Baseline and progressive JPEG at 1/8, 1/4, 1/2 and full scale, exactly as libjpeg-turbo, for both oracles' pixels (both decode with libjpeg-turbo, measured 2026-12-20). Shared with Cartouche. | `jpeg-decoder` and `zune-jpeg`: third-party, with `unsafe` SIMD in their default builds, and not exact to libjpeg-turbo. Writing a second JPEG decoder here: duplicate work the family shares |
 | `paranoid-pixels` | `322af5f6` | `mainsheet-picture`, and through the decoders | The pixel buffer type the decoders return. | — |
+| `paranoid-gif` | `322af5f6` | `mainsheet-picture` | The GIF pictures of books, the first image of each: sizes refused before memory is taken, work paid for before it is done, its output that of giflib. Its code was read by an adversary before it was taken (2027-01-02), and nothing found against it. | As for PNG; `gif`: third-party, and without a meter |
 | `paranoid-png` | `322af5f6` | `mainsheet-picture` | The PNG pictures of XPS and EPUB: sizes refused before memory is taken, work paid for before it is done, its output that of libpng. It tells the picture's resolution, which places it on the page (asked for by Mainsheet). Its code was read before it was taken (2026-12-28), and no fault found. | Writing one here: duplicate work; `png`: third-party, and without a meter |
 | `paranoid-tiff` | `322af5f6` | `mainsheet-xps-page` | The TIFF pictures of XPS, with fax, LZW, deflate and JPEG inside: the same rules, and read likewise; no fault found. XPS lets only the first picture of a file count, which `directory.rs` sees to. The opacity beside ink came at our asking. | As for PNG; `tiff`: third-party, without a meter |
 | `paranoid-inflate` | `322af5f6` | `mainsheet-filters`, `mainsheet-pdf-syntax`, `mainsheet-zip` | Inflate, zlib and the checksum of zip, bounded and partial-result-keeping: Mainsheet's own `mainsheet-flate`, moved unchanged. | Keeping a second copy here |
@@ -80,14 +81,14 @@ they start, is as before. Like the codecs it is written to this repository's sta
 forbidden, the paranoid lints, planted-bug proofs), and is pinned to one full commit; it takes its codecs
 from the same commit as Mainsheet, so one copy ships. Moving either pin moves both.
 
-Its codecs are of an older commit than ours since 2027-01-02, and `tools/check-structure` rule 5 lets only `mainsheet-ask` have those. Its
-font reader still has the faults that were mended for the books (see `paranoid-font` above), but reads the desktop's fonts only, never
-one of a document. When the toolkit moves, so does its pin here, and the exception goes.
+**Moved 2027-01-02** to `8d1d5b90`, whose codecs are ours. In 28,000 lines since `b94851e4`, mostly an editor, tabs and documents, one thing matters here: a program of the toolkit
+can now show its window within another program's. It was read by an adversary for what `mainsheet-ask` can reach of it, and the main claim checked: only a program that calls `serve` takes part, and no
+environment variable, file, socket or X message makes one do so. Rule 5b of `tools/check-structure` refuses such a call in `crates/ask`, as a password is typed there. The entry for secrets, the clipboard and lists are unchanged.
 
 | Crate | Version | Used by | Why | Alternatives rejected |
 |---|---|---|---|---|
-| `paranoid-ui`, `-base`, `-image`, `-text`, `-x11` | `b94851e4` | `mainsheet-ask` only | An entry for a secret, with labels and buttons, on X11. 2.3 MB, on screen 26 to 47 ms after its start (Xvfb, 2026-12-24) | Typing blind, with dots in the title bar; text drawn by the viewer itself (a font reader in the process that holds the framebuffer); GTK (70 to 220 ms, and C) |
-| `paranoid-png` (also above), `-gif`, `-svg`, `-webp`, `-xml` (also above), `-vector`, `-font`, `-unicode` | `f9851683`, as the toolkit pins them | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
+| `paranoid-ui`, `-base`, `-bytes`, `-guest`, `-image`, `-text`, `-x11` | `8d1d5b90` | `mainsheet-ask` only | An entry for a secret, with labels and buttons, on X11. 2.3 MB, on screen 26 to 47 ms after its start (Xvfb, 2026-12-24) | Typing blind, with dots in the title bar; text drawn by the viewer itself (a font reader in the process that holds the framebuffer); GTK (70 to 220 ms, and C) |
+| `paranoid-png` (also above), `-gif`, `-svg`, `-webp`, `-xml` (also above), `-vector`, `-font`, `-unicode` | `322af5f6`, as the toolkit pins them | through `paranoid-ui` | Pictures and the list of recent files, which `mainsheet-ask` does not use | A toolkit without them: a feature to ask it for |
 | `paranoid-dbus` | `db629363`, as the toolkit pins it | through `paranoid-ui` | D-Bus. The window that asks what to find speaks to the user's input method with it, if one is set up (Chinese, Japanese and more are typed so); the one that asks for a password never opens a bus, which `tools/ask-check` watches. The toolkit's file dialog mounts drives with it too, and is not used here. The crate is the family's, and forbids `unsafe` | A toolkit without it: a feature to ask it for |
 | `unicode-segmentation`, `unicode-linebreak` | =1.14.0, =0.1.5 | through `paranoid-ui` | Where a caret may stand and a line may break | — |
 
@@ -104,7 +105,7 @@ one cannot slip in unreviewed.
 | `gethostname` | Windows API calls, compiled out on Linux |
 | `linux-raw-sys` | generated FFI type definitions (unions, raw pointers in structs) |
 | `paranoid-sandbox` | ours: the syscall instruction, the allocator, and one promise asked of `main`; each block says why it is sound, and its gate counts them |
-| `rustix` | the raw syscall layer itself (inline asm, pointer arguments); reviewed upstream, used by the X socket only |
+| `rustix` | the raw syscall layer itself (inline asm, pointer arguments); reviewed upstream, used by the X socket, and by the toolkit for embedding, which `mainsheet-ask` takes no part in |
 | `x11rb` | the libxcb binding, behind `allow-unsafe-code`, which is off |
 <!-- reviewed-unsafe: end -->
 

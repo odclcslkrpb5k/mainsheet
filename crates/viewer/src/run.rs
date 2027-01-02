@@ -11,7 +11,7 @@ use crate::desk::{Desk, Todo};
 use crate::document::{self, OpenError};
 use crate::hand::Hand;
 use crate::helper::Spec;
-use crate::keeper::Keeper;
+use crate::keeper::{Keeper, Left};
 use crate::trail::Trail;
 use crate::view::{View, opening_window};
 
@@ -64,6 +64,17 @@ fn microseconds(since: Instant) -> u128 {
     since.elapsed().as_micros()
 }
 
+/// Has the letters as large as they were when the document was left, or the page would be another; and says which page that was.
+fn as_left(doc: &mut document::Document, (page, step): Left) -> u32 {
+    if let (Some(step), Some((now, _))) = (step, doc.letters())
+        && step != now
+    {
+        // (A step that there is not is one that somebody wrote into the file.)
+        let _ignored = doc.enlarge(step, 0, clock::after(FIRST_PAGE));
+    }
+    page
+}
+
 /// Shows the document until the user quits.
 ///
 /// # Errors
@@ -93,6 +104,7 @@ pub(crate) fn run(
         Err(e) => return Err(format!("{name}: {e}")),
     };
     doc.make(1, Some(clock::after(FIRST_PAGE))).map_err(|e| format!("{name}: {e}"))?;
+    let left = left.map(|place| as_left(&mut doc, place));
     let opened = microseconds(started);
     // Where it was left the last time, if that is kept: at once if the page is there, else as soon as it is made.
     let page = left.filter(|page| *page < doc.pages()).unwrap_or(0);

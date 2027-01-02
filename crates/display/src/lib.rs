@@ -200,6 +200,9 @@ pub enum Key {
     Forward,
     /// The place in this document, kept for the next time or forgotten.
     Keep,
+    /// Everything in a book larger on its pages, or smaller.
+    LettersLarger,
+    LettersSmaller,
     Quit,
 }
 
@@ -234,6 +237,8 @@ mod keysym {
     // Values from X11's keysymdef.h: Latin-1 keys are their code points, the rest 0xff__.
     pub(super) const SPACE: u32 = 0x20;
     pub(super) const PLUS: u32 = 0x2b;
+    pub(super) const LESS: u32 = 0x3c;
+    pub(super) const GREATER: u32 = 0x3e;
     pub(super) const MINUS: u32 = 0x2d;
     pub(super) const ZERO: u32 = 0x30;
     pub(super) const EQUAL: u32 = 0x3d;
@@ -280,8 +285,8 @@ fn alt_key_of(sym: u32) -> Option<Key> {
 
 fn key_of(sym: u32) -> Option<Key> {
     use keysym::{
-        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, HOME, KP_ADD, KP_SUBTRACT, L, LEFT, MINUS,
-        N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, T, UP, ZERO,
+        BACKSPACE, CAPITAL_N, DOWN, END, EQUAL, ESCAPE, GREATER, HOME, KP_ADD, KP_SUBTRACT, L,
+        LEFT, LESS, MINUS, N, O, PAGE_DOWN, PAGE_UP, PLUS, Q, RIGHT, SLASH, SPACE, T, UP, ZERO,
     };
     Some(match sym {
         PAGE_DOWN | SPACE => Key::NextPage,
@@ -301,6 +306,8 @@ fn key_of(sym: u32) -> Option<Key> {
         N => Key::FindNext,
         CAPITAL_N => Key::FindPrevious,
         T => Key::Keep,
+        GREATER => Key::LettersLarger,
+        LESS => Key::LettersSmaller,
         Q | ESCAPE => Key::Quit,
         _ => return None,
     })

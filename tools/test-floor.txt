@@ -19,9 +19,9 @@ mainsheet-epub-page::ends 2
 mainsheet-epub-page::flow 34
 mainsheet-epub-page::fonts 8
 mainsheet-epub-page::paint 11
-mainsheet-epub-page::reader 6
+mainsheet-epub-page::reader 8
 mainsheet-epub-page::styled 9
-mainsheet-epub-render::end_to_end 5
+mainsheet-epub-render::end_to_end 6
 mainsheet-epub-syntax::books 13
 mainsheet-epub-syntax::chapters 5
 mainsheet-epub-syntax::hostile 4
@@ -67,6 +67,7 @@ mainsheet-pdf-syntax::document 46
 mainsheet-pdf-syntax::hostile 22
 mainsheet-pdf-syntax::scaling 22
 mainsheet-pdf::cli 10
+mainsheet-picture::gif 3
 mainsheet-ps-lang::decode 6
 mainsheet-ps-lang::fonts 9
 mainsheet-ps-lang::hostile 11
@@ -80,9 +81,9 @@ mainsheet-raster::brush 18
 mainsheet-raster::nib 11
 mainsheet-raster::outline 5
 mainsheet-raster::raster 55
-mainsheet-red-helper::supervision 21
+mainsheet-red-helper::supervision 22
 mainsheet-viewer::address 4
-mainsheet-viewer::keeper 6
+mainsheet-viewer::keeper 7
 mainsheet-viewer::view 30
 mainsheet-xps-page::attacks 8
 mainsheet-xps-page::draw 16

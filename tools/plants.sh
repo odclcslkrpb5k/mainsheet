@@ -1272,7 +1272,7 @@ plant_flow_letters_are_free() {
 }
 plant_flow_widths_asked_again() {
   # What stands in itself over and over is measured twice at each level.
-  sed -i 's/^        self\.widths\.0\.insert(id, found);$//' crates/epub-page/src/flow/widths.rs
+  sed -i 's/^        self\.widths\.0\.insert(id, found);$/        if found.0 > found.1 {\n            self.widths.0.insert(id, found);\n        }/' crates/epub-page/src/flow/widths.rs
 }
 plant_flow_cells_leave_their_group() {
   sed -i 's/if rows == 0 { left } else { rows\.min(left) };$/if rows == 0 { left } else { rows };/' crates/epub-page/src/flow/tables.rs
@@ -1336,7 +1336,7 @@ plant_reader_lost_pictures_untold() {
   sed -i 's/^            self\.is_missing = true;$/            self.is_missing |= self.is_out_of_memory;/' crates/epub-page/src/shelf.rs
 }
 plant_reader_empty_chapter_has_no_page() {
-  sed -i 's/^        if pages\.is_empty() {$/        if pages.is_empty() \&\& is_cut {/' crates/epub-page/src/reader.rs
+  sed -i 's/^        } else if pages\.is_empty() {$/        } else if pages.is_empty() \&\& is_cut {/' crates/epub-page/src/reader.rs
 }
 plant_reader_picture_over_the_page() {
   sed -i 's/less(held, below\.max(Px::default()))/less(held, below.min(Px::default()))/' crates/epub-page/src/flow/lines.rs
@@ -1356,7 +1356,7 @@ plant_ipc_counts_unbounded() {
 }
 plant_places_by_the_first_line() {
   # What is left out at the top of a page is counted to the one before.
-  sed -i 's/^            let behind = laid\.pages\.partition_point(|page| page\.after <= top);$/            let behind = laid.pages.partition_point(|page| page.from <= top);/' crates/epub-page/src/reader.rs
+  sed -i 's/partition_point(|page| page\.after <= top);$/partition_point(|page| page.from <= top);/' crates/epub-page/src/reader.rs
 }
 plant_places_link_has_no_end() {
   # A link goes on to the end of the chapter.
@@ -1367,5 +1367,27 @@ plant_saying_spaces_not_wider() {
   sed -i 's/^            x += wide + more;$/            x += wide + more.min(0.0);/' crates/epub-page/src/saying.rs
 }
 plant_contents_all_at_the_beginning() {
-  sed -i 's/^        if name\.is_empty() {$/        if name.is_empty() || chapter < usize::MAX {/' crates/epub-page/src/reader.rs
+  sed -i 's/^        if name\.is_empty() {$/        if name.is_empty() || name.len() < 1000 {/' crates/epub-page/src/reader.rs
+}
+plant_gif_out_of_place() {
+  sed -i 's/^    for (to, from) in data\.chunks_exact_mut(row\.max(1))\.skip(top)\.zip(from) {$/    for (to, from) in data.chunks_exact_mut(row.max(1)).skip(top >> 1).zip(from) {/' crates/picture/src/lib.rs
+}
+plant_gif_is_free() {
+  sed -i 's/^    budget\.spend(frames\.spent()\.min(max_work))?;$/    budget.spend(frames.spent().min(1))?;/' crates/picture/src/lib.rs
+}
+plant_reader_fixed_pages_have_margins() {
+  sed -i 's/margin: 0, zoom: 1\.0 }$/margin: 9, zoom: 1.0 }/' crates/epub-page/src/reader.rs
+}
+plant_reader_page_of_any_size() {
+  sed -i 's/^        const MOST: f64 = 10_000\.0;$/        const MOST: f64 = 60_000.0;/' crates/epub-page/src/reader.rs
+}
+plant_letters_lose_the_place() {
+  # With larger letters the page keeps its number, and something else is on it.
+  sed -i 's/^        Ok(Reply::PageIs { page: self\.page_of(chapter, page)\.ok_or(Failure::NoSuchPage)? })$/        Ok(Reply::PageIs { page: self.page_of(chapter, page >> 3).ok_or(Failure::NoSuchPage)? })/' crates/epub-render/src/lib.rs
+}
+plant_letters_by_any_step() {
+  sed -i 's/^        if self\.letters\.is_none() || step >= last {$/        if self.letters.is_none() \&\& step >= last {/' crates/viewer/src/document.rs
+}
+plant_letters_not_kept() {
+  sed -i 's/^        let letters = letters\.map_or_else(String::new, |step| format!(" {step}"));$/        let letters = letters.map_or_else(String::new, |step| format!(" {}", step.min(1)));/' crates/viewer/src/keeper.rs
 }

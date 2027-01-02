@@ -37,6 +37,11 @@ impl Counting {
         }
     }
 
+    /// Of one whose first chapter is counted; `is_last` if there is no other.
+    pub(crate) fn begun(pages: u32, is_last: bool) -> Self {
+        Self { is_done: is_last, ..Self::new(pages) }
+    }
+
     pub(crate) fn pages(&self) -> u32 {
         self.pages
     }

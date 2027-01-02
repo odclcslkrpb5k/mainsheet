@@ -211,6 +211,7 @@ version = "0.1.0"
 dependencies = [
  "mainsheet-color",
  "mainsheet-raster",
+ "paranoid-gif",
  "paranoid-jpeg",
  "paranoid-pixels",
  "paranoid-png",
@@ -304,6 +305,15 @@ version = "0.1.0"
 source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=322af5f692fe5af569a2e8d364d02a62545dc5df#322af5f692fe5af569a2e8d364d02a62545dc5df"
 dependencies = [
  "paranoid-unicode",
+]
+
+[[package]]
+name = "paranoid-gif"
+version = "0.1.0"
+source = "git+https://github.com/odclcslkrpb5k/paranoid-codecs?rev=322af5f692fe5af569a2e8d364d02a62545dc5df#322af5f692fe5af569a2e8d364d02a62545dc5df"
+dependencies = [
+ "paranoid-lzw",
+ "paranoid-pixels",
 ]
 
 [[package]]

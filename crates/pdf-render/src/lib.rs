@@ -129,6 +129,7 @@ impl Session<'_> {
             repaired: self.doc.was_repaired(),
             encrypted: self.doc.is_encrypted(),
             grows: false,
+            letters: false,
         }
     }
 
@@ -178,9 +179,11 @@ impl Session<'_> {
             Request::Layer { line } => Some(self.layer(line)),
             Request::LayerName { line, from } => Some(self.layer_name(line, from)),
             // (All pages are known from the beginning.)
-            Request::Count { chapter } | Request::Known { first: chapter, .. } => {
-                Some(Reply::Failed { id: chapter, why: Failure::BadRequest })
-            }
+            Request::Count { chapter: id }
+            | Request::Known { first: id, .. }
+            | Request::PlaceOf { page: id }
+            | Request::PageWith { chapter: id, .. }
+            | Request::Letters { step: id } => Some(Reply::Failed { id, why: Failure::BadRequest }),
             Request::Switch { line, shown } => {
                 self.switch(line, shown);
                 Some(self.layer(line))

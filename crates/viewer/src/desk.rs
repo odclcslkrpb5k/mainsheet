@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use mainsheet_display::{Display, Event, Key, Owned, Tint};
+use mainsheet_ipc::LETTERS;
 use paranoid_sandbox::sys::{self, POLLIN, PollFd};
 
 use crate::clock::{self, Instant};
@@ -122,6 +123,9 @@ impl Desk<'_> {
                 todo.retitle = true;
                 return todo.trouble = self.toggle_keeper().err();
             }
+            Key::LettersLarger | Key::LettersSmaller => {
+                return todo.trouble = self.enlarge(key == Key::LettersLarger, todo).err();
+            }
             Key::Find => {
                 todo.represent = true;
                 return todo.trouble = self.toggle_finder().err();
@@ -171,6 +175,27 @@ impl Desk<'_> {
         }
     }
 
+    /// Shows the letters a step larger, or smaller. What is known of pages by their numbers is forgotten: they are others now.
+    fn enlarge(&mut self, is_larger: bool, todo: &mut Todo) -> Result<(), String> {
+        let (step, _) = self.doc.letters().ok_or("the letters of this document have one size")?;
+        let next = if is_larger { step.checked_add(1) } else { step.checked_sub(1) };
+        let last = u32::try_from(LETTERS.len()).unwrap_or(0);
+        // (At the last step there is nothing to do.)
+        let Some(next) = next.filter(|next| *next < last) else { return Ok(()) };
+        let page = self.awaited.take().unwrap_or(self.view.page());
+        let page = self.doc.enlarge(next, page, clock::after(COUNTING))?;
+        self.view.set_pages(self.doc.pages());
+        let size = self.doc.size(page);
+        self.view.jump(page, 0.0, size);
+        (self.contents, self.trail, self.to_end) = (None, Trail::default(), false);
+        self.hand.selection = None;
+        if let Some(finder) = &mut self.finder {
+            finder.forget();
+        }
+        todo.rerender = true;
+        Ok(())
+    }
+
     /// Keeps the place in this document from now on, or forgets it.
     fn toggle_keeper(&mut self) -> Result<(), String> {
         self.awaited = None;
@@ -178,7 +203,7 @@ impl Desk<'_> {
             return self.keeper.end();
         }
         let document = self.doc.bytes().map_err(|e| format!("cannot keep the place: {e}"))?;
-        self.keeper.begin(document.bytes(), self.view.page())
+        self.keeper.begin(document.bytes(), (self.view.page(), self.doc.letters().map(|l| l.0)))
     }
 
     /// `shown` was put on the screen: the place to come back to, if it is kept and there is a page to see. One that
@@ -189,7 +214,11 @@ impl Desk<'_> {
     pub(crate) fn keep(&mut self, shown: Shown) -> Result<(), String> {
         // Nor while the page to come back to is still being made.
         let is_there = matches!(shown, Shown::Page { .. }) && self.awaited.is_none();
-        if is_there { self.keeper.shown(self.view.page()) } else { Ok(()) }
+        if is_there {
+            self.keeper.shown((self.view.page(), self.doc.letters().map(|l| l.0)))
+        } else {
+            Ok(())
+        }
     }
 
     /// Opens the window with the document's outline, or closes it.
@@ -352,8 +381,13 @@ impl Desk<'_> {
         let (number, pages) = (page.saturating_add(1), view.pages());
         // There may be more, or there would have been.
         let more = if doc.is_growing() { "+" } else { "" };
+        let letters = doc.letters().filter(|(_, percent)| *percent != 100);
+        let letters = letters.map_or_else(String::new, |(_, it)| format!(" — letters {it}%"));
         let trouble = doc.trouble().map_or_else(String::new, |why| format!(" — {why}"));
-        format!("{name} — {number}/{pages}{more} — {}%{kept}{note}{trouble}", view.percent(size))
+        format!(
+            "{name} — {number}/{pages}{more} — {}%{letters}{kept}{note}{trouble}",
+            view.percent(size)
+        )
     }
 
     /// Marks what is selected and what was found, over the page as it was just shown.

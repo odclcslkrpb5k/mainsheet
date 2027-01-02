@@ -113,6 +113,7 @@ pub(crate) enum Started {
         repaired: bool,
         encrypted: bool,
         grows: bool,
+        letters: bool,
     },
     /// The helper ran as it should and says the document cannot be opened.
     Refused(Refusal),
@@ -177,8 +178,8 @@ impl Helper {
         }
         // The open deadline starts at GO: locking down does not use up the time to open.
         match self.wait(crate::clock::after(open)) {
-            Ok(Reply::Opened { pages, repaired, encrypted, grows }) => {
-                Ok(Started::Opened { helper: self, pages, repaired, encrypted, grows })
+            Ok(Reply::Opened { pages, repaired, encrypted, grows, letters }) => {
+                Ok(Started::Opened { helper: self, pages, repaired, encrypted, grows, letters })
             }
             Ok(Reply::Refused(why)) => {
                 self.quit();

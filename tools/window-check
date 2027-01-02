@@ -406,6 +406,16 @@ await paper 4 || fail "the last heading led to: $(title)"
 xdotool key Escape
 await put_away || fail "Escape left the contents open"
 timeout 10 xdotool windowfocus --sync "$window"
+# Everything in the book larger, and back: the place stays, and the title says how large.
+xdotool key End
+await paper 4 || fail "End led to: $(title)"
+xdotool key greater
+enlarged() { [[ $(title) == 'reading.epub'*' — letters 110%'* ]]; }
+await enlarged || fail "> did not make the letters larger: $(title)"
+at_end() { [[ $(title) =~ \ ([0-9]+)/([0-9]+)\  && ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]]; }
+await at_end || fail "with larger letters the last page is no longer shown: $(title)"
+xdotool key less
+await paper 4 || fail "< did not make the letters smaller again: $(title)"
 xdotool key q
 wait $! || fail "the viewer failed: $(cat "$said")"
 # The place: two pages; it is left on the second.

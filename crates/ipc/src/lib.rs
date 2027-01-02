@@ -91,6 +91,10 @@ pub const MAX_FOUND: usize = 1 << 14;
 /// The most pages of one chapter, in a document whose pages are counted a chapter at a time.
 pub const MAX_CHAPTER_PAGES: u32 = 10_000;
 
+/// How many times larger than it is written everything in a book is shown, in hundredths, step by step; and which step is the ordinary one.
+pub const LETTERS: [u32; 11] = [70, 80, 90, 100, 110, 125, 140, 160, 180, 210, 250];
+pub const ORDINARY_LETTERS: u32 = 3;
+
 /// Chapters whose pages one [`Request::Known`] tells.
 pub const KNOWN: usize = 6;
 
@@ -208,6 +212,13 @@ pub enum Request {
     /// What another helper counted before: the pages of chapter `first` and of those behind it. 0 stands behind the last, [`LOST`] for one
     /// that is not to be read. It is answered as `Count` is, for the last of them.
     Known { first: u32, pages: [u32; KNOWN] },
+    /// What stands at the top of `page`, by which it is found again when its number is another.
+    PlaceOf { page: u32 },
+    /// The number of the page on which that is now.
+    PageWith { chapter: u32, at: u32 },
+    /// Has everything in a book shown larger or smaller, by steps of [`LETTERS`]. All pages are others then: the answer is `Counted`, for the first
+    /// chapter, and the others are to be counted again.
+    Letters { step: u32 },
     /// Exit.
     Quit,
 }
@@ -322,7 +333,8 @@ pub enum Reply {
     /// Locked down; `fds` has bit n set for each open descriptor n below 32.
     Ready { fds: u32 },
     /// The document opened. If it `grows`, these are the pages of its first chapter, and there are others to be counted.
-    Opened { pages: u32, repaired: bool, encrypted: bool, grows: bool },
+    /// If it has `letters`, those can be made larger.
+    Opened { pages: u32, repaired: bool, encrypted: bool, grows: bool, letters: bool },
     /// The document could not be opened.
     Refused(Refusal),
     /// A page's size as shown, in thousandths of a point.
@@ -358,6 +370,10 @@ pub enum Reply {
     Box { index: u32, from: Spot, to: Spot },
     /// Chapter `chapter` has `pages` pages, 1 to [`MAX_CHAPTER_PAGES`]; and whether it is the last.
     Counted { chapter: u32, pages: u32, is_last: bool },
+    /// What stands at the top of a page: which chapter, and a number that means something to the helper only.
+    PlaceIs { chapter: u32, at: u32 },
+    /// The place asked about is on page `page`.
+    PageIs { page: u32 },
     /// A piece of an address, a title or a selection.
     Text(Piece),
     /// Request `id` (a render) or the request about page `id` failed.
@@ -474,6 +490,9 @@ const LAYER_NAME: u8 = 17;
 const SWITCH: u8 = 18;
 const COUNT: u8 = 19;
 const KNOWN_PAGES: u8 = 20;
+const PLACE_OF: u8 = 21;
+const PAGE_WITH: u8 = 22;
+const LETTERS_OF: u8 = 23;
 
 // Reply kinds, numbered on their own from 1.
 const READY: u8 = 1;
@@ -495,11 +514,14 @@ const BOX_REPLY: u8 = 16;
 const LAYER_REPLY: u8 = 17;
 const NO_LAYER: u8 = 18;
 const COUNTED: u8 = 19;
+const PLACE_IS: u8 = 20;
+const PAGE_IS: u8 = 21;
 
 // Flag bits of `Reply::Opened`.
 const REPAIRED: u32 = 1;
 const ENCRYPTED: u32 = 2;
 const GROWS: u32 = 4;
+const HAS_LETTERS: u32 = 8;
 
 // Bits of a `LayerState`: that it is a layer, and how it is.
 const LAYER: u32 = 1;
@@ -531,6 +553,9 @@ impl Request {
             | Self::Box { .. }
             | Self::Selected { .. }
             | Self::Known { .. }
+            | Self::PlaceOf { .. }
+            | Self::PageWith { .. }
+            | Self::Letters { .. }
             | Self::Quit => None,
         }
     }
@@ -570,6 +595,9 @@ impl Request {
                 }
                 frame(KNOWN_PAGES, words)
             }
+            Self::PlaceOf { page } => frame(PLACE_OF, [page, 0, 0, 0, 0, 0, 0]),
+            Self::PageWith { chapter, at } => frame(PAGE_WITH, [chapter, at, 0, 0, 0, 0, 0]),
+            Self::Letters { step } => frame(LETTERS_OF, [step, 0, 0, 0, 0, 0, 0]),
             Self::Quit => frame(QUIT, [0; WORDS]),
         }
     }
@@ -618,6 +646,14 @@ impl Request {
                 Ok(Self::Switch { line: w0, shown })
             }
             COUNT => spare_zero(&w, 1).map(|()| Self::Count { chapter: w0 }),
+            PLACE_OF => spare_zero(&w, 1).map(|()| Self::PlaceOf { page: w0 }),
+            PAGE_WITH => spare_zero(&w, 2).map(|()| Self::PageWith { chapter: w0, at: w1 }),
+            LETTERS_OF => {
+                spare_zero(&w, 1)?;
+                // (Steps count from 0.)
+                at_most(w0.saturating_add(1), LETTERS.len())?;
+                Ok(Self::Letters { step: w0 })
+            }
             KNOWN_PAGES => {
                 let pages = [w1, w2, w3, w4, w5, w6];
                 let said = pages.iter().take_while(|pages| **pages != 0).count();
@@ -697,10 +733,12 @@ impl Reply {
     pub fn encode(&self) -> Frame {
         match *self {
             Self::Ready { fds } => frame(READY, [fds, 0, 0, 0, 0, 0, 0]),
-            Self::Opened { pages, repaired, encrypted, grows } => {
+            Self::Opened { pages, repaired, encrypted, grows, letters } => {
                 let flag = |is: bool, bit: u32| if is { bit } else { 0 };
-                let flags =
-                    flag(repaired, REPAIRED) | flag(encrypted, ENCRYPTED) | flag(grows, GROWS);
+                let flags = flag(repaired, REPAIRED)
+                    | flag(encrypted, ENCRYPTED)
+                    | flag(grows, GROWS)
+                    | flag(letters, HAS_LETTERS);
                 frame(OPENED, [pages, flags, 0, 0, 0, 0, 0])
             }
             Self::Refused(why) => frame(REFUSED, [why.code(), 0, 0, 0, 0, 0, 0]),
@@ -737,9 +775,21 @@ impl Reply {
             Self::Counted { chapter, pages, is_last } => {
                 frame(COUNTED, [chapter, pages, u32::from(is_last), 0, 0, 0, 0])
             }
+            Self::PlaceIs { chapter, at } => frame(PLACE_IS, [chapter, at, 0, 0, 0, 0, 0]),
+            Self::PageIs { page } => frame(PAGE_IS, [page, 0, 0, 0, 0, 0, 0]),
             Self::Text(piece) => piece.encode(TEXT),
             Self::Failed { id, why } => frame(FAILED, [id, why.code(), 0, 0, 0, 0, 0]),
         }
+    }
+
+    /// The document opened, and what its flags say of it.
+    fn opened(pages: u32, flags: u32) -> Result<Self, Error> {
+        if flags & !(REPAIRED | ENCRYPTED | GROWS | HAS_LETTERS) != 0 {
+            return Err(Error::BadField);
+        }
+        let is = |bit: u32| flags & bit != 0;
+        let (repaired, encrypted) = (is(REPAIRED), is(ENCRYPTED));
+        Ok(Self::Opened { pages, repaired, encrypted, grows: is(GROWS), letters: is(HAS_LETTERS) })
     }
 
     /// # Errors
@@ -749,18 +799,7 @@ impl Reply {
         let [w0, w1, w2, w3, w4, w5, _] = w;
         match kind {
             READY => spare_zero(&w, 1).map(|()| Self::Ready { fds: w0 }),
-            OPENED => {
-                spare_zero(&w, 2)?;
-                if w1 & !(REPAIRED | ENCRYPTED | GROWS) != 0 {
-                    return Err(Error::BadField);
-                }
-                Ok(Self::Opened {
-                    pages: w0,
-                    repaired: w1 & REPAIRED != 0,
-                    encrypted: w1 & ENCRYPTED != 0,
-                    grows: w1 & GROWS != 0,
-                })
-            }
+            OPENED => spare_zero(&w, 2).and_then(|()| Self::opened(w0, w1)),
             REFUSED => {
                 spare_zero(&w, 1)?;
                 Refusal::from_code(w0).map(Self::Refused)
@@ -840,6 +879,8 @@ impl Reply {
                 }
                 Ok(Self::Counted { chapter: w0, pages: w1, is_last: w2 == 1 })
             }
+            PLACE_IS => spare_zero(&w, 2).map(|()| Self::PlaceIs { chapter: w0, at: w1 }),
+            PAGE_IS => spare_zero(&w, 1).map(|()| Self::PageIs { page: w0 }),
             TEXT => Piece::decode(f, w0).map(Self::Text),
             other => Err(Error::UnknownKind(other)),
         }

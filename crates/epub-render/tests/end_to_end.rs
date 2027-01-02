@@ -9,7 +9,9 @@ mod common;
 use std::path::PathBuf;
 
 use common::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
-use mainsheet_viewer::{Deadlines, Link, Spec, check, find, links, outline, render_png, select};
+use mainsheet_viewer::{
+    Deadlines, Link, Spec, check, enlarged, find, links, outline, render_png, select,
+};
 
 fn spec() -> Spec {
     Spec {
@@ -155,4 +157,22 @@ fn text_is_found_and_selected() {
     assert!(boxes.len() == 2 && (boxes[0][2] - MARGIN - 165.0).abs() < 1.0, "{boxes:?}");
     assert_eq!(all, "The first official of five offices\nwas here again");
     assert_eq!(find(spec(), &book, "official of five").unwrap(), [1]);
+}
+
+#[test]
+fn larger_letters_are_on_more_pages_and_the_place_is_found_again() {
+    let paragraph =
+        |n: u32| format!("<p>Paragraph {n} has words that fill a line, and more of them.</p>");
+    let text: String = (0..120).map(paragraph).collect();
+    let book = of_chapters(&["<p>a</p>", &text, "<p>z</p>"]);
+    let ordinary = enlarged(spec(), &book, 3, 5).unwrap();
+    assert_eq!(ordinary.1, 5);
+    // (At 140 in a hundred there is room for half as much.)
+    let (pages, page) = enlarged(spec(), &book, 6, 5).unwrap();
+    assert!(pages > ordinary.0 * 3 / 2 && pages < ordinary.0 * 3, "{pages} {ordinary:?}");
+    assert!(page > 7 && page < 14, "{page}");
+    // The last page is the last, and smaller letters are on fewer.
+    let (pages, page) = enlarged(spec(), &book, 0, ordinary.0 - 1).unwrap();
+    assert!(pages < ordinary.0 && page == pages - 1, "{pages} {page}");
+    assert!(enlarged(spec(), &book, 99, 0).is_err());
 }

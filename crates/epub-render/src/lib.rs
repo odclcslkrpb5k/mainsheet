@@ -23,8 +23,8 @@ use mainsheet_epub_page::{
     Features, Heading, Reader, Rendered, Said, SyntaxError, Target, Trouble, Viewport, ZipError,
 };
 use mainsheet_ipc::{
-    Failure, KNOWN, LOST, MAX_ADDRESS, MAX_CHAPTER_PAGES, MAX_TITLE, Piece, Place, Refusal, Reply,
-    Request, feature_bit,
+    Failure, KNOWN, LETTERS, LOST, MAX_ADDRESS, MAX_CHAPTER_PAGES, MAX_TITLE, Piece, Place,
+    Refusal, Reply, Request, feature_bit,
 };
 use mainsheet_text::{Reading, milli, points, unit_of};
 
@@ -140,6 +140,7 @@ impl Session<'_> {
             repaired: false,
             encrypted: false,
             grows: self.reader.chapters() > 1,
+            letters: true,
         }
     }
 
@@ -187,6 +188,34 @@ impl Session<'_> {
         self.told(chapter)
     }
 
+    /// What stands at the top of a page.
+    fn place_of(&self, page: u32) -> Result<Reply, Failure> {
+        let (chapter, page) = self.place(page)?;
+        let at = self.reader.begins((chapter, page)).map_err(failure)?;
+        let chapter = u32::try_from(chapter).map_err(|_e| Failure::BadRequest)?;
+        Ok(Reply::PlaceIs { chapter, at })
+    }
+
+    /// The page on which that is now, once its chapter is counted.
+    fn page_with(&self, chapter: usize, at: u32) -> Result<Reply, Failure> {
+        self.page_of(chapter, 0).ok_or(Failure::NoSuchPage)?;
+        // (Of a chapter that cannot be read it is its one page.)
+        let page = self.reader.page_with(chapter, at).unwrap_or(0);
+        Ok(Reply::PageIs { page: self.page_of(chapter, page).ok_or(Failure::NoSuchPage)? })
+    }
+
+    /// Has all letters larger or smaller, and forgets all pages but those of the first chapter.
+    fn letters(&self, step: u32) -> Result<Reply, Failure> {
+        let size = usize::try_from(step).ok().and_then(|step| LETTERS.get(step));
+        self.reader.enlarge(f64::from(*size.ok_or(Failure::BadRequest)?) / 100.0);
+        let busy = |_| Failure::BadRequest;
+        self.counted.try_borrow_mut().map_err(busy)?.clear();
+        self.places.try_borrow_mut().map_err(busy)?.clear();
+        *self.said.try_borrow_mut().map_err(busy)? = None;
+        *self.reading.try_borrow_mut().map_err(busy)? = Reading::default();
+        self.count(0)
+    }
+
     /// Takes what another helper counted.
     fn take(&self, first: usize, pages: [u32; KNOWN]) -> Result<Reply, Failure> {
         let mut last = None;
@@ -228,12 +257,27 @@ impl Session<'_> {
                 None
             }
             Request::Count { chapter } => or_failed(chapter, self.count(index(chapter))),
+            Request::PlaceOf { page } => or_failed(page, self.place_of(page)),
+            Request::PageWith { chapter, at } => {
+                or_failed(chapter, self.page_with(index(chapter), at))
+            }
+            Request::Letters { step } => or_failed(step, self.letters(step)),
             Request::Known { first, pages } => or_failed(first, self.take(index(first), pages)),
             Request::Geometry { page } => {
-                let (width, height) = self.reader.page_size();
-                let (width_milli, height_milli) = (milli(width), milli(height));
-                let known = if page < self.pages() { Ok(()) } else { Err(Failure::NoSuchPage) };
-                or_failed(page, known.map(|()| Reply::Geometry { page, width_milli, height_milli }))
+                let known = self.place(page).or_else(|why| match why {
+                    // (One that is lost has the size of any other.)
+                    Failure::Unreadable => Ok((usize::MAX, 0)),
+                    Failure::NoSuchPage
+                    | Failure::TooLarge
+                    | Failure::OutOfMemory
+                    | Failure::BadRequest => Err(why),
+                });
+                let size = |(chapter, _)| {
+                    let (width, height) = self.reader.page_size(chapter);
+                    let (width_milli, height_milli) = (milli(width), milli(height));
+                    Reply::Geometry { page, width_milli, height_milli }
+                };
+                or_failed(page, known.map(size))
             }
             Request::Render { id, page, dpi_milli, x, y, width, height } => {
                 let viewport = Viewport { x, y, width, height };

@@ -2,9 +2,9 @@
 //! the one encoding of what it decodes to, so nothing a helper sends is read two ways.
 
 use mainsheet_ipc::{
-    Error, FEATURES, FRAME, Failure, Frame, KNOWN, LOST, LayerState, MAX_ADDRESS, MAX_BOXES,
-    MAX_CHAPTER_PAGES, MAX_FOUND, MAX_NAME, MAX_PASSWORD, MAX_SELECTED, MAX_TITLE, Piece, Place,
-    Refusal, Reply, Request, Spot, Unit, feature_bit, feature_names,
+    Error, FEATURES, FRAME, Failure, Frame, KNOWN, LETTERS, LOST, LayerState, MAX_ADDRESS,
+    MAX_BOXES, MAX_CHAPTER_PAGES, MAX_FOUND, MAX_NAME, MAX_PASSWORD, MAX_SELECTED, MAX_TITLE,
+    Piece, Place, Refusal, Reply, Request, Spot, Unit, feature_bit, feature_names,
 };
 use proptest::prelude::*;
 
@@ -63,6 +63,9 @@ fn request() -> impl Strategy<Value = Request> {
         any::<u32>().prop_map(|from| Request::Selected { from }),
         any::<[u32; 2]>().prop_map(|[entry, from]| Request::Title { entry, from }),
         any::<u32>().prop_map(|chapter| Request::Count { chapter }),
+        any::<u32>().prop_map(|page| Request::PlaceOf { page }),
+        any::<[u32; 2]>().prop_map(|[chapter, at]| Request::PageWith { chapter, at }),
+        (0..number(LETTERS.len())).prop_map(|step| Request::Letters { step }),
         (any::<u32>(), 1..=KNOWN, any::<[Option<u16>; KNOWN]>()).prop_map(|(first, told, said)| {
             let pages = |at: usize| match said.get(at) {
                 _ if at >= told => 0,
@@ -93,9 +96,17 @@ fn reply() -> impl Strategy<Value = Reply> {
     ];
     prop_oneof![
         any::<u32>().prop_map(|fds| Reply::Ready { fds }),
-        (any::<u32>(), any::<[bool; 3]>()).prop_map(|(pages, [repaired, encrypted, grows])| {
-            Reply::Opened { pages, repaired, encrypted, grows }
-        }),
+        (any::<u32>(), any::<[bool; 4]>()).prop_map(
+            |(pages, [repaired, encrypted, grows, letters])| Reply::Opened {
+                pages,
+                repaired,
+                encrypted,
+                grows,
+                letters
+            }
+        ),
+        any::<[u32; 2]>().prop_map(|[chapter, at]| Reply::PlaceIs { chapter, at }),
+        any::<u32>().prop_map(|page| Reply::PageIs { page }),
         (any::<u32>(), 1..=MAX_CHAPTER_PAGES, any::<bool>())
             .prop_map(|(chapter, pages, is_last)| Reply::Counted { chapter, pages, is_last }),
         refusal.prop_map(Reply::Refused),
@@ -214,8 +225,9 @@ fn spare_bytes_unknown_kinds_and_bad_fields_are_refused() {
     f[4] = 0;
     assert_eq!(Reply::decode(&f), Err(Error::BadField));
     let mut f =
-        Reply::Opened { pages: 1, repaired: false, encrypted: false, grows: false }.encode();
-    f[8] = 8;
+        Reply::Opened { pages: 1, repaired: false, encrypted: false, grows: false, letters: false }
+            .encode();
+    f[8] = 16;
     assert_eq!(Reply::decode(&f), Err(Error::BadField));
     let mut f = Reply::Rendered { id: 0, width: 1, height: 1, features: 0, work: 0 }.encode();
     f[18] = 0x80; // bit 23 of the features: no such feature

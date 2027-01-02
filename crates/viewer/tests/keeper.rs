@@ -45,7 +45,7 @@ fn nothing_is_written_unless_it_is_asked_for() {
     let folder = Folder::new("unasked");
     let mut keeper = folder.keeper();
     assert_eq!(keeper.look(b"a document"), None);
-    keeper.shown(3).unwrap();
+    keeper.shown((3, None)).unwrap();
     keeper.end().unwrap();
     assert!(!keeper.is_on());
     assert!(!folder.0.exists());
@@ -55,16 +55,16 @@ fn nothing_is_written_unless_it_is_asked_for() {
 fn a_document_opens_where_it_was_left() {
     let folder = Folder::new("left");
     let mut keeper = folder.keeper();
-    keeper.begin(b"a document", 3).unwrap();
-    keeper.shown(4).unwrap();
-    keeper.shown(6).unwrap();
+    keeper.begin(b"a document", (3, None)).unwrap();
+    keeper.shown((4, None)).unwrap();
+    keeper.shown((6, None)).unwrap();
 
     let mut again = folder.keeper();
     // Of the same size, and different in its last byte or its first.
     assert_eq!(again.look(b"a documenT"), None);
     assert_eq!(again.look(b"A document"), None);
     assert!(!again.is_on());
-    assert_eq!(again.look(b"a document"), Some(6));
+    assert_eq!(again.look(b"a document"), Some((6, None)));
     assert!(again.is_on());
 
     again.end().unwrap();
@@ -75,7 +75,7 @@ fn a_document_opens_where_it_was_left() {
 #[test]
 fn the_file_says_no_more_than_it_must_and_to_nobody_else() {
     let folder = Folder::new("modes");
-    folder.keeper().begin(b"a document", 3).unwrap();
+    folder.keeper().begin(b"a document", (3, None)).unwrap();
     let text = folder.text().unwrap();
     let line = text.lines().nth(1).unwrap();
     let parts: Vec<&str> = line.split(' ').collect();
@@ -90,22 +90,22 @@ fn the_file_says_no_more_than_it_must_and_to_nobody_else() {
 fn the_document_opened_longest_ago_makes_room() {
     let folder = Folder::new("room");
     for i in 0u32..201 {
-        folder.keeper().begin(&i.to_le_bytes(), i).unwrap();
+        folder.keeper().begin(&i.to_le_bytes(), (i, None)).unwrap();
     }
     assert_eq!(folder.keeper().look(&0u32.to_le_bytes()), None);
-    assert_eq!(folder.keeper().look(&1u32.to_le_bytes()), Some(1));
-    assert_eq!(folder.keeper().look(&200u32.to_le_bytes()), Some(200));
+    assert_eq!(folder.keeper().look(&1u32.to_le_bytes()), Some((1, None)));
+    assert_eq!(folder.keeper().look(&200u32.to_le_bytes()), Some((200, None)));
 }
 
 #[test]
 fn what_cannot_be_read_in_the_file_is_passed_over() {
     let folder = Folder::new("strange");
-    folder.keeper().begin(b"a document", 3).unwrap();
+    folder.keeper().begin(b"a document", (3, None)).unwrap();
     let good = folder.text().unwrap().lines().nth(1).unwrap().to_owned();
     let strange = ["", "x y z", "10 ffff 0", "10 ffff 99999999999", "10 ffff", "\u{202e}"];
-    for line in strange.iter().map(|s| (*s).to_owned()).chain([format!("{good} 5")]) {
+    for line in strange.iter().map(|s| (*s).to_owned()).chain([format!("{good} 5 6")]) {
         folder.write(&format!("mainsheet places 1\n{line}\n{good}\n"));
-        assert_eq!(folder.keeper().look(b"a document"), Some(3), "{line:?}");
+        assert_eq!(folder.keeper().look(b"a document"), Some((3, None)), "{line:?}");
     }
     // Of another program or form, no text at all, or far too long: nothing in it counts.
     for text in [format!("mainsheet places 2\n{good}\n"), good.clone(), String::new()] {
@@ -118,11 +118,24 @@ fn what_cannot_be_read_in_the_file_is_passed_over() {
 
 #[test]
 fn where_nothing_can_be_written_it_says_so() {
-    assert!(Keeper::new(None).begin(b"a document", 3).is_err());
+    assert!(Keeper::new(None).begin(b"a document", (3, None)).is_err());
     let folder = Folder::new("file");
     std::fs::write(&folder.0, "a file where the folder should be").unwrap();
     let mut keeper = folder.keeper();
-    assert!(keeper.begin(b"a document", 3).unwrap_err().starts_with("cannot keep the place: "));
+    assert!(
+        keeper.begin(b"a document", (3, None)).unwrap_err().starts_with("cannot keep the place: ")
+    );
     assert!(!keeper.is_on());
     std::fs::remove_file(&folder.0).unwrap();
+}
+
+/// Where letters can be larger their size is kept with the page, which would be another without it.
+#[test]
+fn the_size_of_the_letters_is_kept_with_the_page() {
+    let folder = Folder::new("letters");
+    let mut keeper = folder.keeper();
+    keeper.begin(b"a book", (6, Some(5))).unwrap();
+    assert_eq!(folder.keeper().look(b"a book"), Some((6, Some(5))));
+    keeper.shown((9, Some(2))).unwrap();
+    assert_eq!(folder.keeper().look(b"a book"), Some((9, Some(2))));
 }

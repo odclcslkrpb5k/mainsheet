@@ -10,7 +10,7 @@
     clippy::unimplemented
 )]
 #![forbid(unsafe_code)]
-//! The pictures of XPS documents and of books: JPEG and PNG, decoded within limits of size, memory and work, and brought to the colours of
+//! The pictures of XPS documents and of books: JPEG, PNG and, for books, GIF, decoded within limits of size, memory and work, and brought to the colours of
 //! the screen by the profile that they bring. Written for XPS and shared since EPUB needs the same.
 
 pub mod directory;
@@ -229,6 +229,86 @@ pub fn png(data: &[u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> {
     Ok(Some(Decoded { dpi, profile: info.icc, ..whole(image.raster) }))
 }
 
+/// Decodes the first picture of a GIF, on a clear ground as large as the file says all of it is. `None` if there is none. One whose data
+/// ends early is shown as far as it goes, as everywhere.
+///
+/// # Errors
+/// [`Error`]
+pub fn gif(data: &[u8], budget: &mut Budget) -> Result<Option<Decoded>, Error> {
+    use paranoid_gif::{Error as Fault, Frames, Limits};
+    let max_work = budget.remaining();
+    let limits = Limits { max_side: MOST_SIDE, max_pixels: MOST_PIXELS, max_work };
+    let Ok(mut frames) = Frames::new(data, limits) else { return Ok(None) };
+    // (Once only: what stands behind a picture that is broken is another.)
+    let frame = frames.next_frame();
+    // (What was refused is in it, and may be more than there was.)
+    budget.spend(frames.spent().min(max_work))?;
+    let frame = match frame {
+        Ok(Some(frame)) => frame,
+        Err(Fault::WorkLimit) => return Err(Error::Exhausted),
+        Err(Fault::OutOfMemory) => return Err(Error::OutOfMemory),
+        Ok(None)
+        | Err(
+            Fault::Truncated | Fault::Unsupported(_) | Fault::Corrupt(_) | Fault::TooLarge { .. },
+        ) => return Ok(None),
+    };
+    let raster = match frame.rgba() {
+        Ok(raster) => raster,
+        Err(Fault::OutOfMemory) => return Err(Error::OutOfMemory),
+        Err(_) => return Ok(None),
+    };
+    let screen = (usize::from(frames.info().width), usize::from(frames.info().height));
+    let place = (usize::from(frame.rect.left), usize::from(frame.rect.top));
+    let size = (usize::from(frame.rect.width), usize::from(frame.rect.height));
+    if (place, size) == ((0, 0), screen) {
+        return Ok(Some(whole(raster)));
+    }
+    on_screen(screen, place, size, &raster.into_samples(), budget)
+}
+
+/// Bytes of a pixel with its opacity.
+const RGBA: usize = 4;
+
+/// A picture of `size` at its place on a larger ground, which is clear; what lies beside that is cut off.
+fn on_screen(
+    screen: (usize, usize),
+    (left, top): (usize, usize),
+    size: (usize, usize),
+    samples: &[u8],
+    budget: &mut Budget,
+) -> Result<Option<Decoded>, Error> {
+    let row = screen.0.saturating_mul(RGBA);
+    let count = row.saturating_mul(screen.1);
+    budget.spend_usize(count)?;
+    let mut data: Vec<u8> = Vec::new();
+    data.try_reserve_exact(count).map_err(|_e| Error::OutOfMemory)?;
+    data.resize(count, 0);
+    let seen = screen.0.saturating_sub(left).min(size.0).saturating_mul(RGBA);
+    let from = samples.chunks_exact(size.0.saturating_mul(RGBA).max(1));
+    for (to, from) in data.chunks_exact_mut(row.max(1)).skip(top).zip(from) {
+        let begin = left.saturating_mul(RGBA);
+        let to = to.get_mut(begin..begin.saturating_add(seen));
+        if let Some((to, from)) = to.zip(from.get(..seen)) {
+            to.copy_from_slice(from);
+        }
+    }
+    let pixels = |length: usize| u32::try_from(length).unwrap_or(0);
+    let full = (pixels(screen.0), pixels(screen.1));
+    Ok(Some(Decoded {
+        width: full.0,
+        height: full.1,
+        channels: RGBA,
+        has_opacity: true,
+        data,
+        beside: None,
+        dpi: None,
+        profile: None,
+        full,
+        scale: 1.0,
+        eighths: None,
+    }))
+}
+
 /// Whether a profile's colours are those of sRGB, but for rounding: then nothing has to be done.
 fn is_srgb(profile: &Profile) -> bool {
     /// From one value to the next that is tried: nine of each channel.
@@ -328,7 +408,7 @@ pub fn is_png(data: &[u8]) -> bool {
     data.starts_with(PNG)
 }
 
-/// How many pixels across and down a picture has, by its first bytes: also of a GIF, which is not decoded. `None` for what is no picture
+/// How many pixels across and down a picture has, by its first bytes. `None` for what is no picture
 /// of these, and for one that has none or too many.
 ///
 /// # Errors
@@ -351,7 +431,7 @@ pub fn size(data: &[u8], budget: &mut Budget) -> Result<Option<(u32, u32)>, Erro
         said.map(|&[a, b, c, d, e, f, g, h]| {
             (u32::from_be_bytes([a, b, c, d]), u32::from_be_bytes([e, f, g, h]))
         })
-    } else if data.starts_with(b"GIF8") {
+    } else if is_gif(data) {
         let said = data.get(GIF_AT..).and_then(<[u8]>::first_chunk::<4>);
         said.map(|&[a, b, c, d]| {
             (u16::from_le_bytes([a, b]).into(), u16::from_le_bytes([c, d]).into())
@@ -361,6 +441,11 @@ pub fn size(data: &[u8], budget: &mut Budget) -> Result<Option<(u32, u32)>, Erro
     };
     let is_sane = |side: u32| (1..=MOST_SIDE).contains(&side);
     Ok(found.filter(|(width, height)| is_sane(*width) && is_sane(*height)))
+}
+
+#[must_use]
+pub fn is_gif(data: &[u8]) -> bool {
+    data.starts_with(b"GIF8")
 }
 
 impl Decoded {

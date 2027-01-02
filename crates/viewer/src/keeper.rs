@@ -50,26 +50,32 @@ impl Mark {
     }
 }
 
-/// A document's place: the page counts from 0.
+/// A place: the page, which counts from 0, and how large the letters are, as a step, where that can be changed: with others the page would be
+/// another.
+pub type Left = (u32, Option<u32>);
+
+/// A document's place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Entry {
     mark: Mark,
-    page: u32,
+    place: Left,
 }
 
 impl Entry {
-    /// `SIZE FINGERPRINT PAGE`, the page counted from 1.
+    /// `SIZE FINGERPRINT PAGE`, the page counted from 1; and behind it the step of the letters, if there is one.
     fn read(line: &str) -> Option<Self> {
         let mut parts = line.split(' ');
         let (size, print, page) = (parts.next()?, parts.next()?, parts.next()?);
         let page = page.parse::<u32>().ok()?.checked_sub(1)?;
         let mark = Mark { size: size.parse().ok()?, print: u64::from_str_radix(print, 16).ok()? };
-        parts.next().is_none().then_some(Self { mark, page })
+        let letters = parts.next().map(str::parse::<u32>).transpose().ok()?;
+        parts.next().is_none().then_some(Self { mark, place: (page, letters) })
     }
 
     fn line(self) -> String {
-        let Self { mark: Mark { size, print }, page } = self;
-        format!("{size} {print:016x} {}\n", page.saturating_add(1))
+        let Self { mark: Mark { size, print }, place: (page, letters) } = self;
+        let letters = letters.map_or_else(String::new, |step| format!(" {step}"));
+        format!("{size} {print:016x} {}{letters}\n", page.saturating_add(1))
     }
 }
 
@@ -102,8 +108,8 @@ impl Keeper {
         Self::new(state.map(|state| state.join("mainsheet")))
     }
 
-    /// The page to open `document` at, if its place is kept. It goes on being kept then.
-    pub fn look(&mut self, document: &[u8]) -> Option<u32> {
+    /// The place to open `document` at, if its place is kept. It goes on being kept then.
+    pub fn look(&mut self, document: &[u8]) -> Option<Left> {
         let size = u64::try_from(document.len()).ok()?;
         let mut like = self.read();
         like.retain(|entry| entry.mark.size == size);
@@ -113,7 +119,7 @@ impl Keeper {
         }
         let mark = Mark::of(document);
         self.kept = like.into_iter().find(|entry| entry.mark == mark);
-        self.kept.map(|entry| entry.page)
+        self.kept.map(|entry| entry.place)
     }
 
     /// Whether the place in this document is kept.
@@ -122,12 +128,12 @@ impl Keeper {
         self.kept.is_some()
     }
 
-    /// Keeps the place in `document` from now on; `page` shows.
+    /// Keeps the place in `document` from now on; `place` shows.
     ///
     /// # Errors
     /// Why it cannot be written down; it is not kept then.
-    pub fn begin(&mut self, document: &[u8], page: u32) -> Result<(), String> {
-        let entry = Entry { mark: Mark::of(document), page };
+    pub fn begin(&mut self, document: &[u8], place: Left) -> Result<(), String> {
+        let entry = Entry { mark: Mark::of(document), place };
         self.write(entry.mark, Some(entry))?;
         self.kept = Some(entry);
         Ok(())
@@ -145,14 +151,14 @@ impl Keeper {
         Ok(())
     }
 
-    /// `page` was shown. Nothing is written if the place is not kept, or is the same.
+    /// `place` was shown. Nothing is written if the place is not kept, or is the same.
     ///
     /// # Errors
     /// Why it cannot be written down.
-    pub fn shown(&mut self, page: u32) -> Result<(), String> {
+    pub fn shown(&mut self, place: Left) -> Result<(), String> {
         match self.kept {
-            Some(entry) if entry.page != page => {
-                let entry = Entry { page, ..entry };
+            Some(entry) if entry.place != place => {
+                let entry = Entry { place, ..entry };
                 // Not tried again until the next page, whatever comes of it.
                 self.kept = Some(entry);
                 self.write(entry.mark, Some(entry))
