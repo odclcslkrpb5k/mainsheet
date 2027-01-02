@@ -158,11 +158,43 @@ pub(crate) fn list_style(words: &mut Words<'_>) -> Option<ListStyle> {
     ])
 }
 
+/// `block flow`, `inline flex`: how it stands among others, and how what is in it does (CSS Display 3 §2).
+fn display_in_two(words: &mut Words<'_>) -> Option<Display> {
+    let is_inline = words.one_of(&[("block", false), ("inline", true)])?;
+    let (within, alone) = words.one_of(&[
+        ("flow", (Display::Inline, Display::Block)),
+        ("flow-root", (Display::InlineBlock, Display::Block)),
+        ("table", (Display::InlineTable, Display::Table)),
+        ("flex", (Display::InlineBlock, Display::Block)),
+        ("grid", (Display::InlineBlock, Display::Block)),
+        ("ruby", (Display::Inline, Display::Block)),
+    ])?;
+    Some(if is_inline { within } else { alone })
+}
+
 pub(crate) fn display(words: &mut Words<'_>) -> Option<Display> {
+    if let Some(display) = words.take(display_in_two) {
+        return Some(display);
+    }
     words.one_of(&[
         ("none", Display::None),
         ("block", Display::Block),
         ("flow-root", Display::Block),
+        ("flow", Display::Block),
+        // What these lay out in rows and columns stands one below the other (docs/plan-epub.md D2). It is shown, which an older word for the same
+        // element may not say: `display: none; display: flex`.
+        ("flex", Display::Block),
+        ("grid", Display::Block),
+        ("-webkit-box", Display::Block),
+        ("-webkit-flex", Display::Block),
+        ("inline-flex", Display::InlineBlock),
+        ("inline-grid", Display::InlineBlock),
+        ("-webkit-inline-box", Display::InlineBlock),
+        ("-webkit-inline-flex", Display::InlineBlock),
+        ("contents", Display::Inline),
+        ("ruby", Display::Inline),
+        ("ruby-text", Display::Inline),
+        ("math", Display::Inline),
         ("inline", Display::Inline),
         ("inline-block", Display::InlineBlock),
         ("list-item", Display::ListItem),
@@ -342,7 +374,7 @@ pub(crate) fn place(words: &mut Words<'_>) -> Option<(Written, Written)> {
 }
 
 /// The steps of a transform in the plane; one in space makes it wrong.
-pub(crate) fn transform(words: &mut Words<'_>) -> Option<Rc<[Turn<Written>]>> {
+pub(crate) fn transform(words: &mut Words<'_>) -> Option<Rc<[Turn]>> {
     let mut turns = Vec::new();
     if words.one_of(&[("none", ())]).is_some() {
         return Some(turns.into());

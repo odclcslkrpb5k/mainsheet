@@ -47,7 +47,7 @@ fn from_letters(text: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Bytes as they are in an address: `%` and two digits stand for one (RFC 3986 §2.1).
-fn from_percents(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_percents(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     out.try_reserve_exact(text.len()).ok()?;
     let digit = |b: Option<u8>| char::from(b?).to_digit(16);

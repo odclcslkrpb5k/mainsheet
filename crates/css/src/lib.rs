@@ -48,14 +48,14 @@ mod token;
 mod value;
 
 pub use fonts::FontFace;
-pub use matching::{Element, Found, Place, Rules, Walk};
+pub use matching::{Element, Found, MAX_SELECTORS, Place, Rules, Walk};
 pub use property::Said;
 pub use selector::Pseudo;
 pub use sheet::{Declaration, Import, Sheet, is_for_page};
 pub use style::{
     Align, BackgroundSize, Base, BorderStyle, CaptionSide, Clear, Content, ContentPart, Decoration,
     Direction, Display, Family, Float, FontSize, FontWeight, LineHeight, ListStyle, PageBreak,
-    Position, Quotes, Set, Spacing, Style, Styler, TextAlign, TextTransform, Turn, WhiteSpace,
+    Position, Quotes, Set, Spacing, Style, Styler, TextAlign, TextTransform, Turned, WhiteSpace,
     Wide,
 };
 pub use value::{Address, Colour, Em, Length, Paint, Px, Size, Unit, Written, colour};

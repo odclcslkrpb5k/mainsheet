@@ -59,7 +59,10 @@ impl Kind {
             return Self::Other;
         }
         match name.to_ascii_lowercase().as_str() {
-            "application/xhtml+xml" => Self::Xhtml,
+            // (The others are what older books say, and some tools. What is no XHTML shows when it is read.)
+            "application/xhtml+xml" | "text/html" | "text/x-oeb1-document" | "application/xml" => {
+                Self::Xhtml
+            }
             "image/svg+xml" => Self::Svg,
             "image/jpeg" | "image/png" | "image/gif" | "image/webp" => Self::Picture,
             "text/css" => Self::Style,
@@ -160,20 +163,23 @@ pub(crate) fn read_list<'n>(
     let result = (|| {
         // Whether the element that text would stand in is one that is told.
         let mut is_known = false;
+        let mut depth = 0_u32;
         while let Some(event) = reader.next_event()? {
             match event.kind {
                 Event::Start(start) => {
                     meter.spend(ELEMENT_WORK)?;
+                    depth = depth.saturating_add(1);
                     let name = start.name();
                     let known = namespaces.iter().find(|uri| name.is(uri, name.local));
                     is_known = known.is_some();
                     if let Some(namespace) = known {
-                        take(Said::Start(namespace, &start), meter)?;
+                        take(Said::Start(namespace, &start, depth), meter)?;
                     }
                 }
                 Event::Text(text) if is_known => take(Said::Text(&text), meter)?,
                 Event::End(name) => {
                     is_known = false;
+                    depth = depth.saturating_sub(1);
                     if namespaces.iter().any(|uri| name.is(uri, name.local)) {
                         take(Said::End(name.local), meter)?;
                     }
@@ -198,8 +204,8 @@ pub(crate) fn read_list<'n>(
 
 /// What a list has.
 pub(crate) enum Said<'s, 'r, 'n> {
-    /// An element of this namespace.
-    Start(&'n str, &'s Start<'r, 's>),
+    /// An element of this namespace, and in how many it is, itself counted.
+    Start(&'n str, &'s Start<'r, 's>, u32),
     Text(&'s str),
     /// An element of this name.
     End(&'s str),
@@ -332,7 +338,7 @@ impl<'a> Book<'a> {
         let mut first = None;
         let mut count = 0usize;
         read_list(&data, &[CONTAINER], meter, |said, _| {
-            let Said::Start(_, start) = said else { return Ok(()) };
+            let Said::Start(_, start, _) = said else { return Ok(()) };
             let is_package = start.name().local == "rootfile"
                 && attribute(start, "media-type") == Some("application/oebps-package+xml");
             if is_package {
@@ -362,7 +368,7 @@ impl<'a> Book<'a> {
         let mut scramble = None;
         let mut found: Vec<(PartId, Scramble)> = Vec::new();
         read_list(&data, &[ENCRYPTION], meter, |said, meter| {
-            let Said::Start(_, start) = said else { return Ok(()) };
+            let Said::Start(_, start, _) = said else { return Ok(()) };
             match start.name().local {
                 "EncryptedData" => scramble = None,
                 "EncryptionMethod" => {
@@ -397,7 +403,9 @@ impl<'a> Book<'a> {
         let data = self.read(package, MAX_PACKAGE, meter)?;
         let mut found = Found { folder: folder(self.name(package)), ..Found::default() };
         read_list(&data, &[PACKAGE, DUBLIN_CORE], meter, |said, meter| match said {
-            Said::Start(namespace, start) => found.start(self, namespace, start, meter),
+            Said::Start(namespace, start, depth) => {
+                found.start(self, (namespace, depth), start, meter)
+            }
             Said::Text(text) => found.text(text),
             Said::End(_) => {
                 found.end();
@@ -416,7 +424,13 @@ impl<'a> Book<'a> {
         };
         for item in &items {
             if let Some(part) = item.part.and_then(|part| self.parts.get_mut(index(part.0))) {
-                part.kind = item.kind;
+                // (It may be listed twice. As two things it would be one for this reader, and the other for that.)
+                if part.kind != Kind::Other && item.kind != Kind::Other && part.kind != item.kind {
+                    return refused("a part that is said to be two things");
+                }
+                if item.kind != Kind::Other {
+                    part.kind = item.kind;
+                }
             }
         }
         // Scrambled is only what is a font: a chapter so marked would be one that only some readers can read.
@@ -464,6 +478,15 @@ enum Wanted {
     Layout,
 }
 
+/// A list of a package, right within it: what stands elsewhere is none of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum List {
+    #[default]
+    None,
+    Manifest,
+    Spine,
+}
+
 /// What the package was found to say so far.
 #[derive(Debug, Default)]
 struct Found<'n> {
@@ -478,6 +501,9 @@ struct Found<'n> {
     ncx: Option<String>,
     is_fixed: bool,
     turns_left: bool,
+    /// In which of the package's lists the next item stands.
+    within: List,
+    has_spine: bool,
     wanted: Wanted,
     layout: String,
 }
@@ -486,12 +512,22 @@ impl Found<'_> {
     fn start(
         &mut self,
         book: &Book<'_>,
-        namespace: &str,
+        (namespace, depth): (&str, u32),
         start: &Start<'_, '_>,
         meter: &mut Meter,
     ) -> Result<(), Error> {
+        /// How deep the lists of a package are, and what is in them.
+        const LIST: u32 = 2;
+        const ITEM: u32 = 3;
         let said = |name: &str| attribute(start, name).unwrap_or_default();
         self.wanted = Wanted::Nothing;
+        if depth == LIST {
+            self.within = match (namespace, start.name().local) {
+                (PACKAGE, "manifest") => List::Manifest,
+                (PACKAGE, "spine") => List::Spine,
+                _ => List::None,
+            };
+        }
         match (namespace, start.name().local) {
             (DUBLIN_CORE, "identifier")
                 if self.identifier.is_empty() && said("id") == self.unique =>
@@ -512,12 +548,17 @@ impl Found<'_> {
                     self.is_fixed = true;
                 }
             }
-            (PACKAGE, "item") => self.item(book, start, meter)?,
-            (PACKAGE, "spine") => {
+            (PACKAGE, "item") if depth == ITEM && self.within == List::Manifest => {
+                self.item(book, start, meter)?;
+            }
+            (PACKAGE, "spine") if depth == LIST => {
+                if std::mem::replace(&mut self.has_spine, true) {
+                    return refused("a package with two orders of reading");
+                }
                 self.turns_left = said("page-progression-direction") == "rtl";
                 self.ncx = start.attribute(None, "toc").map(owned).transpose()?;
             }
-            (PACKAGE, "itemref") => {
+            (PACKAGE, "itemref") if depth == ITEM && self.within == List::Spine => {
                 if self.spine.len() >= MAX_CHAPTERS {
                     return Err(Error::Limit("the number of chapters"));
                 }
@@ -551,6 +592,10 @@ impl Found<'_> {
             self.nav = part;
         }
         let kind = Kind::of(said("media-type"));
+        // (What has something else for who cannot show it is what it says, and no chapter under an older name.)
+        let is_plain = said("media-type").trim().eq_ignore_ascii_case("application/xhtml+xml");
+        let has_other = kind == Kind::Xhtml && !is_plain && !said("fallback").is_empty();
+        let kind = if has_other { Kind::Other } else { kind };
         let (id, fallback) = (owned(said("id"))?, owned(said("fallback"))?);
         push(&mut self.items, Item { id, part, kind, fallback })
     }

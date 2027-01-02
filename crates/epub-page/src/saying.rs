@@ -4,7 +4,7 @@
 use crate::flow::{Area, Fragment, Line, Mark, Stretch};
 use crate::paint::Painter;
 use crate::places::Places;
-use crate::walk::{Place, Visit, Window, pixels};
+use crate::walk::{Place, Sides, Visit, Window, pixels};
 use mainsheet_css::Style;
 use mainsheet_raster::{Budget, Exhausted, Point};
 use mainsheet_text::{Letter, PageText, Reader};
@@ -43,7 +43,10 @@ pub(crate) struct Saying<'s, 'a> {
     pub(crate) painter: &'s mut Painter<'a>,
     pub(crate) places: &'s Places,
     pub(crate) budget: &'s mut Budget,
-    pub(crate) reader: Reader,
+    /// The paper, in points: what is beside it is not seen.
+    paper: (f64, f64),
+    /// Each letter with its byte in the text.
+    letters: Vec<(u32, Vec<char>, Letter)>,
     links: Vec<Met>,
 }
 
@@ -52,12 +55,19 @@ impl<'s, 'a> Saying<'s, 'a> {
         painter: &'s mut Painter<'a>,
         places: &'s Places,
         budget: &'s mut Budget,
+        paper: (f64, f64),
     ) -> Self {
-        Self { painter, places, budget, reader: Reader::default(), links: Vec::new() }
+        Self { painter, places, budget, paper, letters: Vec::new(), links: Vec::new() }
     }
 
-    pub(crate) fn done(self) -> Said {
-        Said { text: PageText::new(self.reader.finish()), links: self.links }
+    pub(crate) fn done(mut self) -> Said {
+        // They are read as the book has them, and not as they are painted: what stands in a box within a line comes in its place.
+        self.letters.sort_by_key(|(byte, ..)| *byte);
+        let mut reader = Reader::default();
+        for (_, says, letter) in &self.letters {
+            reader.glyph(says, *letter);
+        }
+        Said { text: PageText::new(reader.finish()), links: self.links }
     }
 
     /// A part of the page that leads somewhere. What goes on from the last one is one with it.
@@ -109,13 +119,21 @@ impl<'s, 'a> Saying<'s, 'a> {
             let (at, along) = (point(x, y), Point::new(wide * place.to_device.a, 0.0));
             let (low, high) = (point(x, y + below), point(x, y - above));
             let says: Vec<char> = said.iter().map(|(_, c)| *c).collect();
-            self.reader.glyph(&says, Letter { says: ' ', at, along, low, high, size });
+            x += wide + more;
             let byte = said.first().and_then(|(byte, _)| u32::try_from(*byte).ok());
-            let byte = byte.map(|byte| stretch.start.saturating_add(byte));
-            if let Some(link) = byte.and_then(|byte| self.places.link_at(byte)) {
+            let byte = stretch.start.saturating_add(byte.unwrap_or(0));
+            // One is seen if its middle is.
+            let middle = (at.x + along.x / 2.0, f64::midpoint(low.y, high.y));
+            let is_in = |[left, top, right, bottom]: Sides| {
+                (left..=right).contains(&middle.0) && (top..=bottom).contains(&middle.1)
+            };
+            if !is_in([0.0, 0.0, self.paper.0, self.paper.1]) || !place.seen.is_none_or(is_in) {
+                continue;
+            }
+            self.letters.push((byte, says, Letter { says: ' ', at, along, low, high, size }));
+            if let Some(link) = self.places.link_at(byte) {
                 self.meet(link, [high.x, high.y, low.x + along.x, low.y]);
             }
-            x += wide + more;
         }
         Ok(())
     }

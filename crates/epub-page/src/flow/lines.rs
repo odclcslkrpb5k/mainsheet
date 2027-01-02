@@ -15,6 +15,12 @@ use std::collections::BTreeMap;
 
 /// Units of work for each thing in a line, once more: where it stands.
 const PLACE_WORK: u64 = 60;
+/// For an element that is open where a line begins: each line has it again, goes over it four times, and keeps it if it is seen itself.
+const OPEN_WORK: u64 = 120;
+/// The most lines of a chapter, of some 200 bytes each: a book of 10,000 pages has half as many.
+const MAX_LINES: usize = 1 << 20;
+/// The most elements in lines with a background, a border or a line at their letters, each counted in every line that it is in: of 48 bytes.
+const MAX_SPANS: usize = 1 << 21;
 /// Spaces are made wider by no more than three quarters of the letters' size to fill a line: one that would need more is
 /// set as text that is not justified (docs/plan-epub.md D2).
 const WIDEST_QUARTERS: i64 = 3;
@@ -123,6 +129,7 @@ impl Making<'_, '_> {
         out: &mut Fragment,
     ) -> Result<(), Error> {
         let mut paragraph = Paragraph::new(items, (own, own), Some(room.1), &mut self.measure)?;
+        self.flow.is_cut |= paragraph.is_cut;
         let style = self.measure.styled.style_of(own);
         if !paragraph.units.iter().any(|unit| self.is_ink(unit)) {
             // There is no line: what floats stands where one would be.
@@ -345,7 +352,7 @@ impl Making<'_, '_> {
                     // Nothing fits beside what floats: is there more room further down?
                     let whole = (filling.room.0, add(filling.room.0, filling.room.1));
                     if (band.0 > whole.0 || band.1 < whole.1)
-                        && let Some(lower) = self.floats.next(at.y)
+                        && let Some(lower) = self.floats.next(at.y, self.measure.meter)?
                     {
                         at.y = lower;
                         band = self.floats.band((at.y, probe), filling.room, self.measure.meter)?;
@@ -473,6 +480,8 @@ impl Making<'_, '_> {
         (start, end): (usize, usize),
         strut: Metric,
     ) -> Result<Heightening, Error> {
+        let count = u64::try_from(filling.open.len()).unwrap_or(u64::MAX);
+        spend(self.measure.meter, count.saturating_mul(OPEN_WORK))?;
         let mut all = Heightening { up: strut.up, down: strut.down, ..Heightening::default() };
         let mut open = filling.open.clone();
         for one in &open {
@@ -606,6 +615,10 @@ impl Making<'_, '_> {
         out.first_base = out.first_base.or(Some(base));
         out.last_base = Some(base);
         let stretches = first..out.stretches.len();
+        self.lines = self.lines.saturating_add(1);
+        if self.lines > MAX_LINES {
+            return Err(Error::Limit("the lines of a chapter"));
+        }
         let height = add(up, down);
         push(&mut out.lines, Line { of: filling.of, top, height, base: up, stretches, spans })
     }
@@ -637,6 +650,10 @@ impl Making<'_, '_> {
             let raise = self.lift(open.raise, open.style, (up, down))?;
             let width = less(px(until), px(from));
             let (style, shift) = (open.style, open.shift);
+            self.spans = self.spans.saturating_add(1);
+            if self.spans > MAX_SPANS {
+                return Err(Error::Limit("the elements that are seen in lines"));
+            }
             push(&mut out.spans, Span { style, x: px(from), width, raise, begins, ends, shift })?;
         }
         Ok(first..out.spans.len())

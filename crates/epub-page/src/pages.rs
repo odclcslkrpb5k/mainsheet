@@ -3,7 +3,7 @@
 //!
 //! All places where a cut may be are found once. Then each page looks for the best of those that are on it, in one look back.
 
-use crate::flow::{Area, Down, Flow, Fragment, Head, smaller};
+use crate::flow::{Area, Down, Flow, Fragment, Head, Line, Seen, smaller};
 use crate::{BoxId, Boxes, Error, Inside, StyleId, Styled, push, spend};
 use mainsheet_css::{BorderStyle, Colour, Meter, PageBreak, Paint, Px, Style};
 use std::collections::BTreeMap;
@@ -12,6 +12,10 @@ use std::collections::BTreeMap;
 const THING_WORK: u64 = 400;
 /// The most pages of one chapter. What lies beyond is not shown, and the title says that text is missing.
 const MAX_PAGES: usize = 10_000;
+/// What a line may go over the paper, in pixels of CSS, before that is told: less than any letter is wide.
+const SLACK: f64 = 1.0;
+/// And what one thing may be higher than the page, 4 pixels.
+const LOW: Down = 4 * 64;
 
 /// A page: which part of the chapter it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +30,10 @@ pub struct Page {
     /// The head of a table that goes on here: from where to where it stands in the chapter. It is shown again at the top of the page, and all else
     /// below it.
     pub head: Option<(Down, Down)>,
+    /// No page comes behind it: what would stand below its end is on it too.
+    pub is_last: bool,
+    /// Something that should be on it is not: it goes over the edge, or is higher than the page.
+    pub lacks: bool,
 }
 
 impl Page {
@@ -79,6 +87,10 @@ pub struct Cuts {
     /// Of the tables that are in no other with a head, from top to bottom.
     heads: Vec<Head>,
     height: Down,
+    /// Boxes that stand by themselves: the place whose page they are on, and where they end.
+    placed: Vec<(Down, Down)>,
+    /// Where lines stand that go over the edge of the paper.
+    beside: Vec<Down>,
 }
 
 /// What is found in the fragments.
@@ -91,6 +103,10 @@ struct Finding<'a> {
     /// Boxes that say something of page ends: where they begin and end, and what.
     wishes: Vec<(Down, Down, Wish)>,
     heads: Vec<Head>,
+    placed: Vec<(Down, Down)>,
+    /// From where to where the paper goes, in pixels of CSS, and where lines stand that go beyond that.
+    paper: (f64, f64),
+    beside: Vec<Down>,
 }
 
 /// Where a fragment stands in the chapter: how far down, and how much smaller it is painted.
@@ -121,15 +137,29 @@ impl Cuts {
     pub fn new(
         flow: &Flow,
         (boxes, styled): (&Boxes, &Styled),
-        height: Px,
+        (height, paper): (Px, (Px, Px)),
         meter: &mut Meter,
     ) -> Result<Self, Error> {
-        let mut finding =
-            Finding { flow, boxes, styled, meter, things: vec![], wishes: vec![], heads: vec![] };
-        if let Some(root) = flow.root() {
-            finding.fragment(root, Stand { y: 0, by: 1.0 })?;
+        let mut finding = Finding {
+            flow,
+            boxes,
+            styled,
+            meter,
+            things: vec![],
+            wishes: vec![],
+            heads: vec![],
+            placed: vec![],
+            paper: (paper.0.pixels() - SLACK, paper.1.pixels() + SLACK),
+            beside: vec![],
+        };
+        if flow.is_from_top {
+            let none = Harm::None;
+            push(&mut finding.things, Thing { top: 0, bottom: 0, before: none, behind: none })?;
         }
-        let Finding { mut things, mut wishes, heads: mut found, .. } = finding;
+        if let Some(root) = flow.root() {
+            finding.fragment(root, Stand { y: 0, by: 1.0 }, 0.0)?;
+        }
+        let Finding { mut things, mut wishes, heads: mut found, placed, mut beside, .. } = finding;
         let height = Down::from(height.parts()).max(1);
         // One that takes more than a quarter of the page is not shown again, or little else would be.
         found.retain(|head| head.bottom.saturating_sub(head.top) <= height / 4);
@@ -161,7 +191,8 @@ impl Cuts {
                 _ => Some(thing),
             };
         }
-        let mut cuts = Self { things, places, heads, height };
+        beside.sort_unstable();
+        let mut cuts = Self { things, places, heads, height, placed, beside };
         cuts.wish(&wishes);
         Ok(cuts)
     }
@@ -218,13 +249,20 @@ impl Cuts {
         let end = self.places.partition_point(|place| place.bottom <= limit).max(begin);
         let on_page = self.places.get(begin..end).unwrap_or_default();
         if let Some(forced) = on_page.iter().find(|place| place.is_forced) {
-            return Some(Page { from, to: forced.bottom, after, head });
+            return Some(Page {
+                from,
+                to: forced.bottom,
+                after,
+                head,
+                is_last: false,
+                lacks: false,
+            });
         }
         // Everything that is left fits.
         let left = self.things.get(first..).unwrap_or_default();
         if end == self.places.len() && left.iter().all(|thing| thing.bottom <= limit) {
             let to = left.iter().map(|thing| thing.bottom).max().unwrap_or(limit);
-            return Some(Page { from, to, after, head });
+            return Some(Page { from, to, after, head, is_last: false, lacks: false });
         }
         let half = from.saturating_add(height / 2);
         let lower = on_page.iter().rev().take_while(|place| place.bottom >= half);
@@ -239,7 +277,7 @@ impl Cuts {
             // between lines of its own.
             None => limit,
         };
-        Some(Page { from, to, after, head })
+        Some(Page { from, to, after, head, is_last: false, lacks: false })
     }
 
     /// Where the page after this one begins: with the first thing that this does not show. `None` if it is the last.
@@ -252,39 +290,82 @@ impl Cuts {
         rest.iter().find(is_left).map(|thing| thing.top)
     }
 
-    /// All pages from the first on, and whether they show all there is: no more pages than allowed, and nothing higher than one.
+    /// All pages from the first on, and whether they show all there is: no more pages than allowed, nothing higher than one, and nothing beside one.
+    /// Each page that lacks something says so.
     ///
     /// # Errors
     /// When the work is used up, or the memory.
     pub fn pages(&self, meter: &mut Meter) -> Result<(Vec<Page>, bool), Error> {
         let mut pages: Vec<Page> = Vec::new();
         let (mut from, mut after) = (Down::MIN, Down::MIN);
-        while let Some(page) = self.page(from, after) {
+        while let Some(mut page) = self.page(from, after) {
             if pages.len() >= MAX_PAGES {
-                return Ok((pages, false));
+                if let Some(last) = pages.last_mut() {
+                    last.lacks = true;
+                }
+                break;
             }
             // What is looked at is on this page, or not much beyond it.
             let first = self.things.partition_point(|thing| thing.top < page.from);
             let last = self.things.partition_point(|thing| thing.top <= page.to);
             let count = u64::try_from(last.saturating_sub(first)).unwrap_or(u64::MAX);
             spend(meter, count.saturating_add(1).saturating_mul(THING_WORK))?;
+            let things = self.things.get(first..last).unwrap_or_default();
+            // (What begins where it ends is on the next one. And what is over by less than any letter is high is not missed.)
+            let most = self.height.saturating_add(LOW);
+            let is_higher = |thing: &Thing| {
+                thing.top < page.to && thing.bottom.saturating_sub(thing.top) > most
+            };
+            // (What stands by itself may have its place between two pages.)
+            let behind = self.beside.partition_point(|top| *top < page.after);
+            page.lacks = things.iter().any(is_higher)
+                || self.beside.get(behind).is_some_and(|top| *top < page.to);
             push(&mut pages, page)?;
             let Some(next) = self.behind(page) else { break };
             (from, after) = (next, page.to);
         }
-        let fits = |thing: &Thing| thing.bottom.saturating_sub(thing.top) <= self.height;
-        Ok((pages, self.things.iter().all(fits)))
+        if let Some(last) = pages.last_mut() {
+            last.is_last = true;
+        }
+        // (What stands by itself is on one page, and ends with that.)
+        for &(anchor, bottom) in &self.placed {
+            spend(meter, THING_WORK)?;
+            let behind = pages.partition_point(|page| page.after <= anchor);
+            if let Some(page) = behind.checked_sub(1).and_then(|at| pages.get_mut(at)) {
+                page.lacks |= bottom > page.from.max(0).saturating_add(self.height);
+            }
+        }
+        let is_all = !pages.iter().any(|page| page.lacks);
+        Ok((pages, is_all))
     }
 }
 
 impl Finding<'_> {
-    fn fragment(&mut self, fragment: &Fragment, stand: Stand) -> Result<(), Error> {
+    fn fragment(&mut self, fragment: &Fragment, stand: Stand, x: f64) -> Result<(), Error> {
         let count = fragment.areas.len().saturating_add(fragment.lines.len());
         let count = count.saturating_add(fragment.inner.len()).saturating_add(1);
         let count = u64::try_from(count).unwrap_or(u64::MAX);
         spend(self.meter, count.saturating_mul(THING_WORK))?;
-        for area in &fragment.areas {
+        let work = u64::try_from(fragment.hidden_work()).unwrap_or(u64::MAX);
+        spend(self.meter, work)?;
+        // (What is painted beside its place takes its room there all the same.)
+        let still = |_: usize| (0, 0);
+        let seen_lines = fragment.seen(|one| &one.lines, fragment.lines.len(), still);
+        let seen_inner = fragment.seen(|one| &one.inner, fragment.inner.len(), still);
+        let seen_areas = fragment.seen(|one| &one.areas, fragment.areas.len(), still);
+        for (at, area) in fragment.areas.iter().enumerate() {
+            if Self::is_hidden(seen_areas.as_ref(), at, (area.top, area.height)) {
+                continue;
+            }
             self.area(area, stand)?;
+        }
+        for placed in &fragment.placed {
+            if let Some(inner) = self.flow.get(placed.fragment) {
+                let anchor = stand.down(placed.anchor);
+                let own = Stand { y: stand.down(placed.top), by: stand.by };
+                let bottom = self.alone(inner, own, x + placed.x.pixels() * stand.by, anchor)?;
+                push(&mut self.placed, (anchor, bottom))?;
+            }
         }
         for head in &fragment.heads {
             let [top, bottom, end] = [head.top, head.bottom, head.end].map(|at| stand.down(at));
@@ -296,7 +377,14 @@ impl Finding<'_> {
             let count = counts.entry(line.of).or_insert((0, 0));
             count.0 = count.0.saturating_add(1);
         }
-        for line in &fragment.lines {
+        for (at, line) in fragment.lines.iter().enumerate() {
+            let held = seen_lines.as_ref().and_then(|all| *all.get(at)?);
+            if Self::is_hidden(seen_lines.as_ref(), at, (line.top, line.height.parts().into())) {
+                continue;
+            }
+            if held.is_none() && self.is_beside(fragment, line, (stand.by, x)) {
+                push(&mut self.beside, stand.down(line.top))?;
+            }
             let Some(count) = counts.get_mut(&line.of) else { continue };
             let (all, number) = *count;
             count.1 = number.saturating_add(1);
@@ -312,7 +400,8 @@ impl Finding<'_> {
                 }
             };
             let top = stand.down(line.top);
-            let bottom = stand.down(line.top.saturating_add(line.height.parts().into()));
+            let bottom = line.top.saturating_add(line.height.parts().into());
+            let bottom = stand.down(held.map_or(bottom, |held| bottom.min(held.bottom)));
             let thing = Thing {
                 top,
                 bottom: bottom.max(top),
@@ -321,13 +410,68 @@ impl Finding<'_> {
             };
             push(&mut self.things, thing)?;
         }
-        for (_, top, id) in &fragment.inner {
-            if let Some(inner) = self.flow.get(*id) {
+        for (at, (right, top, id)) in fragment.inner.iter().enumerate() {
+            if let Some(inner) = self.flow.get(*id)
+                && !Self::is_hidden(seen_inner.as_ref(), at, (*top, inner.height))
+            {
                 let by = stand.by * inner.smaller.unwrap_or(1.0);
-                self.fragment(inner, Stand { y: stand.down(*top), by })?;
+                let x = x + right.pixels() * stand.by;
+                self.fragment(inner, Stand { y: stand.down(*top), by }, x)?;
             }
         }
         Ok(())
+    }
+
+    /// Whether a line goes over an edge of the paper. One that is beside it altogether, on the left, was meant not to be seen.
+    fn is_beside(&self, fragment: &Fragment, line: &Line, (by, x): (f64, f64)) -> bool {
+        let stretches = fragment.stretches.get(line.stretches.clone()).unwrap_or_default();
+        let (Some(first), Some(last)) = (stretches.first(), stretches.last()) else { return false };
+        let from = x + first.x.pixels() * by;
+        let to = x + (last.x.pixels() + last.width.pixels()) * by;
+        to > self.paper.1 || (from < self.paper.0 && to > self.paper.0)
+    }
+
+    /// Goes over what stands by itself, on the page where `anchor` is: where the last line or picture in it ends, and whether a line goes over an edge.
+    fn alone(
+        &mut self,
+        fragment: &Fragment,
+        stand: Stand,
+        x: f64,
+        anchor: Down,
+    ) -> Result<Down, Error> {
+        let count = fragment.lines.len().saturating_add(fragment.inner.len());
+        let count = count.saturating_add(fragment.areas.len()).saturating_add(1);
+        spend(self.meter, u64::try_from(count).unwrap_or(u64::MAX).saturating_mul(THING_WORK))?;
+        let mut end = Down::MIN;
+        // (Of boxes that hide something nobody asks how much.)
+        let is_open = fragment.hidden.is_empty();
+        for line in fragment.lines.iter().filter(|_| is_open) {
+            end = end.max(stand.down(line.top.saturating_add(line.height.parts().into())));
+            if self.is_beside(fragment, line, (stand.by, x)) {
+                push(&mut self.beside, anchor)?;
+            }
+        }
+        for area in &fragment.areas {
+            let block = self.boxes.get(area.of);
+            if block.is_some_and(|block| matches!(block.inside, Inside::Picture(_))) {
+                end = end.max(stand.down(area.top.saturating_add(area.height)));
+            }
+        }
+        let inner = fragment.inner.iter().map(|(x, top, id)| (*x, *top, *id));
+        let placed = fragment.placed.iter().map(|one| (one.x, one.top, one.fragment));
+        for (right, top, id) in inner.chain(placed).filter(|_| is_open) {
+            if let Some(inner) = self.flow.get(id) {
+                let own = Stand { y: stand.down(top), by: stand.by * inner.smaller.unwrap_or(1.0) };
+                end = end.max(self.alone(inner, own, x + right.pixels() * stand.by, anchor)?);
+            }
+        }
+        Ok(end)
+    }
+
+    /// Whether nothing of something is seen, as the box that it is in hides it.
+    fn is_hidden(all: Option<&Vec<Option<Seen>>>, at: usize, (top, height): (Down, Down)) -> bool {
+        let Some(seen) = all.and_then(|all| *all.get(at)?) else { return false };
+        seen.is_empty() || top >= seen.bottom || top.saturating_add(height.max(1)) <= seen.top
     }
 
     fn style(&self, id: BoxId) -> Option<StyleId> {

@@ -70,7 +70,8 @@ fn pages(body: &str, width: u16) -> Vec<Vec<String>> {
     let room = Room { width: Px::from_whole(width), height: PAGE, is_held: true };
     let big = |_: &_| Some((Px::from_whole(900), Px::from_whole(900)));
     let flow = Flow::new((&boxes, &looks), &FontFiles::default(), &big, room, &mut meter).unwrap();
-    let cuts = Cuts::new(&flow, (&boxes, &looks), PAGE, &mut meter).unwrap();
+    let cuts =
+        Cuts::new(&flow, (&boxes, &looks), (PAGE, (Px::default(), Px::MOST)), &mut meter).unwrap();
     let (pages, is_all) = cuts.pages(&mut meter).unwrap();
     assert!(is_all);
     let mut all = Vec::new();
@@ -431,7 +432,8 @@ fn a_line_may_be_higher_than_a_page() {
     let room = Room { width: PAGE, height: PAGE, is_held: true };
     let flow =
         Flow::new((&boxes, &looks), &FontFiles::default(), &|_| None, room, &mut meter).unwrap();
-    let cuts = Cuts::new(&flow, (&boxes, &looks), PAGE, &mut meter).unwrap();
+    let cuts =
+        Cuts::new(&flow, (&boxes, &looks), (PAGE, (Px::default(), Px::MOST)), &mut meter).unwrap();
     let (pages, is_all) = cuts.pages(&mut meter).unwrap();
     assert!(!is_all);
     let on = |line: &mainsheet_epub_page::Line| {
@@ -470,7 +472,13 @@ fn heads_of_tables_are_shown_again() {
     let body = table(25);
     whole(&body, 200, |boxes, flow, _| {
         let (_, looks) = styled("", &body, &[]);
-        let cuts = Cuts::new(flow, (boxes, &looks), PAGE, &mut Meter::new(PLENTY)).unwrap();
+        let cuts = Cuts::new(
+            flow,
+            (boxes, &looks),
+            (PAGE, (Px::default(), Px::MOST)),
+            &mut Meter::new(PLENTY),
+        )
+        .unwrap();
         let (pages, _) = cuts.pages(&mut Meter::new(PLENTY)).unwrap();
         let of = |page: &Page| (pixels(page.to - page.from), page.head.map(|(a, b)| pixels(b - a)));
         let found: Vec<_> = pages.iter().map(of).collect();
@@ -498,14 +506,14 @@ fn tables_are_made_smaller_to_fit() {
         let flow = Flow::new((&boxes, &looks), &files, &|_| None, room, &mut meter).unwrap();
         let whole = flow.root().unwrap();
         let first = whole.inner.first().and_then(|inner| flow.get(inner.2)?.smaller);
-        (first.map(|by| (by * 100.0).round()), pixels(whole.height).round(), flow.is_cut())
+        (first.map(|by| (by * 100.0).round()), pixels(whole.height).round())
     };
     // 160 pixels fit; 240 are made 200, and a line of 20 pixels 17; 400 would be made 200, but are 240.
-    assert_eq!(smaller(&wide(2, "")), (None, 20.0, false));
-    assert_eq!(smaller(&wide(3, "")), (Some(83.0), 17.0, false));
-    assert_eq!(smaller(&wide(5, "")), (Some(60.0), 12.0, true));
+    assert_eq!(smaller(&wide(2, "")), (None, 20.0));
+    assert_eq!(smaller(&wide(3, "")), (Some(83.0), 17.0));
+    assert_eq!(smaller(&wide(5, "")), (Some(60.0), 12.0));
     let nested = wide(3, &wide(3, ""));
-    assert_eq!(smaller(&nested), (Some(60.0), 24.0, true));
+    assert_eq!(smaller(&nested), (Some(60.0), 24.0));
 }
 
 /// Lines of cells beside each other that do not stand at one height: each cell is cut between lines of its own, and nothing is lost
@@ -528,7 +536,8 @@ fn a_chapter_has_an_end() {
     let room = Room { width: PAGE, height: PAGE, is_held: true };
     let flow =
         Flow::new((&boxes, &looks), &FontFiles::default(), &|_| None, room, &mut meter).unwrap();
-    let cuts = Cuts::new(&flow, (&boxes, &looks), PAGE, &mut meter).unwrap();
+    let cuts =
+        Cuts::new(&flow, (&boxes, &looks), (PAGE, (Px::default(), Px::MOST)), &mut meter).unwrap();
     let (pages, is_all) = cuts.pages(&mut meter).unwrap();
     assert_eq!((pages.len(), is_all), (10_000, false));
 }

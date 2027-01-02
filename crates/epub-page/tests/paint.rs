@@ -57,7 +57,8 @@ fn paint(body: &str, scale: f64, budget: u64) -> Result<(Vec<Pixmap>, u64), Exha
     let page = Room { width, height, is_held: true };
     let size = |_: &Picture| Some((Px::from_whole(20), Px::from_whole(10)));
     let flow = Flow::new((&boxes, &looks), &files, &size, page, meter).unwrap();
-    let cuts = Cuts::new(&flow, (&boxes, &looks), height, meter).unwrap();
+    let cuts =
+        Cuts::new(&flow, (&boxes, &looks), (height, (Px::default(), Px::MOST)), meter).unwrap();
     let (pages, _) = cuts.pages(meter).unwrap();
     let mut painter = Painter::new(&flow, &boxes, &looks, &files);
     let mut budget = Budget::new(budget);

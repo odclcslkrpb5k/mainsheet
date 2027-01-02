@@ -1222,7 +1222,7 @@ plant_look_attributes_shared() {
   sed -i 's/let is_common = hints\.is_empty();/let is_common = hints.len() < 9;/' crates/epub-page/src/styled.rs
 }
 plant_look_cells_of_the_outer_table() {
-  sed -i 's/^            if name == "table" {$/            if name == "table" \&\& open.len() < 4 {/' crates/epub-page/src/styled.rs
+  sed -i 's/^            if name == "table" \&\& is_known {$/            if name == "table" \&\& is_known \&\& open.len() < 4 {/' crates/epub-page/src/styled.rs
 }
 plant_boxes_line_goes_on_without_its_elements() {
   # After a block within it an element is open no more.
@@ -1346,7 +1346,7 @@ plant_count_lost_chapter_untold() {
   sed -i 's/^        if let Some(page) = self\.counting\.as_mut()\.map(Counting::lose) {$/        if let Some(page @ ..=0) = self.counting.as_mut().map(Counting::lose) {/' crates/viewer/src/document.rs
 }
 plant_count_new_helper_untold() {
-  sed -i 's/^        rest\.chunks(KNOWN)\.zip(firsts)\.map(tell)\.collect()$/        rest.chunks(KNOWN).zip(firsts).map(tell).take(rest.len() \/ 99).collect()/' crates/viewer/src/counting.rs
+  sed -i 's/^        self\.chapters\.chunks(KNOWN)\.zip(firsts)\.map(tell)\.collect()$/        self.chapters.chunks(KNOWN).zip(firsts).map(tell).take(self.chapters.len() \/ 99).collect()/' crates/viewer/src/counting.rs
 }
 plant_count_any_answer_taken() {
   sed -i 's/^        if self\.due\.take()\.is_none() || chapter != self\.next() {$/        if self.due.take().is_none() || chapter == u32::MAX {/' crates/viewer/src/counting.rs
@@ -1394,9 +1394,6 @@ plant_letters_not_kept() {
 plant_webp_is_free() {
   sed -i 's/^    budget\.spend(work\.min(max_work))?;$/    budget.spend(work.min(1))?;/' crates/picture/src/lib.rs
 }
-plant_drawing_stays_as_large_as_first() {
-  sed -i 's/^            !is_smaller \&\& is_enough(image\.full, image\.eighths, wanted)$/            is_smaller || is_enough(image.full, image.eighths, wanted)/' crates/epub-page/src/shelf.rs
-}
 plant_drawing_has_no_colour_of_the_text() {
   sed -i 's/^            put("color", format!("#{:02x}{:02x}{:02x}", colour\.red, colour\.green, colour\.blue));$/            put("colour", format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue));/' crates/epub-page/src/drawing.rs
 }
@@ -1423,4 +1420,68 @@ plant_book_from_its_end() {
 }
 plant_inline_drawing_is_no_drawing() {
   sed -i 's/^    let is_drawing = words\.next() == Some("image\/svg+xml");$/    let is_drawing = words.next() == Some("image\/svg");/' crates/epub-page/src/inline.rs
+}
+plant_css_class_letters_are_free() {
+  sed -i 's/^        let of = |letters: usize| units(letters, 1)\.saturating_add(CONDITION_WORK);$/        let of = |letters: usize| units(letters, 0).saturating_add(CONDITION_WORK);/' crates/css/src/matching.rs
+}
+plant_css_long_selector_is_passed_over() {
+  sed -i 's/^                return Err(Error::Limit("the conditions of a selector"));$/                return Ok(None);/' crates/css/src/selector.rs
+}
+plant_css_comment_is_a_space() {
+  # As it was: a name, a comment and a name were one within the other.
+  sed -i 's/^        let token = self\.token();$/        let token = if self.rest().starts_with("\/*") { Some(Token::Space) } else { self.token() };/; s/^        self\.comments();$/        if token == Some(Token::Space) {\n            self.comments();\n        }/' crates/css/src/token.rs
+}
+plant_css_unknown_layout_keeps_it_hidden() {
+  sed -i 's/^        ("flex", Display::Block),$/        ("flex", Display::None),/' crates/css/src/reading.rs
+}
+plant_sheets_of_any_title() {
+  sed -i 's/^            if !title\.is_empty() \&\& self\.set/            if title.len() > 99 \&\& self.set/' crates/epub-page/src/sheets.rs
+}
+plant_sheets_counted_after_all() {
+  sed -i 's/^        self\.selectors = self\.selectors\.saturating_add(sheet\.selectors());$/        self.selectors = sheet.selectors();/' crates/epub-page/src/sheets.rs
+}
+plant_tree_long_value_is_not_told() {
+  sed -i 's/^                self\.lacks = true;$/                self.lacks |= name.is_empty();/' crates/epub-syntax/src/tree.rs
+}
+plant_hidden_text_is_seen() {
+  sed -i 's/^        if self\.hidden\.is_empty() {$/        if self.hidden.len() < 99 {/' crates/epub-page/src/flow.rs
+}
+plant_edge_is_not_told() {
+  sed -i 's/^        to > self\.paper\.1 || /        to > self.paper.1 * 99.0 || /' crates/epub-page/src/pages.rs
+}
+plant_block_over_the_edge() {
+  sed -i 's/^        if end(width\.max(least)) <= self\.limit {$/        if end(width.max(least)) <= Px::MOST {/' crates/epub-page/src/flow.rs
+}
+plant_drawing_of_another_size() {
+  sed -i 's/^            Source::Chapter => (self\.chapter\.part, Some(\*number), Made::Drawn(wanted\.0, wanted\.1)),$/            Source::Chapter => (self.chapter.part, Some(*number), Made::Whole),/' crates/epub-page/src/shelf.rs
+}
+plant_picture_known_is_free() {
+  sed -i 's/^            self\.budget\.spend(kept\.cost)?;$/            self.budget.spend(kept.cost.min(1))?;/' crates/epub-page/src/shelf.rs
+}
+plant_place_without_pictures() {
+  sed -i 's/^            self\.tops\.spots\.push((block\.at\.saturating_add(number(before)), top));$/            self.tops.spots.push((block.at.saturating_add(number(before >> 9)), top));/' crates/epub-page/src/places.rs
+}
+plant_floats_lie_on_each_other() {
+  sed -i 's/^            self\.all = vec!\[One { is_left: true, edge: Px::MOST, top, bottom }\];$/            self.all = vec![One { is_left: true, edge: Px::default(), top, bottom }];/' crates/epub-page/src/flow/floats.rs
+}
+plant_text_in_the_order_of_paint() {
+  sed -i 's/^        self\.letters\.sort_by_key(|(byte, \.\.)| \*byte);$/        self.letters.sort_by_key(|(byte, ..)| *byte >> 24);/' crates/epub-page/src/saying.rs
+}
+plant_last_page_ends_with_its_lines() {
+  sed -i 's/ (anchor < to || self\.page\.is_last)$/ (anchor < to || (self.page.is_last \&\& self.page.lacks))/' crates/epub-page/src/walk.rs
+}
+plant_dark_light_picture_behind() {
+  sed -i 's/^    if onto\.is_dark {$/    if onto.is_dark \&\& style.is_clipped {/' crates/epub-page/src/paint.rs
+}
+plant_missing_letters_are_gaps() {
+  sed -i 's/^                self\.lacks_letters = true;$/                self.lacks_letters |= em < 0.0;/' crates/epub-page/src/paint/letters.rs
+}
+plant_spine_of_anything() {
+  sed -i 's/^            (PACKAGE, "itemref") if depth == ITEM \&\& self\.within == List::Spine => {$/            (PACKAGE, "itemref") if depth >= ITEM => {/' crates/epub-syntax/src/package.rs
+}
+plant_encrypted_as_the_one_before() {
+  sed -i 's/^                "EncryptedData" => scramble = None,$/                "EncryptedData" => scramble = scramble.or(None),/' crates/epub-syntax/src/package.rs
+}
+plant_links_to_places_as_written() {
+  sed -i 's/^            places\.ids\.get(name\.as_str())\.copied()$/            places.ids.get(name.as_str()).copied().filter(|_| name.is_ascii())/' crates/epub-page/src/places.rs
 }

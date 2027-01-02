@@ -220,6 +220,21 @@ pub(crate) struct Chapter<'c> {
     pub(crate) scale: f64,
 }
 
+/// Names of fonts as a style writes them.
+fn families(all: &[mainsheet_css::Family]) -> String {
+    use mainsheet_css::Family as Own;
+    let one = |family: &Own| match family {
+        // (What would end the name is not in any.)
+        Own::Named(name) => format!("'{}'", name.replace(['\'', '\\', '\n'], "")),
+        Own::Serif => "serif".to_owned(),
+        Own::SansSerif => "sans-serif".to_owned(),
+        Own::Monospace => "monospace".to_owned(),
+        Own::Cursive => "cursive".to_owned(),
+        Own::Fantasy => "fantasy".to_owned(),
+    };
+    all.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
 /// Hands a drawing over, element by element, the outermost as large as it is laid out and with what it inherits from the chapter.
 fn hand_over<'t>(
     chapter: Chapter<'t>,
@@ -250,7 +265,9 @@ fn hand_over<'t>(
             }
             Some(Node::Element(Language::Svg, name)) => (SVG, name),
             // (What is of another language has no place in a drawing but where that is passed over.)
-            Some(Node::Element(Language::Xhtml | Language::MathMl, _)) | None => continue,
+            Some(Node::Element(Language::Xhtml | Language::MathMl | Language::Other, _)) | None => {
+                continue;
+            }
         };
         let is_root = node == root;
         let own = tree.attributes(node).filter_map(|(name, value)| {
@@ -275,6 +292,7 @@ fn hand_over<'t>(
                 }
             };
             put("color", format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue));
+            put("font-family", families(&style.font_family));
             put("font-size", format!("{}px", style.font_size.pixels()));
             put("font-weight", style.font_weight.to_string());
             put("font-style", if style.is_italic { "italic" } else { "normal" }.to_owned());

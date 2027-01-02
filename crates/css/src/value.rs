@@ -195,7 +195,7 @@ pub struct Address {
 /// The colour that a text names, if it is one and nothing else.
 #[must_use]
 pub fn colour(text: &str) -> Option<Colour> {
-    let words = words(text).ok()??;
+    let words = words(text).ok()?;
     let mut words = Words::new(&words, 0);
     words.colour().filter(|_| words.is_done())
 }
@@ -207,18 +207,21 @@ pub(crate) struct Words<'v> {
     pub(crate) sheet: u32,
 }
 
-/// The words of a value; `None` if they are more than any value has.
-pub(crate) fn words(text: &str) -> Result<Option<Vec<Token<'_>>>, Error> {
-    /// A long list of fonts has forty.
-    const MOST: usize = 256;
+/// The words of a value.
+///
+/// # Errors
+/// [`Error::Limit`] if they are more than any value has: what it says is not passed over in silence.
+pub(crate) fn words(text: &str) -> Result<Vec<Token<'_>>, Error> {
+    /// The ranges of a font for the East are some hundred, of two words or three each with their commas.
+    const MOST: usize = 4096;
     let mut words = Vec::new();
     for token in Tokens::new(text).filter(|token| *token != Token::Space) {
         if words.len() >= MOST {
-            return Ok(None);
+            return Err(Error::Limit("the length of a value in a style sheet"));
         }
         push(&mut words, token)?;
     }
-    Ok(Some(words))
+    Ok(words)
 }
 
 impl<'v> Words<'v> {
@@ -362,7 +365,7 @@ impl<'v> Words<'v> {
                 let at = COLOURS.binary_search_by(|colour| colour.0.cmp(&name)).ok()?;
                 COLOURS.get(at).map(|colour| Colour::from_u32(colour.1, 255))
             }
-            Token::Hash(digits) => of_digits(digits),
+            Token::Hash(digits, _) => of_digits(digits),
             Token::Function(name) => {
                 let colour = match name.to_ascii_lowercase().as_str() {
                     "rgb" | "rgba" => words.rgb()?,

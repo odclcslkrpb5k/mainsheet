@@ -6,16 +6,19 @@ use crate::paint::Pictures;
 use crate::{Boxes, Error, Picture, Styled, spend};
 use mainsheet_css::Meter;
 use mainsheet_epub_syntax::{Book, Error as Wrong, Kind, Language, Node, NodeId, PartId, Tree};
-use mainsheet_picture::{gif, is_enough, is_gif, is_jpeg, is_png, is_webp, jpeg, png, webp};
+use mainsheet_picture::{gif, is_gif, is_jpeg, is_png, is_webp, jpeg, png, webp};
 use mainsheet_raster::Budget;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// The most bytes of pictures that are kept (docs/plan-epub.md §5). Beyond it all are let go, and decoded again when they are needed.
 const KEPT: usize = 256 << 20;
 /// The most bytes of a picture's file.
 const MOST_FILE: usize = 64 << 20;
+/// The work that finding out how large they are may take for one chapter, apart from that for its text: some 470 MB of pictures. Those behind that are
+/// not shown.
+const SIZES_WORK: u64 = 1 << 32;
 /// The work that decoding may take for one page, in units of some nanoseconds.
 const PAGE_WORK: u64 = 1 << 32;
 
@@ -57,13 +60,31 @@ pub(crate) struct Named {
 #[derive(Debug)]
 struct Image {
     picture: mainsheet_raster::Picture,
-    full: (u32, u32),
-    /// Eighths of its size that it was decoded at, if it could be larger.
-    eighths: Option<usize>,
-    /// It was drawn, as large as it was wanted then, and is drawn again if it is wanted larger.
-    is_drawn: bool,
     /// Something of it could not be shown.
     lacks: bool,
+}
+
+/// What a picture is made for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Made {
+    /// For any size: it has all of its pixels.
+    Whole,
+    /// So many eighths of its size, as a JPEG is decoded.
+    Eighths(usize),
+    /// Drawn for this size, and no other: what is in a drawing may stand otherwise in a larger one.
+    Drawn(u32, u32),
+}
+
+/// One that is kept, and what it cost to make: it is charged on each page that has it. So whether a page can be painted does not hang on what was
+/// painted before.
+#[derive(Debug)]
+struct Kept {
+    /// `None` for one that cannot be shown.
+    image: Option<Image>,
+    cost: u64,
+    /// Its own bytes, and those with its smaller copies when they were counted last.
+    own: usize,
+    bytes: usize,
 }
 
 /// What a part's size was found to be, and what that cost.
@@ -73,16 +94,17 @@ struct Size {
     cost: u64,
 }
 
-/// What a picture that is kept is: a part, or what has this number in one.
-type Whose = (PartId, Option<usize>);
+/// What a picture that is kept is: a part, or what has this number in one; and what it was made for.
+type Whose = (PartId, Option<usize>, Made);
 
 /// All of them that are known.
 #[derive(Debug, Default)]
 pub(crate) struct Shelf {
     sizes: BTreeMap<PartId, Size>,
-    /// `None` for one that cannot be shown.
-    known: BTreeMap<Whose, Option<Image>>,
+    known: BTreeMap<Whose, Kept>,
+    /// Of all of them. (Only the one that was used last may have grown since: it is counted again before others come.)
     bytes: usize,
+    last: Option<Whose>,
 }
 
 /// The side of a drawing as it is written: a number, with `px` or without.
@@ -138,7 +160,7 @@ impl Named {
     ) -> Result<Self, Error> {
         let behind = styled.styles().filter_map(|style| style.background_image.clone());
         let behind: Vec<Picture> = behind.map(Picture::Styled).collect();
-        let mut all = Self::default();
+        let (mut all, mut sizes) = (Self::default(), Meter::new(SIZES_WORK));
         for picture in boxes.pictures().chain(&behind) {
             let name = name(picture);
             if all.all.contains_key(&name) {
@@ -176,9 +198,15 @@ impl Named {
                 None => None,
             };
             let own = match &source {
-                Some(Source::Part(part)) => shelf.size(book, *part, meter)?,
-                Some(Source::Address(_, held)) => measure(&held.data, held.is_drawing, meter)?,
-                Some(Source::Chapter) | None => None,
+                Some(Source::Part(part)) => shelf.size(book, *part, &mut sizes),
+                Some(Source::Address(_, held)) => measure(&held.data, held.is_drawing, &mut sizes),
+                Some(Source::Chapter) | None => Ok(None),
+            };
+            let own = match own {
+                Err(
+                    Error::Part(Wrong::WorkLimit) | Error::Styles(mainsheet_css::Error::WorkLimit),
+                ) => None,
+                other => other?,
             };
             if let Some(size) = drawn.or(own) {
                 let source = source.filter(|_| own.is_some()).unwrap_or(Source::Chapter);
@@ -210,6 +238,21 @@ fn measure(data: &[u8], is_drawing: bool, meter: &mut Meter) -> Result<Option<(u
 }
 
 impl Shelf {
+    /// Counts what was used last again: its smaller copies came with its use.
+    fn count_last(&mut self) {
+        let Some(kept) = self.last.take().and_then(|last| self.known.get_mut(&last)) else {
+            return;
+        };
+        let bytes = kept.image.as_ref().map_or(0, |image| image.picture.bytes());
+        self.bytes = self.bytes.saturating_sub(kept.bytes).saturating_add(bytes);
+        kept.bytes = bytes;
+    }
+
+    fn clear(&mut self) {
+        self.known.clear();
+        self.bytes = 0;
+    }
+
     /// How large the picture in a part is. What that is charged does not depend on whether it was known.
     pub(crate) fn size(
         &mut self,
@@ -234,7 +277,16 @@ impl Shelf {
     /// The pictures of a chapter, for one page.
     pub(crate) fn of<'s>(&'s mut self, chapter: Chapter<'s>, named: &'s Named) -> OnPage<'s> {
         let budget = Budget::new(PAGE_WORK);
-        OnPage { shelf: self, chapter, named, budget, is_missing: false, is_out_of_memory: false }
+        OnPage {
+            shelf: self,
+            chapter,
+            named,
+            budget,
+            used: BTreeSet::new(),
+            bytes: 0,
+            is_missing: false,
+            is_out_of_memory: false,
+        }
     }
 }
 
@@ -244,6 +296,9 @@ pub(crate) struct OnPage<'s> {
     chapter: Chapter<'s>,
     named: &'s Named,
     budget: Budget,
+    /// Those that are paid for on this page, and their bytes.
+    used: BTreeSet<Whose>,
+    bytes: usize,
     /// One could not be shown.
     pub(crate) is_missing: bool,
     pub(crate) is_out_of_memory: bool,
@@ -258,13 +313,7 @@ fn read(
 ) -> Result<Option<Image>, mainsheet_picture::Error> {
     use mainsheet_picture::Error as Fault;
     let of_drawn = |drawn: Option<drawing::Drawn>| {
-        drawn.map(|(picture, is_whole)| Image {
-            picture,
-            full: wanted,
-            eighths: None,
-            is_drawn: true,
-            lacks: !is_whole,
-        })
+        drawn.map(|(picture, is_whole)| Image { picture, lacks: !is_whole })
     };
     let book = chapter.book;
     let (part, is_drawing, data) = match (source, name) {
@@ -303,9 +352,8 @@ fn read(
     };
     drop(data);
     let Some(decoded) = decoded else { return Ok(None) };
-    let (full, eighths) = (decoded.full, decoded.eighths);
     let picture = decoded.finish(budget)?;
-    Ok(picture.map(|(picture, _)| Image { picture, full, eighths, is_drawn: false, lacks: false }))
+    Ok(picture.map(|(picture, _)| Image { picture, lacks: false }))
 }
 
 impl Pictures for OnPage<'_> {
@@ -319,41 +367,85 @@ impl Pictures for OnPage<'_> {
         wanted: (u32, u32),
     ) -> Option<&mut mainsheet_raster::Picture> {
         let name = name(picture);
-        let Some((source, _, number)) = self.named.all.get(&name) else {
+        let Some((source, full, number)) = self.named.all.get(&name) else {
             self.is_missing = true;
             return None;
         };
-        let part = match source {
-            Source::Part(part) => (*part, None),
-            Source::Address(..) | Source::Chapter => (self.chapter.part, Some(*number)),
-        };
-        let is_enough = |image: &Image| {
-            let is_smaller = image.is_drawn && (image.full.0 < wanted.0 || image.full.1 < wanted.1);
-            !is_smaller && is_enough(image.full, image.eighths, wanted)
-        };
-        let Shelf { known, bytes, .. } = &mut *self.shelf;
-        let is_known = known.get(&part).is_some_and(|known| known.as_ref().is_none_or(is_enough));
-        if !is_known {
-            known.remove(&part);
-            // (What those kept took more for their smaller copies is counted now.)
-            let all = known.values().flatten().map(|image| image.picture.bytes());
-            *bytes = all.fold(0, usize::saturating_add);
-            if *bytes > KEPT / 2 {
-                known.clear();
+        let whose = match source {
+            Source::Part(part) => {
+                let made = if self.chapter.book.kind(*part) == Kind::Svg {
+                    Made::Drawn(wanted.0, wanted.1)
+                } else {
+                    // (For one that is no JPEG that says nothing, and costs a second copy at worst.)
+                    Made::Eighths(mainsheet_picture::eighths(*full, wanted))
+                };
+                (*part, None, made)
             }
-            match read(self.chapter, (source, &name), wanted, &mut self.budget) {
-                Ok(image) => {
-                    known.insert(part, image);
-                }
-                Err(why) => {
-                    self.is_missing = true;
-                    self.is_out_of_memory |= why == mainsheet_picture::Error::OutOfMemory;
-                    return None;
-                }
+            Source::Address(_, held) => {
+                let made =
+                    if held.is_drawing { Made::Drawn(wanted.0, wanted.1) } else { Made::Whole };
+                (self.chapter.part, Some(*number), made)
             }
+            Source::Chapter => (self.chapter.part, Some(*number), Made::Drawn(wanted.0, wanted.1)),
+        };
+        if !self.used.contains(&whose)
+            && let Err(why) = self.make(whose, (source, &name), wanted)
+        {
+            self.is_missing = true;
+            self.is_out_of_memory |= why == mainsheet_picture::Error::OutOfMemory;
+            return None;
         }
-        let image = known.get_mut(&part).and_then(Option::as_mut);
+        self.shelf.last = Some(whose);
+        let image = self.shelf.known.get_mut(&whose).and_then(|kept| kept.image.as_mut());
         self.is_missing |= image.as_ref().is_none_or(|image| image.lacks);
         image.map(|image| &mut image.picture)
+    }
+}
+
+impl OnPage<'_> {
+    /// What the pictures of the page took.
+    pub(crate) fn work(&self) -> u64 {
+        PAGE_WORK.saturating_sub(self.budget.remaining())
+    }
+
+    /// Has a picture on the shelf, and pays for it as if it had not been there.
+    fn make(
+        &mut self,
+        whose: Whose,
+        (source, name): (&Source, &Name),
+        wanted: (u32, u32),
+    ) -> Result<(), mainsheet_picture::Error> {
+        self.shelf.count_last();
+        // What this page has needs as much room as it may have: all is let go, by what is on this page alone.
+        if self.bytes > KEPT / 2 {
+            self.shelf.clear();
+            self.used.clear();
+            self.bytes = 0;
+        }
+        if let Some(kept) = self.shelf.known.get_mut(&whose) {
+            self.budget.spend(kept.cost)?;
+            if let Some(image) = &mut kept.image {
+                image.picture.owe();
+            }
+            self.bytes = self.bytes.saturating_add(kept.own);
+            self.used.insert(whose);
+            return Ok(());
+        }
+        // What other pages had goes first.
+        if self.shelf.bytes > KEPT / 2 {
+            let used = &self.used;
+            self.shelf.known.retain(|whose, _| used.contains(whose));
+            self.shelf.bytes =
+                self.shelf.known.values().fold(0, |all, kept| all.saturating_add(kept.bytes));
+        }
+        let before = self.budget.remaining();
+        let image = read(self.chapter, (source, name), wanted, &mut self.budget)?;
+        let cost = before.saturating_sub(self.budget.remaining());
+        let bytes = image.as_ref().map_or(0, |image| image.picture.bytes());
+        self.shelf.known.insert(whose, Kept { image, cost, own: bytes, bytes });
+        self.shelf.bytes = self.shelf.bytes.saturating_add(bytes);
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.used.insert(whose);
+        Ok(())
     }
 }

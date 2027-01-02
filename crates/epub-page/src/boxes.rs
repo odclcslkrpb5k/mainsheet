@@ -20,6 +20,9 @@ const FORMULA_WORK: u64 = 100;
 /// The most letters that styles add to one element, and to a chapter, in bytes.
 const MAX_ADDED: usize = 1024;
 const MAX_ADDED_ALL: usize = 1 << 20;
+/// Units of work for an element in a line that has a block in it, closed before that and opened behind it; and the most of them, of 48 bytes.
+const OPEN_WORK: u64 = 60;
+const MAX_OPENED: usize = 1 << 21;
 
 /// A box of a [`Boxes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,6 +89,8 @@ pub struct Block {
     pub is_nameless: bool,
     /// What stands beside its first line: an item's number or mark.
     pub mark: Option<String>,
+    /// How many bytes of the chapter's text stand before its end: for a picture, which has none in it, that tells where it stands.
+    pub at: u32,
     pub inside: Inside,
 }
 
@@ -150,6 +155,7 @@ impl Boxes {
             text: String::new(),
             depth: 0,
             added: 0,
+            opened: 0,
             has_formulas: false,
             meter,
         };
@@ -284,6 +290,8 @@ struct Making<'a, 'm> {
     /// How deep in quotations the text is.
     depth: usize,
     added: usize,
+    /// How often an element in a line was opened again behind a block that stands in it.
+    opened: usize,
     has_formulas: bool,
     meter: &'m mut Meter,
 }
@@ -315,7 +323,12 @@ impl<'a> Making<'a, '_> {
     }
 
     fn nameless(&mut self, style: StyleId, inside: Inside) -> Result<BoxId, Error> {
-        self.add(Block { node: None, style, is_nameless: true, mark: None, inside })
+        self.add(Block { node: None, style, is_nameless: true, mark: None, at: self.at(), inside })
+    }
+
+    /// How many bytes of text there are so far.
+    fn at(&self) -> u32 {
+        u32::try_from(self.text.len()).unwrap_or(u32::MAX)
     }
 
     /// The picture that an element is, if it is one and not what is in it.
@@ -344,7 +357,14 @@ impl<'a> Making<'a, '_> {
             self.whole(node, &mut flow)?;
             self.finish(style, flow)?
         };
-        self.add(Block { node: Some(node), style, is_nameless: false, mark: None, inside })
+        self.add(Block {
+            node: Some(node),
+            style,
+            is_nameless: false,
+            mark: None,
+            at: self.at(),
+            inside,
+        })
     }
 
     /// What is in an element, with what styles put before and behind it.
@@ -355,7 +375,7 @@ impl<'a> Making<'a, '_> {
         }
         if matches!(self.name(node), Some((Language::MathMl, _))) {
             self.has_formulas = true;
-            let row = formula::row(self.tree, node);
+            let row = formula::row(self.tree, node, self.meter)?;
             // What lies deep in it was copied as often as it is deep.
             self.spend(u64::try_from(row.len()).unwrap_or(u64::MAX).saturating_mul(FORMULA_WORK))?;
             self.letters(&row, None, self.style(node).0, flow)?;
@@ -379,6 +399,12 @@ impl<'a> Making<'a, '_> {
 
     /// Before a block, and at the end: what stood in lines becomes a box of its own.
     fn flush(&mut self, style: StyleId, flow: &mut Flow) -> Result<(), Error> {
+        let count = flow.open.len();
+        self.spend(u64::try_from(count).unwrap_or(u64::MAX).saturating_mul(OPEN_WORK))?;
+        self.opened = self.opened.saturating_add(count);
+        if self.opened > MAX_OPENED {
+            return Err(Error::Limit("the elements in lines with blocks between them"));
+        }
         for (style, _) in flow.open.iter().rev() {
             push(&mut flow.run, Item::Close { style: *style, goes_on: true })?;
         }
@@ -503,7 +529,14 @@ impl<'a> Making<'a, '_> {
         flow.first_letter = first_letter;
         self.whole(node, &mut flow)?;
         let inside = self.finish(style, flow)?;
-        self.add(Block { node: Some(node), style, is_nameless: false, mark: None, inside })
+        self.add(Block {
+            node: Some(node),
+            style,
+            is_nameless: false,
+            mark: None,
+            at: self.at(),
+            inside,
+        })
     }
 
     fn inline(&mut self, node: NodeId, style: StyleId, flow: &mut Flow) -> Result<(), Error> {
@@ -535,7 +568,14 @@ impl<'a> Making<'a, '_> {
         let mut own = Flow::new(None);
         self.content(node, parts, style, &mut own)?;
         let inside = Inside::Lines(own.run);
-        let id = self.add(Block { node: None, style, is_nameless: false, mark: None, inside })?;
+        let id = self.add(Block {
+            node: None,
+            style,
+            is_nameless: false,
+            mark: None,
+            at: self.at(),
+            inside,
+        })?;
         if is_placed {
             return push(&mut flow.run, Item::Placed(id));
         }
@@ -733,8 +773,14 @@ impl<'a> Making<'a, '_> {
             let mut own = Flow::new(None);
             self.end(&mut piece, node, 0, &mut own)?;
             let inside = Inside::Lines(own.run);
-            let id =
-                self.add(Block { node: None, style, is_nameless: false, mark: None, inside })?;
+            let id = self.add(Block {
+                node: None,
+                style,
+                is_nameless: false,
+                mark: None,
+                at: self.at(),
+                inside,
+            })?;
             return push(&mut flow.run, Item::Float(id));
         }
         push(&mut flow.run, Item::Open { style, node: None, goes_on: false })?;

@@ -37,6 +37,9 @@ const BYTES_PER_PIXEL: usize = 4;
 /// A Letter page in points: the size shown for a page whose size cannot be had.
 const FALLBACK_PAGE: (f64, f64) = (612.0, 792.0);
 
+/// And that of a book, before its first is there (docs/plan-epub.md D1).
+const BOOK_PAGE: (f64, f64) = (432.0, 648.0);
+
 /// Why the document could not be shown at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
@@ -89,6 +92,12 @@ impl std::fmt::Display for Ended {
             Self::Said(said) => f.write_str(said),
         }
     }
+}
+
+/// What one more piece of an answer may take: all of them together have until `by`.
+fn left(by: clock::Instant, most: Duration) -> Duration {
+    let left = clock::remaining_ms(by).and_then(|left| u64::try_from(left).ok());
+    Duration::from_millis(left.unwrap_or(0)).min(most)
 }
 
 /// The article before the name of a format, as it is spoken: "an XPS file", "a PDF file".
@@ -317,7 +326,7 @@ impl Pending {
             let why = match helper.open(password.bytes(), ready, open) {
                 Ok(Started::Opened { helper, pages, repaired, encrypted, grows, letters }) => {
                     return Ok(Document {
-                        counting: (grows || letters).then(|| Counting::begun(pages, !grows)),
+                        counting: (grows || letters).then(Counting::new),
                         look: letters.then_some((ORDINARY_LETTERS, false)),
                         password,
                         helper: Some(helper),
@@ -499,10 +508,28 @@ impl Document {
         }
     }
 
-    /// Waits for the answer about a chapter, if one is awaited: the helper answers one question at a time.
+    /// Waits for the answer about a chapter, if one is awaited: the helper answers one question at a time. But somebody waits now: one that
+    /// takes long is left for later, once, and then it is lost.
     fn hear_count(&mut self) {
-        while let Some(due) = self.counting.as_ref().and_then(Counting::due) {
-            self.count(Some(due));
+        /// What a key may have to wait for it. Of 121 books no chapter takes half as long.
+        const PATIENCE: Duration = Duration::from_secs(1);
+        let by = clock::after(PATIENCE);
+        while self.counting.as_ref().and_then(Counting::due).is_some() {
+            self.count(Some(by));
+            if clock::remaining_ms(by).is_some() {
+                continue;
+            }
+            if self.counting.as_ref().and_then(Counting::due).is_none() {
+                return;
+            }
+            let why = self.helper.as_mut().map(|helper| helper.kill(Fault::Deadline).to_string());
+            self.helper = None;
+            if self.counting.as_mut().is_some_and(Counting::retry) {
+                // (That is nobody's fault yet, and counts as none.)
+                self.is_replaced = true;
+            } else {
+                self.lose_chapter(why.unwrap_or_default());
+            }
         }
     }
 
@@ -628,13 +655,16 @@ impl Document {
                 });
             match started {
                 Ok(Started::Opened { mut helper, pages, letters, .. }) => {
-                    let is_same = letters == self.look.is_some()
-                        && pages == self.first_pages(&mut helper, pages)?;
+                    let is_same = letters == self.look.is_some() && pages == self.pages;
                     if !is_same {
                         helper.quit();
                         return Err(
                             "the render helper changed its mind about the page count".to_owned()
                         );
+                    }
+                    if let Some((step, _)) = self.look.filter(|look| look.0 != ORDINARY_LETTERS) {
+                        let told = helper.tell(Request::Letters { step });
+                        told.map_err(|fault| fault.to_string())?;
                     }
                     self.tell_counts(&mut helper)?;
                     if self.is_dark() {
@@ -657,28 +687,6 @@ impl Document {
         self.helper.as_mut().ok_or_else(|| "no render helper".to_owned())
     }
 
-    /// How many pages a helper that takes over has to have found: in the first chapter, if pages are counted; then `pages` are what it has found, or
-    /// what it finds with the letters as large as they are now.
-    fn first_pages(&self, helper: &mut Helper, pages: u32) -> Result<u32, String> {
-        let Some(counting) = &self.counting else { return Ok(self.pages) };
-        let step = self.look.map(|(step, _)| step);
-        let Some(step) = step.filter(|step| *step != ORDINARY_LETTERS) else {
-            return Ok(counting.first());
-        };
-        let by = clock::after(self.spec.deadlines.render);
-        match helper.ask(Request::Letters { step }, by) {
-            // (As many as it said at first then mean: as many as before.)
-            Ok(Reply::Counted { chapter: 0, pages: found, .. }) if found == counting.first() => {
-                Ok(pages)
-            }
-            Err(fault) => Err(fault.to_string()),
-            Ok(other) => {
-                let fault = Fault::Protocol(format!("{other:?} for larger letters"));
-                Err(helper.kill(fault).to_string())
-            }
-        }
-    }
-
     /// Whether its pages are shown light on dark.
     pub(crate) fn is_dark(&self) -> bool {
         self.look.is_some_and(|(_, is_dark)| is_dark)
@@ -692,13 +700,8 @@ impl Document {
         let Some((step, _)) = self.look else {
             return Err("only books have dark pages".to_owned());
         };
-        self.hear_count();
         // (One that is started for it is told by that what it was before, and then this.)
-        let told = self.helper()?.tell(Request::Dark { is_dark });
-        told.map_err(|fault| {
-            self.lost();
-            fault.to_string()
-        })?;
+        self.tell(Request::Dark { is_dark })?;
         self.look = Some((step, is_dark));
         Ok(())
     }
@@ -732,12 +735,8 @@ impl Document {
             Err(why) => return Err(why),
             Ok(other) => return Err(self.broken(&format!("{other:?} for a place"))),
         };
-        let counting = match self.ask_of(Request::Letters { step }, quick) {
-            Ok(Reply::Counted { chapter: 0, pages, is_last }) => Counting::begun(pages, is_last),
-            Err(why) => return Err(why),
-            Ok(other) => return Err(self.broken(&format!("{other:?} for larger letters"))),
-        };
-        self.counting = Some(counting);
+        self.tell(Request::Letters { step })?;
+        self.counting = Some(Counting::new());
         self.look = Some((step, is_dark));
         self.sizes.clear();
         self.poisoned.clear();
@@ -775,6 +774,16 @@ impl Document {
             }
         }
         Ok(())
+    }
+
+    /// Tells the helper something, or ends it and says why.
+    fn tell(&mut self, request: Request) -> Result<(), String> {
+        self.hear_count();
+        let told = self.helper()?.tell(request);
+        told.map_err(|fault| {
+            self.lost();
+            fault.to_string()
+        })
     }
 
     /// Asks the helper, or ends it and says why.
@@ -893,9 +902,10 @@ impl Document {
     fn text(&mut self, len: u32, piece: impl Fn(u32) -> Request) -> Result<Vec<u8>, String> {
         let len = usize::try_from(len).unwrap_or(0).min(MAX_SELECTED);
         let mut text = Vec::new();
+        let by = clock::after(self.spec.deadlines.render);
         while text.len() < len {
             let request = piece(u32::try_from(text.len()).unwrap_or(u32::MAX));
-            match self.ask_of(request, self.spec.deadlines.geometry) {
+            match self.ask_of(request, left(by, self.spec.deadlines.geometry)) {
                 Ok(Reply::Text(piece)) if piece.bytes().len() <= len.saturating_sub(text.len()) => {
                     text.extend_from_slice(piece.bytes());
                 }
@@ -992,8 +1002,9 @@ impl Document {
             return FALLBACK_PAGE;
         }
         if self.is_to_come(page) {
-            // (Pages that are counted are all of one size.)
-            let first = || self.sizes.get(&0).copied().unwrap_or(FALLBACK_PAGE);
+            // (Pages that are counted are all of one size, but for pictures and the like.)
+            let all = if self.look.is_some() { BOOK_PAGE } else { FALLBACK_PAGE };
+            let first = || self.sizes.get(&0).copied().unwrap_or(all);
             return self.making.as_ref().map_or_else(first, Making::promised);
         }
         let at = self.within(page);
@@ -1127,8 +1138,10 @@ impl Document {
         };
         let points = |v: u32| f64::from(v) / 1000.0;
         let mut boxes = Vec::new();
+        let by = clock::after(self.spec.deadlines.render);
         for index in 0..count {
-            match self.ask(page, Request::Box { index }, self.spec.deadlines.geometry) {
+            let left = left(by, self.spec.deadlines.geometry);
+            match self.ask(page, Request::Box { index }, left) {
                 Ok(Reply::Box { index: i, from, to }) if i == index => boxes.push([
                     points(from.x_milli),
                     points(from.y_milli),

@@ -39,6 +39,8 @@ pub struct Painter<'a> {
     pub(crate) letters: Letters<'a>,
     /// Light letters on dark paper (docs/plan-epub.md D4).
     is_dark: bool,
+    /// A letter that none of its fonts has was painted: an empty box.
+    pub(crate) lacks_letters: bool,
     outlines: Outlines,
 }
 
@@ -47,7 +49,9 @@ struct Onto<'p> {
     pixmap: &'p mut Pixmap,
     pictures: &'p mut dyn Pictures,
     budget: &'p mut Budget,
+    /// What the next thing is painted through; and what backgrounds are, which go on over the end of a page.
     clip: Clip,
+    page: Clip,
     is_dark: bool,
 }
 
@@ -63,14 +67,21 @@ impl Visit for Painting<'_, '_, '_> {
     }
 
     fn area(&mut self, area: &Area, place: Place, window: &Window) -> Result<(), Exhausted> {
+        // (One that is on this page alone is whole, wherever it is painted.)
+        let bottom = area.top.saturating_add(area.height);
+        let is_whole = window.holds(place.stand.down(area.top), place.stand.down(bottom));
+        self.onto.look_through(!(is_whole || window.is_everywhere()), place.seen)?;
         self.painter.area(area, place, window, &mut self.onto)
     }
 
     fn line(&mut self, of: &Fragment, line: &Line, place: Place) -> Result<(), Exhausted> {
+        // (Where it is painted beside its place there may be room below the last of a page, and above its first.)
+        self.onto.look_through(false, place.seen)?;
         self.painter.line(of, line, place, &mut self.onto)
     }
 
     fn mark(&mut self, mark: &Mark, place: Place) -> Result<(), Exhausted> {
+        self.onto.look_through(false, place.seen)?;
         self.painter.mark(mark, place, &mut self.onto)
     }
 }
@@ -142,7 +153,15 @@ impl<'a> Painter<'a> {
     #[must_use]
     pub fn new(flow: &'a Flow, boxes: &'a Boxes, styled: &'a Styled, files: &'a FontFiles) -> Self {
         let letters = Letters::new(Fonts::new(files));
-        Self { flow, boxes, styled, letters, is_dark: false, outlines: Outlines::default() }
+        Self {
+            flow,
+            boxes,
+            styled,
+            letters,
+            is_dark: false,
+            lacks_letters: false,
+            outlines: Outlines::default(),
+        }
     }
 
     /// Paints a page on a pixmap that is of one colour.
@@ -181,7 +200,8 @@ impl<'a> Painter<'a> {
                 pixmap: &mut *pixmap,
                 pictures: &mut *pictures,
                 budget: &mut *budget,
-                clip,
+                clip: Clip::none(),
+                page: clip,
                 is_dark: self.is_dark,
             };
             walk(flow, window, (look, top), &mut Painting { painter: self, onto })?;
@@ -219,7 +239,8 @@ impl<'a> Painter<'a> {
         }
         if window.meets(from, to) {
             if area.of == self.boxes.root() && block.style == self.boxes.ground() {
-                // (Its background is painted.)
+                // (The colour of its background is painted.)
+                behind(place.whole(sides), style, place.to_device.a, onto)?;
                 return borders::paint(place.whole(sides), style, [true; 4], place, onto);
             }
             boxed(sides, style, [true; 4], place, onto)?;
@@ -365,6 +386,10 @@ fn behind(
     onto: &mut Onto<'_>,
 ) -> Result<(), Exhausted> {
     let Some(address) = &style.background_image else { return Ok(()) };
+    if onto.is_dark {
+        // Most are light, and letters on them are light now too.
+        return Ok(());
+    }
     let picture = Picture::Styled(address.clone());
     let Some(own) = onto.pictures.size(&picture) else { return Ok(()) };
     let border = |kind, width: Px| if is_drawn(kind) { width.pixels() * scale } else { 0.0 };
@@ -477,6 +502,20 @@ fn inner([left, top, right, bottom]: Sides, style: &Style) -> Sides {
 }
 
 impl Onto<'_> {
+    /// Has what follows painted through what is seen of it: of a background no more than the page has of the chapter.
+    fn look_through(&mut self, is_of_page: bool, seen: Option<Sides>) -> Result<(), Exhausted> {
+        let all = if is_of_page { self.page.clone() } else { Clip::none() };
+        self.clip = match seen {
+            None => all,
+            Some(sides) => {
+                let size = (self.pixmap.width(), self.pixmap.height());
+                let (flat, rule) = (Transform::IDENTITY, FillRule::NonZero);
+                all.intersect_shape(size, &rectangle(sides), &flat, rule, self.budget)?
+            }
+        };
+        Ok(())
+    }
+
     fn fill(&mut self, path: &Path, place: Place, colour: Colour) -> Result<(), Exhausted> {
         let paint =
             Paint { colour: shade(colour, self.is_dark), ink: ink(colour), clip: &self.clip };

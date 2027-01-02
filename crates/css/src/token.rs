@@ -10,14 +10,14 @@ pub(crate) enum Token<'a> {
     Function(Cow<'a, str>),
     /// `@` and a name.
     At(Cow<'a, str>),
-    /// `#` and a name.
-    Hash(Cow<'a, str>),
+    /// `#` and letters as names have them; and whether they are a name, which does not begin with a digit.
+    Hash(Cow<'a, str>, bool),
     Text(Cow<'a, str>),
     /// `url(…)` without quotes.
     Url(Cow<'a, str>),
     /// A number and what stands right behind it: a unit, `%`, or nothing.
     Number(f64, Cow<'a, str>),
-    /// White space, or a comment.
+    /// White space. (A comment is nothing at all: `a/**/b` is two names side by side.)
     Space,
     /// `(`, `[` or `{`; and `)`, `]` or `}`.
     Open(char),
@@ -35,6 +35,9 @@ pub(crate) struct Tokens<'a> {
     at: usize,
 }
 
+/// No number is larger: a page is not, and nothing that is worked out from it runs over.
+const MOST_NUMBER: f64 = 1e12;
+
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C')
 }
@@ -49,7 +52,17 @@ fn is_name(c: char) -> bool {
 
 impl<'a> Tokens<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
-        Self { text, at: 0 }
+        let mut tokens = Self { text, at: 0 };
+        tokens.comments();
+        tokens
+    }
+
+    /// Goes behind the comments that stand here, so that a token begins where the next is looked for.
+    fn comments(&mut self) {
+        while let Some(comment) = self.rest().strip_prefix("/*") {
+            let len = comment.find("*/").map_or(comment.len(), |end| end.saturating_add(2));
+            self.at = self.at.saturating_add(len).saturating_add(2);
+        }
     }
 
     /// Where the next token begins.
@@ -248,7 +261,7 @@ impl<'a> Tokens<'a> {
             }
         }
         let text = self.text.get(from..self.at).unwrap_or_default();
-        let value = text.parse::<f64>().ok().filter(|value| value.is_finite()).unwrap_or(0.0);
+        let value = text.parse::<f64>().unwrap_or(0.0).clamp(-MOST_NUMBER, MOST_NUMBER);
         if self.begins_name(0) {
             return Token::Number(value, self.name());
         }
@@ -278,16 +291,22 @@ impl<'a> Iterator for Tokens<'a> {
     type Item = Token<'a>;
 
     fn next(&mut self) -> Option<Token<'a>> {
+        let token = self.token();
+        self.comments();
+        token
+    }
+}
+
+impl<'a> Tokens<'a> {
+    fn token(&mut self) -> Option<Token<'a>> {
         let c = self.peek(0)?;
-        if is_space(c) || self.rest().starts_with("/*") {
-            loop {
+        if is_space(c) {
+            // (With comments in it, it is one all the same.)
+            while self.peek(0).is_some_and(is_space) {
                 self.stretch(is_space);
-                let Some(comment) = self.rest().strip_prefix("/*") else {
-                    return Some(Token::Space);
-                };
-                let len = comment.find("*/").map_or(comment.len(), |end| end.saturating_add(2));
-                self.at = self.at.saturating_add(len).saturating_add(2);
+                self.comments();
             }
+            return Some(Token::Space);
         }
         if self.begins_number() {
             return Some(self.number());
@@ -300,7 +319,8 @@ impl<'a> Iterator for Tokens<'a> {
         Some(match c {
             '"' | '\'' => self.text(c),
             '#' if self.peek(0).is_some_and(is_name) || self.is_escape(0) => {
-                Token::Hash(self.name())
+                let is_name = self.begins_name(0);
+                Token::Hash(self.name(), is_name)
             }
             '@' if begins => Token::At(self.name()),
             '(' | '[' | '{' => Token::Open(c),

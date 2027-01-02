@@ -45,7 +45,7 @@ pub(crate) fn said(declarations: &[Declaration], sheet: u32) -> Result<Vec<Said>
 
 /// Adds what a declaration says to `said`: nothing, if it is not known or wrong; several, if it stands for several.
 fn read(declaration: &Declaration, sheet: u32, said: &mut Vec<Said>) -> Result<(), Error> {
-    let Some(tokens) = words(&declaration.value)? else { return Ok(()) };
+    let tokens = words(&declaration.value)?;
     let mut words = Words::new(&tokens, sheet);
     let name = declaration.name.as_str();
     let mut sets = Vec::new();
@@ -53,6 +53,9 @@ fn read(declaration: &Declaration, sheet: u32, said: &mut Vec<Said>) -> Result<(
         ("inherit", Wide::Inherit),
         ("initial", Wide::Initial),
         ("unset", Wide::Unset),
+        // (As if the book said nothing: that differs where the rules that count without any say something.)
+        ("revert", Wide::Unset),
+        ("revert-layer", Wide::Unset),
     ]);
     let is_read = match wide {
         Some(wide) if name == "all" => push(&mut sets, Set::All(wide)).map(Some)?,

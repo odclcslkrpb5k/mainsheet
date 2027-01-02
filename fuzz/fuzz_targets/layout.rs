@@ -30,7 +30,7 @@ const NAMES: [&str; 16] = [
     "div", "p", "span", "b", "table", "tr", "td", "img", "br", "li", "h1", "pre", "caption",
     "thead", "div", "span",
 ];
-const STYLES: [&str; 32] = [
+const STYLES: [&str; 37] = [
     "",
     "float:left",
     "float:right;width:40px",
@@ -62,6 +62,11 @@ const STYLES: [&str; 32] = [
     "min-width:500px",
     "max-width:1px",
     "overflow:hidden;height:5px",
+    "display:flex",
+    "width:600px",
+    "margin-left:400px",
+    "position:absolute;left:10px;right:20px;top:3px;bottom:9px",
+    "position:absolute;left:50%;margin-left:-300px;width:600px",
     "letter-spacing:-3px;font-variant:small-caps",
 ];
 
@@ -139,6 +144,10 @@ fn made(data: &[u8]) -> String {
 
 /// The top and bottom of every line, from the top of the chapter. `by` is how much smaller they are painted.
 fn lines(flow: &Flow, part: &Fragment, y: i64, by: f64, out: &mut Vec<(i64, i64)>) {
+    // (What a box hides is on no page.)
+    if !part.hidden.is_empty() {
+        return;
+    }
     let by = by * part.smaller.unwrap_or(1.0);
     let down = |own: i64| y + (own as f64 * by).round() as i64;
     for line in &part.lines {
@@ -214,7 +223,13 @@ fuzz_target!(|data: &[u8]| {
     let lay = || {
         let mut meter = Meter::new(ALLOWED);
         let flow = Flow::new((&boxes, &styled), &files, &picture, room, &mut meter).ok()?;
-        let cuts = Cuts::new(&flow, (&boxes, &styled), PAGE.1, &mut meter).ok()?;
+        let cuts = Cuts::new(
+            &flow,
+            (&boxes, &styled),
+            (PAGE.1, (mainsheet_css::Px::new(0.0), PAGE.0)),
+            &mut meter,
+        )
+        .ok()?;
         let (pages, is_all) = cuts.pages(&mut meter).ok()?;
         Some((flow, pages, is_all, meter.used()))
     };

@@ -7,13 +7,16 @@ use mainsheet_css::{
     Base, Content, Element, FontFace, Found, Meter, Place, Pseudo, Rules, Set, Sheet, Style,
     Styler, Walk,
 };
-use mainsheet_epub_syntax::{Book, Node, NodeId, PartId, Tree};
+use mainsheet_epub_syntax::{Book, Language, Node, NodeId, PartId, Tree};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// Units of work for an element besides its styles: its place, and looking for one that is styled alike.
 const ELEMENT_WORK: u64 = 300;
 /// The most styles that are kept to be found again: then it begins anew. A chapter has some fifty.
 const MAX_KEPT: usize = 4096;
+/// The most rules and letters that are kept for that, of 12 bytes and of one: 12 MiB.
+const MAX_KEPT_PARTS: usize = 1 << 20;
 /// The most styles of a chapter: 64 MiB. The most seen are some hundreds.
 const MAX_STYLES: usize = 100_000;
 
@@ -61,7 +64,7 @@ struct Asked<'t> {
     node: NodeId,
     name: &'t str,
     place: Place,
-    language: &'t str,
+    language: &'t Rc<str>,
 }
 
 impl Element for Asked<'_> {
@@ -91,7 +94,8 @@ struct Open<'t> {
     node: NodeId,
     style: u32,
     cells: Cells,
-    language: &'t str,
+    /// In small letters.
+    language: Rc<str>,
     /// How many elements are in it, and how many were met; and of each name.
     count: u32,
     met: u32,
@@ -99,7 +103,7 @@ struct Open<'t> {
 }
 
 impl<'t> Open<'t> {
-    fn new(tree: &'t Tree, node: NodeId, style: u32, cells: Cells, language: &'t str) -> Self {
+    fn new(tree: &'t Tree, node: NodeId, style: u32, cells: Cells, language: Rc<str>) -> Self {
         let mut open =
             Self { node, style, cells, language, count: 0, met: 0, names: BTreeMap::new() };
         for child in tree.children(node) {
@@ -129,6 +133,7 @@ struct Making<'r> {
     styler: Styler,
     styled: Styled,
     kept: BTreeMap<Alike, (u32, Option<Parts>)>,
+    kept_parts: usize,
 }
 
 impl Styled {
@@ -149,7 +154,8 @@ impl Styled {
         let styler = Styler::new(base);
         let first = styler.first().clone();
         let chapter = Self { styles: Vec::new(), first, of, parts: BTreeMap::new(), fonts, sheets };
-        let mut making = Making { rules: &rules, styler, styled: chapter, kept: BTreeMap::new() };
+        let mut making =
+            Making { rules: &rules, styler, styled: chapter, kept: BTreeMap::new(), kept_parts: 0 };
         making.chapter(tree, meter)?;
         Ok(making.styled)
     }
@@ -254,7 +260,7 @@ impl Making<'_> {
                 walk.leave();
                 open.pop();
             }
-            let Some(Node::Element(_, name)) = tree.get(node) else {
+            let Some(Node::Element(tongue, name)) = tree.get(node) else {
                 self.styled.of.push(NONE);
                 continue;
             };
@@ -263,17 +269,28 @@ impl Making<'_> {
                 .map_err(|_e| Error::Styles(mainsheet_css::Error::WorkLimit))?;
             let root = Place { at: 1, of: 1, at_of_name: 1, of_name: 1 };
             let place = open.last_mut().map_or(root, |parent| parent.next(name));
-            let (parent, mut cells, mut language) = open
-                .last()
-                .map_or((first, Cells::default(), ""), |up| (up.style, up.cells, up.language));
+            let (parent, mut cells, mut language) =
+                open.last().map_or((first, Cells::default(), Rc::from("")), |up| {
+                    (up.style, up.cells, Rc::clone(&up.language))
+                });
             if let Some(own) =
                 tree.attribute(node, "xml:lang").or_else(|| tree.attribute(node, "lang"))
             {
-                language = own;
+                let letters = u64::try_from(own.len()).unwrap_or(u64::MAX);
+                meter
+                    .spend(letters)
+                    .map_err(|_e| Error::Styles(mainsheet_css::Error::WorkLimit))?;
+                language = Rc::from(own.to_ascii_lowercase());
             }
-            let mut found = walk.enter(&Asked { tree, node, name, place, language }, meter)?;
+            let mut found =
+                walk.enter(&Asked { tree, node, name, place, language: &language }, meter)?;
             self.rules.sort(&mut found);
-            hints(tree, node, name, cells, &mut sets);
+            // What a name means by itself it means in XHTML alone, whatever a book's rules say of it.
+            let is_known = tongue != Language::Other;
+            if !is_known {
+                self.rules.keep_books(&mut found);
+            }
+            hints(tree, node, if is_known { name } else { "" }, cells, &mut sets);
             let mut said = String::new();
             if let Some(text) = tree.attribute(node, "style") {
                 said.try_reserve_exact(text.len()).map_err(|_e| Error::OutOfMemory)?;
@@ -290,7 +307,7 @@ impl Making<'_> {
                 self.styled.parts.insert(at, parts);
             }
             self.styled.of.push(style);
-            if name == "table" {
+            if name == "table" && is_known {
                 cells = Cells::of(tree, node);
             }
             push(&mut open, Open::new(tree, node, style, cells, language))?;
@@ -334,8 +351,11 @@ impl Making<'_> {
         let parts = Some(parts).filter(|parts| *parts != Parts::default());
         let made = (self.styled.add(style)?, parts);
         if is_common {
-            if self.kept.len() >= MAX_KEPT {
+            let parts = alike.1.len().saturating_add(alike.2.len());
+            self.kept_parts = self.kept_parts.saturating_add(parts);
+            if self.kept.len() >= MAX_KEPT || self.kept_parts > MAX_KEPT_PARTS {
                 self.kept.clear();
+                self.kept_parts = parts;
             }
             self.kept.insert(alike, made);
         }

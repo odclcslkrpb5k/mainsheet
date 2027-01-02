@@ -20,6 +20,9 @@ struct Node {
     text: bool,
 }
 
+/// A page of 6 by 9 inches without its margins, in CSS pixels.
+const PAGE: (f64, f64) = (432.0, 720.0);
+
 struct At<'t>(&'t [Node], usize);
 
 impl Element for At<'_> {
@@ -103,7 +106,7 @@ fn tree(text: &str) -> Vec<Node> {
 /// Which elements, by number, fulfil which rules; each with the weight and what it is for.
 fn walk(nodes: &[Node], sheet: &str) -> Vec<Vec<(u32, u32, Option<Pseudo>)>> {
     let mut rules = Rules::default();
-    rules.add(Sheet::read(sheet, (432.0, 720.0), &mut Meter::new(1 << 30)).unwrap(), 0).unwrap();
+    rules.add(Sheet::read(sheet, PAGE, &mut Meter::new(1 << 30)).unwrap(), 0).unwrap();
     let mut walk = Walk::new(&rules).unwrap();
     let mut meter = Meter::new(1 << 40);
     let mut all = vec![];
@@ -210,7 +213,7 @@ fn names_of_other_languages_must_be_said() {
     let nodes = tree("html(div[epub:type=note](p[xml:lang=fr]) p[type=note])");
     let of = |rest: &str| {
         let sheet = "@namespace e 'http://www.idpf.org/2007/ops'; @namespace h url(http://www.w3.org/1999/xhtml);
-            @namespace x url(\"http://www.w3.org/XML/1998/namespace\"); @namespace 'a'; @namespace s 'svg';";
+            @namespace x url(\"http://www.w3.org/XML/1998/namespace\"); @namespace s 'svg';";
         let all = walk(&nodes, &format!("{sheet} {rest}{{a:1}}"));
         all.iter()
             .enumerate()
@@ -229,8 +232,133 @@ fn names_of_other_languages_must_be_said() {
         (vec![], vec![], vec![], vec![])
     );
     assert_eq!(of("div:not([e\\:type])"), [1]);
+    // `*|` is any language, and a bare `|` none.
+    assert_eq!((of("*|p"), of("*|*[type]"), of("|p")), (vec![2, 3], vec![3], vec![]));
     // A word that nobody said makes the rule wrong.
     assert_eq!((of("p, [f|type]"), of("p, f|p"), of("p, h|")), (vec![], vec![], vec![]));
+}
+
+/// Whether each rule holds for an element is what Chrome says of it.
+#[test]
+fn sheets_are_read_as_browsers_read_them() {
+    let nodes = tree("html(div.y(p.x#i[type=A]))");
+    let of = |sheet: &str| !walk(&nodes, sheet)[2].is_empty();
+    for sheet in [
+        "p/* a */.x{a:1}",
+        "div/**/ /**/p{a:1}",
+        "p:only-child{a:1}",
+        "p:only-of-type{a:1}",
+        "p:not(.y, .z){a:1}",
+        "p:not(.y.x){a:1}",
+        ":is(q, p.x){a:1}",
+        ":where(.x){a:1}",
+        ":not(:not(p)){a:1}",
+        "[type=a i]{a:1}",
+        "[type='A' s]{a:1}",
+        "p:nth-child(2n/**/ + 1){a:1}",
+        "p:nth-child( +1 ){a:1}",
+        "p:nth-child(-0n+1){a:1}",
+        "p:nth-child(99999999999999n + 1){a:1}",
+        "@media /* a, b */ screen{p{a:1}}",
+        "@media /* none */{p{a:1}}",
+        "@media (monochrome:0){p{a:1}}",
+        "@media (prefers-color-scheme: light){p{a:1}}",
+        "@media print, screen{p{a:1}}",
+        "@font-face{x:y}@namespace 'a';p{a:1}",
+        "@namespace 'http://www.w3.org/1999/xhtml';p{a:1}",
+        "<!-- p{a:1} -->",
+        "@supports (display: flex) {p{a:1}}",
+        "@supports not (x: y) {p{a:1}}",
+        "@supports (x: y) or ((color: red) and (not (x: y))) {p{a:1}}",
+        "p.x{[;b:2;];a:1}",
+    ] {
+        assert!(of(sheet), "{sheet}");
+    }
+    for sheet in [
+        "div/**/p{a:1}",
+        "*p.x{a:1}",
+        ".x*{a:1}",
+        "#1i{a:1}",
+        "p:nth-child(2n 1){a:1}",
+        "p:nth-child(1 n){a:1}",
+        "p:nth-child(1.0){a:1}",
+        "p:nth-child(+ 1){a:1}",
+        "p:not(.y .x){a:1}",
+        "p:not(){a:1}",
+        "p:not(.x, .y){a:1}",
+        ":only-child:not(p){a:1}",
+        "[type=a]{a:1}",
+        "[type=a j]{a:1}",
+        "@media screen{<!-- p{a:1} }",
+        "@media (prefers-color-scheme: dark){p{a:1}}",
+        "@media (monochrome){p{a:1}}",
+        "@supports (x: y) {p{a:1}}",
+        "@supports (color: red) and (x: y) {p{a:1}}",
+        "@supports not (color: red) {p{a:1}}",
+        "@supports color: red {p{a:1}}",
+        "@namespace 'http://www.w3.org/2000/svg';p{a:1}",
+        "@namespace 'http://www.w3.org/2000/svg';.x{a:1}",
+        "@namespace 'http://www.w3.org/2000/svg';*{a:1}",
+    ] {
+        assert!(!of(sheet), "{sheet}");
+    }
+    // `:is()` counts as the heaviest in it, `:where()` as nothing, and `:not()` as what is in it.
+    let weight = |sheet: &str| walk(&nodes, sheet)[2][0].1;
+    assert_eq!(weight(":is(p, #i){a:1}"), 1 << 20);
+    assert_eq!(weight(":where(p, #i){a:1}"), 0);
+    assert_eq!(weight("p:not(.y, #z){a:1}"), (1 << 20) + 1);
+}
+
+/// What is too long to be read is told: passed over, it could show what it hides.
+#[test]
+fn nothing_too_long_is_passed_over() {
+    let read = |sheet: &str| Sheet::read(sheet, PAGE, &mut Meter::new(1 << 32)).map(drop);
+    let limit = |sheet: &str| assert!(matches!(read(sheet), Err(Error::Limit(_))));
+    limit(&format!("p{}{{a:1}}", ".x".repeat(40)));
+    limit(&format!("{}p{{a:1}}", "p ".repeat(20)));
+    limit(&format!("p{}{{a:1}}", ":not(".repeat(20)));
+    limit(&format!("p:is({}p){{a:1}}", "p,".repeat(40)));
+    // All selectors of a sheet are counted as they are read: half a million would take a gigabyte.
+    limit(&format!("{}a{{x:y}}", "a,".repeat(1 << 19)));
+    limit(&"a{x:y}".repeat(20_001));
+    assert_eq!(read(&"a{x:y}".repeat(20_000)), Ok(()));
+}
+
+/// What a reviewer hung a helper with: each is paid for now, by what it takes.
+#[test]
+fn letters_that_are_compared_are_paid_for() {
+    let cost = |nodes: &[Node], sheet: &str| {
+        let mut meter = Meter::new(1 << 40);
+        let mut rules = Rules::new(&mut meter).unwrap();
+        rules.add(Sheet::read(sheet, PAGE, &mut meter).unwrap(), 0).unwrap();
+        let before = meter.used();
+        let mut walk = Walk::new(&rules).unwrap();
+        for at in 0..nodes.len() {
+            walk.enter(&At(nodes, at), &mut meter).unwrap();
+        }
+        meter.used() - before
+    };
+    // A class, a language, an attribute: what is wanted has 10,000 letters more, and so has what is there.
+    let long = "a".repeat(10_000);
+    for (said, sheet) in [
+        ("lang", format!(":lang({long}){{a:1}}")),
+        ("id", format!("#{long}{{a:1}}")),
+        ("type", format!("[type={long}]{{a:1}}")),
+        ("class", format!("[class~={long}]{{a:1}}")),
+    ] {
+        let node =
+            |value: &str| Node { said: vec![(said.into(), value.into())], ..Node::default() };
+        let (short, other) = (cost(&[node("a")], "#a{a:1}"), cost(&[node(&long)], &sheet));
+        assert!(other >= short + 9_000, "{said}: {short} {other}");
+    }
+    // Two conditions, for an element with one class or with a thousand: the same once they are in order, which is paid once.
+    let many = Node {
+        said: vec![("class".into(), format!("x y {}", "z ".repeat(1000)))],
+        ..Node::default()
+    };
+    let (one, two) =
+        (cost(std::slice::from_ref(&many), ".x.y{a:1}"), cost(&[many], &".x.y{a:1}".repeat(101)));
+    assert!(two - one < 20_000, "{one} {two}");
 }
 
 #[test]

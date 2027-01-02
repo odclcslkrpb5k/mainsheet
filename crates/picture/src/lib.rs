@@ -410,6 +410,12 @@ fn from_ink(decoded: &mut Decoded) {
     decoded.channels = 3;
 }
 
+/// At how many eighths of its size a JPEG of `full` pixels is decoded to be shown `wanted` pixels wide and high.
+#[must_use]
+pub fn eighths(full: (u32, u32), wanted: (u32, u32)) -> usize {
+    Scale::covering(full, wanted.0, wanted.1).eighths()
+}
+
 /// Whether a JPEG of `full` pixels that was decoded at so many eighths of its size ([`Decoded::eighths`]) is large enough to be shown
 /// `wanted` pixels wide and high.
 #[must_use]

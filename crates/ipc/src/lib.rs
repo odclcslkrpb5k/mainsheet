@@ -216,8 +216,8 @@ pub enum Request {
     PlaceOf { page: u32 },
     /// The number of the page on which that is now.
     PageWith { chapter: u32, at: u32 },
-    /// Has everything in a book shown larger or smaller, by steps of [`LETTERS`]. All pages are others then: the answer is `Counted`, for the first
-    /// chapter, and the others are to be counted again.
+    /// Has everything in a book shown larger or smaller, by steps of [`LETTERS`]. All pages are others then, and are to be counted
+    /// again from the first chapter on. It has no answer.
     Letters { step: u32 },
     /// Has the pages of a book painted light on dark from now on, or not. It has no answer.
     Dark { is_dark: bool },
@@ -336,7 +336,7 @@ impl LayerState {
 pub enum Reply {
     /// Locked down; `fds` has bit n set for each open descriptor n below 32.
     Ready { fds: u32 },
-    /// The document opened. If it `grows`, these are the pages of its first chapter, and there are others to be counted.
+    /// The document opened. If it `grows`, these are its chapters, whose pages are to be counted.
     /// If it has `letters`, those can be made larger.
     Opened { pages: u32, repaired: bool, encrypted: bool, grows: bool, letters: bool },
     /// The document could not be opened.
@@ -387,7 +387,7 @@ pub enum Reply {
 /// What a page may use that is not drawn yet, by bit number in [`Reply::Rendered`]'s
 /// `features`. The helper maps the interpreter's names onto these; a test there checks that
 /// every name the interpreter has appears here.
-pub const FEATURES: [&str; 13] = [
+pub const FEATURES: [&str; 15] = [
     "text",
     "image",
     "inline-image",
@@ -401,6 +401,8 @@ pub const FEATURES: [&str; 13] = [
     "image-missing",
     "text-missing",
     "formulas",
+    "other-versions",
+    "letters-missing",
 ];
 
 /// The bit for feature `name`, if it is one of [`FEATURES`].

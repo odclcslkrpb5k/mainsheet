@@ -1,15 +1,19 @@
 //! Tables: which cell stands in which columns and rows, how wide and high those are, and where it all goes (CSS 2.1 §17).
 
 use super::columns::{Column, Span, settle, share, wants};
-use super::{Area, At, Down, Fragment, Head, Making, Pads, add, half, hold_width, inner, less};
-use crate::paragraph::is_drawn;
+use super::{
+    Area, At, Down, Fragment, Head, Making, Pads, add, drawn_borders, half, hold_width, inner, less,
+};
 use crate::{BoxId, Error, Group, Inside, Row, Table, push, spend};
 use mainsheet_css::{Align, CaptionSide, Direction, Px, Size, Style};
 
 /// Units of work for a cell, and for each column that it goes over, each time that all are gone through.
 const CELL_WORK: u64 = 300;
+const ROW_WORK: u64 = 60;
 /// The most columns of a table. Each row is gone through by columns.
 const MAX_COLUMNS: usize = 2000;
+/// The most places of a grid whose borders are one where cells meet, of 8 bytes: in a larger one each cell has its own.
+const MAX_JOINED: usize = 1 << 22;
 
 /// A cell in its place.
 #[derive(Debug, Clone, Copy)]
@@ -44,17 +48,6 @@ fn length(parts: i64) -> Px {
     Px::from_parts(i32::try_from(parts).unwrap_or(if parts < 0 { i32::MIN } else { i32::MAX }))
 }
 
-/// The borders of a box as they are drawn: above, right, below, left.
-fn borders(style: &Style) -> [Px; 4] {
-    [
-        (style.border_top_style, style.border_top_width),
-        (style.border_right_style, style.border_right_width),
-        (style.border_bottom_style, style.border_bottom_width),
-        (style.border_left_style, style.border_left_width),
-    ]
-    .map(|(kind, width)| if is_drawn(kind) { width } else { Px::default() })
-}
-
 impl Making<'_, '_> {
     /// Finds the grid of a table, and what its columns want. Percent of its padding are of `room`.
     fn grid(&mut self, id: BoxId, table: &Table, room: Option<Px>) -> Result<Grid, Error> {
@@ -69,7 +62,7 @@ impl Making<'_, '_> {
         };
         self.places(table, &mut grid)?;
         if is_joined {
-            let own = if block.is_nameless { [Px::default(); 4] } else { borders(style) };
+            let own = if block.is_nameless { [Px::default(); 4] } else { drawn_borders(style) };
             self.join(own, &mut grid)?;
         }
         if style.is_fixed_table && style.width != Size::Auto && !block.is_nameless {
@@ -85,14 +78,25 @@ impl Making<'_, '_> {
         // For each column, how many rows the cell above still goes down.
         let mut busy: Vec<u32> = Vec::new();
         let mut begun: Vec<usize> = Vec::new();
+        // For each row, how many there are of its group from it on.
+        let count = u64::try_from(table.rows.len()).unwrap_or(u64::MAX);
+        spend(self.measure.meter, count.saturating_mul(ROW_WORK))?;
+        let mut lefts: Vec<usize> = Vec::new();
+        lefts.try_reserve_exact(table.rows.len()).map_err(|_e| Error::OutOfMemory)?;
+        let mut behind: Option<(u32, usize)> = None;
+        for row in table.rows.iter().rev() {
+            let left = behind.filter(|(group, _)| *group == row.group).map_or(0, |(_, left)| left);
+            let left = left.saturating_add(1);
+            behind = Some((row.group, left));
+            lefts.push(left);
+        }
+        lefts.reverse();
         for kind in [Group::Head, Group::Body, Group::Foot] {
-            for (number, row) in table.rows.iter().enumerate() {
+            for (row, &left) in table.rows.iter().zip(&lefts) {
                 if self::kind(table, row) != kind {
                     continue;
                 }
                 // No cell goes out of its group.
-                let left = table.rows.iter().skip(number);
-                let left = left.take_while(|other| other.group == row.group).count();
                 let mut column = 0usize;
                 for cell in &row.cells {
                     while busy.get(column).is_some_and(|rows| *rows > 0) {
@@ -101,7 +105,9 @@ impl Making<'_, '_> {
                     let count = usize::try_from(cell.columns).unwrap_or(1);
                     let end = column.saturating_add(count);
                     if end > MAX_COLUMNS {
-                        return Err(Error::Limit("the columns of a table"));
+                        // (What else is in the row is not shown, and that is told.)
+                        self.flow.is_cut = true;
+                        break;
                     }
                     let work = u64::try_from(count).unwrap_or(u64::MAX).saturating_add(CELL_WORK);
                     spend(self.measure.meter, work)?;
@@ -160,6 +166,9 @@ impl Making<'_, '_> {
         let (rows, columns) = (grid.rows, grid.columns.len());
         // The widest border on each line between two places of the grid: those that go across, and those that go down.
         let count = rows.saturating_add(1).saturating_mul(columns.saturating_add(1));
+        if count > MAX_JOINED {
+            return Ok(());
+        }
         spend(self.measure.meter, u64::try_from(count).unwrap_or(u64::MAX).saturating_mul(4))?;
         let line = || -> Result<Vec<Px>, Error> {
             let mut line = Vec::new();
@@ -187,7 +196,7 @@ impl Making<'_, '_> {
         }
         for cell in &grid.cells {
             let Some(style) = self.style_of_box(cell.block) else { continue };
-            let [top, right, bottom, left] = borders(style);
+            let [top, right, bottom, left] = drawn_borders(style);
             let (end, below) =
                 (cell.first.saturating_add(cell.count), cell.row.saturating_add(cell.rows));
             for column in cell.first..end {
@@ -496,7 +505,7 @@ impl Making<'_, '_> {
             let (mut own, mut inner) = (At::top(), Fragment::default());
             let done = self.block(*caption, (Px::default(), width), &mut own, &mut inner);
             let done = done.and_then(|()| self.settle(&mut own, &mut inner));
-            inner.height = own.y.max(self.floats.bottom());
+            inner.height = own.y.max(self.floats.bottom(self.measure.meter)?);
             self.floats = around;
             done?;
             let height = inner.height;

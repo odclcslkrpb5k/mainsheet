@@ -33,12 +33,12 @@ const POINTS_PER_INCH: f64 = 72.0;
 const POINT: f64 = POINTS_PER_INCH / PX_PER_INCH;
 
 /// The work that reading the book's list may take, and a chapter: that much and more for each of its bytes. A unit is under a nanosecond.
-/// (The dearest chapters of 121 books take a tenth of the first.)
+/// (The dearest chapters of 121 books take a fifth of the first.)
 const OPEN_WORK: u64 = 1 << 32;
-const CHAPTER_WORK: u64 = 1 << 32;
-const BYTE_WORK: u64 = 1 << 10;
+const CHAPTER_WORK: u64 = 1 << 31;
+const BYTE_WORK: u64 = 1 << 7;
 /// The work that painting a page may take.
-const PAINT_WORK: u64 = 1 << 32;
+const PAINT_WORK: u64 = 1 << 31;
 /// How many chapters are kept laid out: the one that is shown, and the one that was asked about besides.
 const KEPT: usize = 2;
 /// The most pixels of a picture of a page, as for PDF.
@@ -55,6 +55,10 @@ pub enum Trouble {
 }
 
 /// What there is to say about a page that is shown.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a thing of its own, and any may go with any"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Features {
     /// A picture is missing, broken, or of a kind that is not shown.
@@ -63,6 +67,10 @@ pub struct Features {
     pub is_cut: bool,
     /// Formulas are written in a row.
     pub has_formulas: bool,
+    /// Letters that no font has are shown as empty boxes.
+    pub lacks_letters: bool,
+    /// It is the first page of a book that the file has in other versions too.
+    pub has_others: bool,
 }
 
 /// The part of a page that is asked for, in pixels of the device.
@@ -264,7 +272,8 @@ impl<'b> Reader<'b> {
         }
     }
 
-    /// Where a page begins, whatever its size: the byte of the chapter's text that its first letter is, or the last before it if it has none.
+    /// Where a page begins, whatever the size of its letters: how many bytes of the chapter's text and how many of its pictures stand before the first
+    /// letter or picture on it.
     ///
     /// # Errors
     /// Why the chapter cannot be read.
@@ -272,19 +281,19 @@ impl<'b> Reader<'b> {
         self.with(chapter, false, |laid| {
             let number = usize::try_from(page).map_err(|_e| Trouble::NoSuchPage)?;
             let page = laid.pages.get(number).ok_or(Trouble::NoSuchPage)?;
-            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow));
+            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow, &laid.boxes));
             Ok(tops.first_from(page.from))
         })
     }
 
-    /// The page of a chapter on which the letter at this byte of its text is.
+    /// The page of a chapter on which the letter or the picture is that [`Reader::begins`] told.
     ///
     /// # Errors
     /// Why the chapter cannot be read.
-    pub fn page_with(&self, chapter: usize, byte: u32) -> Result<u32, Trouble> {
+    pub fn page_with(&self, chapter: usize, spot: u32) -> Result<u32, Trouble> {
         self.with(chapter, false, |laid| {
-            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow));
-            Ok(tops.line_with(byte).map_or(0, |top| laid.page_at(top)))
+            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow, &laid.boxes));
+            Ok(tops.top_of(spot).map_or(0, |top| laid.page_at(top)))
         })
     }
 
@@ -384,24 +393,45 @@ impl<'b> Reader<'b> {
         let pictures =
             Named::find(at, &tree, (&styled, &boxes), &mut known, meter).map_err(trouble)?;
         let places = Places::find(&tree, &boxes, meter).map_err(trouble)?;
-        let is_cut = tree.cut().is_some();
+        let is_cut = tree.cut().is_some() || tree.lacks();
         let natural = |picture: &Picture| {
             let (width, height) = pictures.size(picture)?;
             Some((Px::new(width.into()), Px::new(height.into())))
         };
         let room = Room { width, height, is_held: !is_fixed };
         let flow = Flow::new((&boxes, &styled), &files, &natural, room, meter).map_err(trouble)?;
-        let cuts = Cuts::new(&flow, (&boxes, &styled), height, meter).map_err(trouble)?;
-        let (mut pages, is_all) =
+        // (A fixed page shows what is on it, and was made so.)
+        let margin = f64::from(sheet.margin) / sheet.zoom;
+        let paper = if is_fixed {
+            (Px::new(-Px::MOST.pixels()), Px::MOST)
+        } else {
+            (Px::new(-margin), Px::new(width.pixels() + margin))
+        };
+        let cuts = Cuts::new(&flow, (&boxes, &styled), (height, paper), meter).map_err(trouble)?;
+        let (mut pages, _) =
             if is_fixed { (Vec::new(), true) } else { cuts.pages(meter).map_err(trouble)? };
         if is_fixed {
             // All of it, wherever it has its place; what is beside the paper is not seen.
-            pages.push(Page { from: 0, to: FAR_DOWN, after: 0, head: None });
+            pages.push(Page {
+                from: 0,
+                to: FAR_DOWN,
+                after: 0,
+                head: None,
+                is_last: true,
+                lacks: false,
+            });
         } else if pages.is_empty() {
             // One with nothing in it is an empty page: it has its place in the book.
-            pages.push(Page { from: 0, to: height.parts().into(), after: 0, head: None });
+            pages.push(Page {
+                from: 0,
+                to: height.parts().into(),
+                after: 0,
+                head: None,
+                is_last: false,
+                lacks: false,
+            });
         }
-        let is_cut = is_cut || !is_all;
+        let is_cut = is_cut || flow.is_cut();
         let outlines = Outlines::default();
         Ok(Laid {
             sheet,
@@ -431,7 +461,8 @@ impl<'b> Reader<'b> {
             let look = Look { scale: POINT * laid.sheet.zoom, left: margin, top: margin };
             let mut painter = Painter::new(&laid.flow, &laid.boxes, &laid.styled, &laid.files);
             let mut budget = Budget::new(PAINT_WORK);
-            let mut saying = Saying::new(&mut painter, &laid.places, &mut budget);
+            let mut saying =
+                Saying::new(&mut painter, &laid.places, &mut budget, laid.sheet.points());
             for (window, top, _) in Window::of(page, look) {
                 // (The head of a table that is shown again is no text of this page.)
                 if !window.is_head {
@@ -477,7 +508,7 @@ impl<'b> Reader<'b> {
             return Ok((0, 0.0));
         }
         let found = self.with(chapter, false, |laid| {
-            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow));
+            let tops = laid.tops.get_or_insert_with(|| Tops::find(&laid.flow, &laid.boxes));
             let Some(top) = tops.of(&laid.places, name) else { return Ok((0, 0.0)) };
             let number = laid.page_at(top);
             let from = usize::try_from(number).ok().and_then(|number| laid.pages.get(number));
@@ -543,6 +574,7 @@ impl<'b> Reader<'b> {
                 .dark(is_dark);
             let mut budget = Budget::new(PAINT_WORK);
             let done = painter.page(page, look, &mut pixmap, &mut pictures, &mut budget);
+            let lacks_letters = painter.lacks_letters;
             laid.outlines = painter.into_outlines();
             if pictures.is_out_of_memory {
                 return Err(Trouble::OutOfMemory);
@@ -550,10 +582,13 @@ impl<'b> Reader<'b> {
             done.map_err(|_e| Trouble::Unreadable)?;
             let features = Features {
                 has_lost_pictures: pictures.is_missing,
-                is_cut: laid.is_cut,
+                is_cut: laid.is_cut || page.lacks,
                 has_formulas: laid.boxes.has_formulas(),
+                lacks_letters,
+                has_others: (chapter, number) == (0, 0) && self.book.has_others(),
             };
-            let work = PAINT_WORK.saturating_sub(budget.remaining());
+            let work =
+                PAINT_WORK.saturating_sub(budget.remaining()).saturating_add(pictures.work());
             Ok(Rendered { pixmap, features, work })
         })
     }

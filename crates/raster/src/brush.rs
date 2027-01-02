@@ -511,6 +511,8 @@ pub struct Picture {
     data: Vec<u8>,
     /// Itself at half its size, once that was needed.
     smaller: Option<Box<Self>>,
+    /// That one was made for another page, and is paid for again when this one needs it.
+    owes: bool,
 }
 
 /// `value` of 255 parts of `opacity`, rounded.
@@ -579,7 +581,7 @@ impl Picture {
     fn ready(width: u32, height: u32, samples: Samples, data: Vec<u8>) -> Option<Self> {
         let count = usize::try_from(width).ok()?.checked_mul(usize::try_from(height).ok()?)?;
         let is_all = count > 0 && count.checked_mul(samples.count())? == data.len();
-        is_all.then_some(Self { width, height, samples, data, smaller: None })
+        is_all.then_some(Self { width, height, samples, data, smaller: None, owes: false })
     }
 
     /// What was painted on a pixmap; `None` if there is no memory for it.
@@ -605,6 +607,15 @@ impl Picture {
     #[must_use]
     pub fn has_opacity(&self) -> bool {
         matches!(self.samples, Samples::GreyAlpha | Samples::Rgba)
+    }
+
+    /// Has its smaller copies paid for again when they are needed next: so that what a page costs does not hang on the pages before it.
+    pub fn owe(&mut self) {
+        let mut level = Some(self);
+        while let Some(picture) = level {
+            picture.owes = picture.smaller.is_some();
+            level = picture.smaller.as_deref_mut();
+        }
     }
 
     /// The bytes it takes, with its smaller copies.
@@ -661,6 +672,8 @@ impl Picture {
             if level.smaller.is_none() {
                 budget.spend_usize(level.data.len().saturating_mul(HALVE_COST))?;
                 level.smaller = Some(Box::new(level.halved().ok_or(Exhausted)?));
+            } else if std::mem::take(&mut level.owes) {
+                budget.spend_usize(level.data.len().saturating_mul(HALVE_COST))?;
             }
             let Some(next) = level.smaller.as_deref_mut() else { break };
             level = next;

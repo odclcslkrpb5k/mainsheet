@@ -388,3 +388,44 @@ fn contents_have_an_end() {
     let error = open.headings(&mut meter).unwrap_err();
     assert_eq!(error, Error::Limit("the number of headings"));
 }
+
+/// Only what stands in the one order of reading is in it.
+#[test]
+fn the_order_of_reading_is_where_it_belongs() {
+    let items = item("one", "text/one.xhtml", "") + &item("png", "images/a.png", "");
+    let plain = "<spine><itemref idref='one'/></spine>";
+    let of = |metadata: &str, more: &str, spine: &str| {
+        chapters(&with_package(&package(metadata, &(items.clone() + more), spine)))
+    };
+    let wanted = of("", "", plain);
+    assert_eq!(wanted.len(), 1);
+    assert_eq!(of("<meta property='x'><itemref idref='png'/></meta>", "", plain), wanted);
+    let foreign = "<x:y xmlns:x='urn:x'><itemref idref='png'/></x:y><spine><x:y xmlns:x='urn:x'><itemref idref='png'/></x:y><itemref idref='one'/></spine>";
+    assert_eq!(of("", "", foreign), wanted);
+    let two = package("", &items, &(plain.to_owned() + plain));
+    assert!(matches!(error(&with_package(&two)), Error::Refused(_)));
+    // One part may be listed twice, but not as two things.
+    assert_eq!(of("", &item("again", "text/one.xhtml", ""), plain), wanted);
+    let both = item("again", "text/one.xhtml", "").replace("application/xhtml+xml", "font/otf");
+    let both = package("", &(items.clone() + &both), plain);
+    assert!(matches!(error(&with_package(&both)), Error::Refused(_)));
+    // Older names of chapters; one that has something else for who cannot show it is no chapter by such a name.
+    for name in ["text/html", "text/x-oeb1-document", "application/xml"] {
+        let old = items.replace("application/xhtml+xml", name);
+        assert_eq!(chapters(&with_package(&package("", &old, plain))), wanted, "{name}");
+        let other = old.replacen("media-type", "fallback='png' media-type", 1);
+        assert_ne!(chapters(&with_package(&package("", &other, plain))), wanted, "{name}");
+    }
+}
+
+/// Each piece of data says itself how it is encrypted: one that does not say it is not as the one before it.
+#[test]
+fn nothing_is_encrypted_as_something_else_is() {
+    let mut parts = locked(IDPF, "OEBPS/a.otf");
+    let list = &mut parts.last_mut().unwrap().1;
+    // (Of a file that the package does not name nobody knows that it is no font.)
+    let more = "<e:EncryptedData><e:CipherData><e:CipherReference URI=\"OEBPS/other\"/></e:CipherData></e:EncryptedData></encryption>";
+    *list = String::from_utf8(list.clone()).unwrap().replace("</encryption>", more).into();
+    parts.push(("OEBPS/other".into(), b"x".to_vec()));
+    assert_eq!(error(&parts), Error::Locked);
+}

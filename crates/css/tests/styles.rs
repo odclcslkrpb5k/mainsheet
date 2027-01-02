@@ -5,7 +5,7 @@
 use mainsheet_css::{
     Align, Base, BorderStyle, Colour, Content, ContentPart, Display, Element, Em, Error, Family,
     Float, FontFace, LineHeight, ListStyle, Meter, PageBreak, Paint, Place, Pseudo, Px, Quotes,
-    Rules, Set, Sheet, Size, Style, Styler, Turn, Walk, Wide,
+    Rules, Set, Sheet, Size, Style, Styler, Walk, Wide,
 };
 
 /// Letters of 16 pixels, on a page of four and a half inches by seven and a half.
@@ -180,7 +180,8 @@ fn lengths_go_by_what_they_say() {
         ("+.5px", 0.5),
         ("1e2px", 100.0),
         ("1e30px", 1e6),
-        ("1e999px", 0.0),
+        // (Larger than any number is as large as may be, and not nothing.)
+        ("1e999px", 1e6),
     ] {
         // (To the next part of a pixel towards nothing, as browsers do.)
         assert_eq!(of(length), Size::Fixed(Px::cut(pixels)), "{length}");
@@ -340,19 +341,20 @@ fn what_stands_before_and_behind() {
 #[test]
 fn turns_in_the_plane() {
     let of = |turn: &str| own(&format!("transform:{turn}")).transform;
-    assert_eq!(
-        *of("translate(1em, 50%) scale(2)"),
-        [Turn::Move(px(16.0), Size::Percent(50.0)), Turn::Matrix([2.0, 0.0, 0.0, 2.0, 0.0, 0.0])]
-    );
-    assert_eq!(*of("matrix(1,2,3,4,5,6)"), [Turn::Matrix([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])]);
-    let Some(Turn::Matrix([a, b, c, d, ..])) = of("rotate(90deg)").first().copied() else {
-        panic!("a turn")
-    };
+    // However many steps there are, it is one matrix, and what of the box's own size is added.
+    let moved = of("translate(1em, 50%) scale(2)").unwrap();
+    assert_eq!(moved.matrix, [2.0, 0.0, 0.0, 2.0, 16.0, 0.0]);
+    assert_eq!((moved.of_width, moved.of_height), ((0.0, 0.0), (0.0, 0.5)));
+    // The last step comes first: what it moves is made larger by those before it.
+    let moved = of("scale(2) translate(10px, 50%) matrix(1, 0, 0, 1, 3, 0)").unwrap();
+    assert_eq!((moved.matrix, moved.of_height), ([2.0, 0.0, 0.0, 2.0, 26.0, 0.0], (0.0, 1.0)));
+    assert_eq!(of("matrix(1,2,3,4,5,6)").unwrap().matrix, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    let [a, b, c, d, ..] = of("rotate(90deg)").unwrap().matrix;
     assert!(a.abs() < 1e-9 && (b - 1.0).abs() < 1e-9 && (c + 1.0).abs() < 1e-9 && d.abs() < 1e-9);
     for none in
         ["none", "rotate3d(1,1,1,1deg)", "rotate(1)", "matrix(1,2)", "scale(1", "translate()"]
     {
-        assert_eq!(of(none).len(), usize::from(none == "scale(1"), "{none}");
+        assert_eq!(of(none).is_some(), none == "scale(1", "{none}");
     }
 }
 
@@ -370,7 +372,8 @@ fn fonts_of_the_book() {
     assert_eq!((&*font.family, font.weight, font.is_italic), ("My Font", 700..=700, true));
     let files: Vec<_> = font.files.iter().map(|file| (file.sheet, &*file.text)).collect();
     assert_eq!(files, [(3, "a.woff2"), (3, "b.otf")]);
-    assert_eq!(font.characters, [0x26..=0x26, 0..=0x7F, 0x400..=0x4FF]);
+    // In order, and what is within another is one with it.
+    assert_eq!(font.characters, [0..=0x7F, 0x400..=0x4FF]);
     assert_eq!(read("font-family:A;src:url(a);font-weight:100 900").unwrap().weight, 100..=900);
     assert_eq!((read("src:url(a)"), read("font-family:A;src:local(A)")), (None, None));
 }
@@ -506,4 +509,25 @@ fn all_work_is_paid_for() {
     styler.style(styler.first(), sets(100), &mut meter).unwrap();
     assert!(meter.used() > 1_000, "each declaration has its price");
     assert_eq!(styler.style(styler.first(), sets(10_000), &mut meter), Err(Error::WorkLimit));
+}
+
+/// What a book says last of `display` counts, and is shown: words for layouts that we do not have too.
+#[test]
+fn words_for_other_layouts_hide_nothing() {
+    for (word, wanted) in [
+        ("flex", Display::Block),
+        ("grid", Display::Block),
+        ("-webkit-box", Display::Block),
+        ("flow", Display::Block),
+        ("inline-flex", Display::InlineBlock),
+        ("contents", Display::Inline),
+        ("ruby", Display::Inline),
+        ("revert", Display::Inline),
+        ("block flow", Display::Block),
+        ("inline grid", Display::InlineBlock),
+        ("block block", Display::None),
+        ("other", Display::None),
+    ] {
+        assert_eq!(own(&format!("display:none;display:{word}")).display, wanted, "{word}");
+    }
 }

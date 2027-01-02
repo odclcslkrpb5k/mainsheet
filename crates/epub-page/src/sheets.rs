@@ -1,8 +1,8 @@
 //! The style sheets of a chapter, in the order in which they count.
 
 use crate::{Error, push};
-use mainsheet_css::{FontFace, Meter, Px, Rules, Sheet, is_for_page};
-use mainsheet_epub_syntax::{Book, Kind, Node, PartId, Tree};
+use mainsheet_css::{FontFace, MAX_SELECTORS, Meter, Px, Rules, Sheet, is_for_page};
+use mainsheet_epub_syntax::{Book, Kind, Language, Node, PartId, Tree};
 use std::collections::BTreeMap;
 
 /// How often a sheet may be named, by the chapter and by sheets. The most seen is 4.
@@ -33,6 +33,10 @@ struct Search<'b, 'a> {
     order: Vec<Found>,
     named: usize,
     bytes: usize,
+    /// Of the sheets that were read.
+    selectors: usize,
+    /// The title of the first that has one: of those with titles only its set counts (HTML §4.2.4, CSSOM §6.2).
+    set: Option<String>,
 }
 
 /// All sheets of a chapter, behind the rules that count without any.
@@ -52,6 +56,8 @@ pub(crate) fn sheets(
         order: Vec::new(),
         named: 0,
         bytes: 0,
+        selectors: 0,
+        set: None,
     };
     search.chapter(tree, meter)?;
     let Search { mut read, mut order, .. } = search;
@@ -85,12 +91,35 @@ impl Search<'_, '_> {
     /// Those that the chapter names or has, in its order.
     fn chapter(&mut self, tree: &Tree, meter: &mut Meter) -> Result<(), Error> {
         for node in tree.nodes() {
-            let Some(Node::Element(_, name)) = tree.get(node) else { continue };
+            let Some(Node::Element(Language::Xhtml | Language::Svg, name)) = tree.get(node) else {
+                continue;
+            };
             let said = |name: &str| tree.attribute(node, name).unwrap_or_default();
             if !matches!(name, "link" | "style") || !is_for_page(said("media"), self.page) {
                 continue;
             }
-            if name == "style" {
+            // One that says it is of another language is none.
+            let kind = said("type").trim();
+            let kind = kind.split_once(';').map_or(kind, |(kind, _)| kind.trim());
+            if !kind.is_empty() && !kind.eq_ignore_ascii_case("text/css") {
+                continue;
+            }
+            let has = |word: &str| {
+                said("rel").split_ascii_whitespace().any(|rel| rel.eq_ignore_ascii_case(word))
+            };
+            let is_link = name == "link";
+            if is_link
+                && (!has("stylesheet")
+                    || has("alternate")
+                    || tree.attribute(node, "disabled").is_some())
+            {
+                continue;
+            }
+            let title = said("title");
+            if !title.is_empty() && self.set.get_or_insert_with(|| title.to_owned()) != title {
+                continue;
+            }
+            if !is_link {
                 let mut text = String::new();
                 for child in tree.children(node) {
                     if let Some(Node::Text(part)) = tree.get(child) {
@@ -100,16 +129,12 @@ impl Search<'_, '_> {
                 }
                 self.count(text.len())?;
                 let sheet = Sheet::read(&text, self.page, meter)?;
+                self.has(&sheet)?;
                 self.imports(self.chapter, &sheet, &mut Vec::new(), meter)?;
                 push(&mut self.order, Found::Text(sheet))?;
                 continue;
             }
-            let has = |word: &str| {
-                said("rel").split_ascii_whitespace().any(|rel| rel.eq_ignore_ascii_case(word))
-            };
-            if has("stylesheet") && !has("alternate") {
-                self.part(self.chapter, said("href"), &mut Vec::new(), meter)?;
-            }
+            self.part(self.chapter, said("href"), &mut Vec::new(), meter)?;
         }
         Ok(())
     }
@@ -123,6 +148,15 @@ impl Search<'_, '_> {
         }
         if self.bytes > MAX_BYTES {
             return Err(Error::Limit("the size of all style sheets"));
+        }
+        Ok(())
+    }
+
+    /// Counts the selectors of a sheet while there are few sheets in memory: one byte of text takes some hundred as a selector.
+    fn has(&mut self, sheet: &Sheet) -> Result<(), Error> {
+        self.selectors = self.selectors.saturating_add(sheet.selectors());
+        if self.selectors > MAX_SELECTORS {
+            return Err(Error::Limit("the selectors of all style sheets"));
         }
         Ok(())
     }
@@ -154,7 +188,9 @@ impl Search<'_, '_> {
             if self.bytes > MAX_BYTES {
                 return Err(Error::Limit("the size of all style sheets"));
             }
-            Sheet::read(&String::from_utf8_lossy(&data), self.page, meter)?
+            let sheet = Sheet::read(&String::from_utf8_lossy(&data), self.page, meter)?;
+            self.has(&sheet)?;
+            sheet
         };
         push(open, part)?;
         self.imports(part, &sheet, open, meter)?;

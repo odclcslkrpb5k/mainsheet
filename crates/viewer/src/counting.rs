@@ -25,11 +25,11 @@ pub(crate) struct Counting {
 }
 
 impl Counting {
-    /// Of a document whose first chapter has so many pages.
-    pub(crate) fn new(pages: u32) -> Self {
+    /// Of a document of which nothing is counted yet.
+    pub(crate) fn new() -> Self {
         Self {
-            chapters: vec![pages],
-            pages,
+            chapters: Vec::new(),
+            pages: 0,
             due: None,
             is_done: false,
             is_retried: false,
@@ -37,18 +37,8 @@ impl Counting {
         }
     }
 
-    /// Of one whose first chapter is counted; `is_last` if there is no other.
-    pub(crate) fn begun(pages: u32, is_last: bool) -> Self {
-        Self { is_done: is_last, ..Self::new(pages) }
-    }
-
     pub(crate) fn pages(&self) -> u32 {
         self.pages
-    }
-
-    /// The pages of the first chapter.
-    pub(crate) fn first(&self) -> u32 {
-        self.chapters.first().copied().unwrap_or(0)
     }
 
     pub(crate) fn is_growing(&self) -> bool {
@@ -124,11 +114,9 @@ impl Counting {
         self.trouble = trouble;
     }
 
-    /// What a helper that takes over is to know, and the number of the last chapter that each tells of. (The first it has counted
-    /// itself.)
+    /// What a helper that takes over is to know, and the number of the last chapter that each tells of.
     pub(crate) fn known(&self) -> Vec<(Request, u32)> {
-        let rest = self.chapters.get(1..).unwrap_or_default();
-        let firsts = (1u32..).step_by(KNOWN);
+        let firsts = (0u32..).step_by(KNOWN);
         let tell = |(chapters, first): (&[u32], u32)| {
             let mut pages = [0; KNOWN];
             for (slot, said) in pages.iter_mut().zip(chapters) {
@@ -138,7 +126,7 @@ impl Counting {
             let last = first.saturating_add(count).saturating_sub(1);
             (Request::Known { first, pages }, last)
         };
-        rest.chunks(KNOWN).zip(firsts).map(tell).collect()
+        self.chapters.chunks(KNOWN).zip(firsts).map(tell).collect()
     }
 
     /// Takes the answer to what was told last: whether there are chapters behind that.

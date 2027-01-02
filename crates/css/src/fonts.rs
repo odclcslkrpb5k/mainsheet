@@ -16,7 +16,7 @@ pub struct FontFace {
     pub is_italic: bool,
     /// The first that can be read is the one.
     pub files: Vec<Address>,
-    /// The characters it is for; if there are none, for all it has.
+    /// The characters it is for, in order; if there are none, for all it has.
     pub characters: Vec<RangeInclusive<u32>>,
 }
 
@@ -34,7 +34,7 @@ impl FontFace {
             characters: Vec::new(),
         };
         for Declaration { name, value, .. } in declarations {
-            let Some(tokens) = words(value)? else { continue };
+            let tokens = words(value)?;
             let mut words = Words::new(&tokens, sheet);
             match name.as_str() {
                 "font-family" => font.family = family(&tokens),
@@ -107,5 +107,17 @@ fn characters(text: &str) -> Result<Vec<RangeInclusive<u32>>, Error> {
             push(&mut ranges, first..=last)?;
         }
     }
-    Ok(ranges)
+    // In order, and none within another or beside it: so one look by halves tells whether a character is in any.
+    ranges.retain(|range: &RangeInclusive<u32>| !range.is_empty());
+    ranges.sort_unstable_by_key(|range| *range.start());
+    let mut joined: Vec<RangeInclusive<u32>> = Vec::new();
+    for range in ranges {
+        match joined.last_mut() {
+            Some(last) if *range.start() <= last.end().saturating_add(1) => {
+                *last = *last.start()..=*last.end().max(range.end());
+            }
+            _ => push(&mut joined, range)?,
+        }
+    }
+    Ok(joined)
 }

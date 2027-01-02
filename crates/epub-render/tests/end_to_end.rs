@@ -184,3 +184,43 @@ fn dark_pages_stay_dark_with_another_helper() {
     assert_eq!(first[..3], [26; 3]);
     assert_eq!(second, first);
 }
+
+/// A chapter that cannot be laid out costs one page, and the first is no other than those behind it.
+#[test]
+fn a_first_chapter_that_cannot_be_read_costs_one_page() {
+    // More text that styles add than any chapter may have.
+    let long = "a".repeat(1000);
+    let bad = format!("<style>i:before{{content:'{long}'}}</style>{}", "<i/>".repeat(1100));
+    let found = lines(&of_chapters(&[&bad, "<p>a</p>", "<p>b</p>"]));
+    assert_eq!(
+        found,
+        [
+            "open: 3 pages",
+            "page 1: failed unreadable",
+            "page 2: ok 576x864",
+            "page 3: ok 576x864",
+            "summary: 2 ok, 1 failed, 0 poisoned, 0 not checked, 0 respawns",
+        ]
+    );
+}
+
+#[test]
+fn what_else_there_is_to_say_is_said() {
+    // Tamil, which none of our fonts has.
+    let found = lines(&of_chapters(&["<p>\u{B95}</p>", "<p>a</p>"]));
+    assert_eq!(found.get(1).unwrap(), "page 1: ok 576x864 [letters-missing]");
+    assert_eq!(found.get(2).unwrap(), "page 2: ok 576x864");
+    // A space of a width that no font has is a space.
+    let found = lines(&of_chapters(&["<p>a\u{205F}b\u{2028}c</p>"]));
+    assert_eq!(found.get(1).unwrap(), "page 1: ok 576x864");
+    let all = package("", &item("c", "c.xhtml", ""), "<spine><itemref idref='c'/></spine>");
+    let chapter = "<html xmlns='http://www.w3.org/1999/xhtml'><head/><body><p>a</p></body></html>";
+    let two = container(&(root(PACKAGE) + &root("OEBPS/other.opf")));
+    let parts: Parts = vec![
+        (CONTAINER.into(), two.into()),
+        (PACKAGE.into(), all.into()),
+        ("OEBPS/other.opf".into(), "x".into()),
+        ("OEBPS/c.xhtml".into(), chapter.into()),
+    ];
+    assert_eq!(lines(&book(&parts)).get(1).unwrap(), "page 1: ok 576x864 [other-versions]");
+}

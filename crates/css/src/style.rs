@@ -11,6 +11,9 @@ const X_HEIGHT: f64 = 0.459;
 /// Units of work for a style, and for each declaration that makes it.
 const STYLE_WORK: u64 = 200;
 const SET_WORK: u64 = 20;
+/// For one that sets every property, twice; and for a step of a transform.
+const ALL_WORK: u64 = 900;
+const TURN_WORK: u64 = 10;
 
 /// What lengths go by that are not the element's own.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,21 +224,68 @@ impl Specified for BackgroundSize<Written> {
     }
 }
 
-/// A step of a transform, in the plane.
+/// A step of a transform, in the plane, as it is written.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Turn<S> {
-    Move(S, S),
+pub enum Turn {
+    Move(Written, Written),
     Matrix([f64; 6]),
 }
 
-impl Specified for Rc<[Turn<Written>]> {
-    type Computed = Rc<[Turn<Size>]>;
-    fn compute(&self, around: &Around<'_>) -> Rc<[Turn<Size>]> {
-        let one = |turn: &Turn<Written>| match turn {
-            Turn::Move(x, y) => Turn::Move(x.compute(around), y.compute(around)),
-            Turn::Matrix(matrix) => Turn::Matrix(*matrix),
+/// All steps of a transform together, however many there are: a point of a box goes through `matrix`, and is moved by so much of the box's width
+/// and so much of its height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turned {
+    pub matrix: [f64; 6],
+    pub of_width: (f64, f64),
+    pub of_height: (f64, f64),
+}
+
+impl Turned {
+    /// Where nothing is done.
+    pub const STILL: Self = Self {
+        matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        of_width: (0.0, 0.0),
+        of_height: (0.0, 0.0),
+    };
+
+    /// This one behind another step, which is done first.
+    fn then(self, turn: &Turn, around: &Around<'_>) -> Self {
+        let [x_to_x, x_to_y, y_to_x, y_to_y, right, below] = self.matrix;
+        let through = |x: f64, y: f64| (x_to_x * x + y_to_x * y, x_to_y * x + y_to_y * y);
+        let sum = |one: (f64, f64), other: (f64, f64)| (one.0 + other.0, one.1 + other.1);
+        let whole = |across: (f64, f64), down: (f64, f64), by: (f64, f64)| {
+            let (right, below) = sum((right, below), by);
+            [across.0, across.1, down.0, down.1, right, below]
         };
-        self.iter().map(one).collect()
+        match turn {
+            Turn::Move(x, y) => {
+                // A part of the box, and a length.
+                let parts = |size: Size| match size {
+                    Size::Auto => (0.0, 0.0),
+                    Size::Fixed(px) => (0.0, px.pixels()),
+                    Size::Percent(percent) => (percent / 100.0, 0.0),
+                };
+                let ((wide, x), (high, y)) = (parts(x.compute(around)), parts(y.compute(around)));
+                Self {
+                    matrix: whole((x_to_x, x_to_y), (y_to_x, y_to_y), through(x, y)),
+                    of_width: sum(self.of_width, through(wide, 0.0)),
+                    of_height: sum(self.of_height, through(0.0, high)),
+                }
+            }
+            Turn::Matrix(own) => {
+                let [xx, xy, yx, yy, moved_x, moved_y] = *own;
+                let by = through(moved_x, moved_y);
+                Self { matrix: whole(through(xx, xy), through(yx, yy), by), ..self }
+            }
+        }
+    }
+}
+
+impl Specified for Rc<[Turn]> {
+    type Computed = Option<Turned>;
+    fn compute(&self, around: &Around<'_>) -> Option<Turned> {
+        let all = self.iter().fold(Turned::STILL, |all, turn| all.then(turn, around));
+        (!self.is_empty()).then_some(all)
     }
 }
 
@@ -524,7 +574,7 @@ properties! {
     own Bottom bottom: Written = Size::Auto;
     own Left left: Written = Size::Auto;
     own ZIndex z_index: Option<i32> = None;
-    own Transform transform: Rc<[Turn<Written>]> = Rc::from([]);
+    own Transform transform: Rc<[Turn]> = None;
     own TransformOrigin transform_origin: (Written, Written) = (Size::Percent(50.0), Size::Percent(50.0));
     own FixedTable is_fixed_table: bool = false;
     own Content content: Content = Content::None;
@@ -573,7 +623,17 @@ impl Styler {
         sets: impl Iterator<Item = &'d Set> + Clone,
         meter: &mut Meter,
     ) -> Result<Style, Error> {
-        spend(meter, units(sets.clone().count(), SET_WORK).saturating_add(STYLE_WORK))?;
+        spend(meter, STYLE_WORK)?;
+        for set in sets.clone() {
+            let more = if let Set::Transform(turns) = set {
+                units(turns.len(), TURN_WORK)
+            } else if matches!(set, Set::All(_)) {
+                ALL_WORK
+            } else {
+                0
+            };
+            spend(meter, more.saturating_add(SET_WORK))?;
+        }
         let mut style = parent.within(&self.first);
         // First the size of the letters, which others go by; its own `em` is the parent's.
         let mut around =

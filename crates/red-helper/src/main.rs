@@ -199,14 +199,14 @@ fn main() {
         }
         _ => {
             let grows = mode.starts_with("counts");
-            let pages = if grows { CHAPTER_PAGES } else { pages };
+            let pages = if grows { CHAPTERS } else { pages };
             let letters = mode == "counts";
             send(&Reply::Opened { pages, repaired: false, encrypted: false, grows, letters });
         }
     }
     let mut selection = 0;
     // Of the `counts` modes: the pages that this helper was asked to count, or was told of.
-    let mut numbered = CHAPTER_PAGES;
+    let mut numbered = 0;
     while let Some(frame) = read_frame() {
         let request = match Request::decode(&frame) {
             Ok(Request::Quit) | Err(_) => sys::exit(0),
@@ -240,8 +240,7 @@ fn main() {
                 send(&Reply::PageIs { page: chapter * CHAPTER_PAGES });
             }
             Request::Letters { .. } => {
-                numbered = CHAPTER_PAGES;
-                send(&counted(0));
+                numbered = 0;
             }
             Request::Geometry { page } => match mode.as_str() {
                 "geometry-wrong-page" => {

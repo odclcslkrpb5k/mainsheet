@@ -53,6 +53,20 @@ fn fuelled<T>(
     }
 }
 
+/// What stands for a letter that no font has: an empty box, as wide as the font would have it, in units of which `em` make the size of the letters.
+fn no_letter(advance: f64, em: f64) -> Path {
+    /// What is free on each side, how high a capital is, and how thick the line is, of an em; and how wide it is at least.
+    const FREE: f64 = 0.06;
+    const HIGH: f64 = 0.66;
+    const LINE: f64 = 0.04;
+    const LEAST: f64 = 0.25;
+    let wide = advance.max(LEAST * em) - 2.0 * FREE * em;
+    let mut path = Path::new();
+    path.rect(FREE * em, 0.0, wide, HIGH * em);
+    path.rect((FREE + LINE) * em, LINE * em, wide - 2.0 * LINE * em, (HIGH - 2.0 * LINE) * em);
+    path
+}
+
 impl Outlines {
     fn get(
         &mut self,
@@ -206,22 +220,26 @@ impl Painter<'_> {
             return Ok(());
         };
         let hand = Hand { font: stretch.font, size: stretch.size, colour: style.color };
-        let end = self.glyphs(&glyphs, &wider, hand, (x, y), place, onto)?;
+        // (Spaces of a width that the font does not know are spaces all the same.)
+        let is_blank = |c: char| c.is_whitespace() || c.is_control();
+        let blanks: Vec<bool> = text.chars().map(is_blank).collect();
+        let end = self.glyphs(&glyphs, (&wider, &blanks), hand, (x, y), place, onto)?;
         if stretch.has_hyphen && stretch.level.is_multiple_of(2) {
             let Some(face) = self.letters.fonts.face(stretch.font.font) else { return Ok(()) };
             let id = ['\u{2010}', '-'].into_iter().find_map(|c| face.glyph(c));
             let one = |id| Glyph { id, cluster: 0, advance: 0, offset: (0, 0), mark: false };
             let hyphen: Vec<Glyph> = id.map(one).into_iter().collect();
-            self.glyphs(&hyphen, &[], hand, (end, y), place, onto)?;
+            self.glyphs(&hyphen, (&[], &[]), hand, (end, y), place, onto)?;
         }
         Ok(())
     }
 
-    /// Fills glyphs, each where the one before it leaves off. Where the last one does.
+    /// Fills glyphs, each where the one before it leaves off. Where the last one does. Of each letter: what is added behind it, and whether it is a
+    /// space.
     fn glyphs(
         &mut self,
         glyphs: &[Glyph],
-        wider: &[Option<f64>],
+        (wider, blanks): (&[Option<f64>], &[bool]),
         hand: Hand,
         (mut x, y): (f64, f64),
         place: Place,
@@ -242,7 +260,17 @@ impl Painter<'_> {
             let (right, up) = (f64::from(glyph.offset.0) * unit, f64::from(glyph.offset.1) * unit);
             let at_glyph = Transform::new(unit, 0.0, unit * lean, -unit, x + right, y - up);
             let ctm = at_glyph.then(&place.to_device);
-            if let Some(path) = self.outlines.get(hand.font.font, face, glyph.id, onto.budget)?
+            // (Number 0 is what a font shows for what it has not: nothing at all, in many.)
+            if glyph.id == 0 {
+                if blanks.get(glyph.cluster) == Some(&true) {
+                    x += f64::from(glyph.advance) * unit + more;
+                    continue;
+                }
+                self.lacks_letters = true;
+                let path = no_letter(f64::from(glyph.advance), em);
+                fill(onto.pixmap, &path, &ctm, FillRule::EvenOdd, &paint, onto.budget)?;
+            } else if let Some(path) =
+                self.outlines.get(hand.font.font, face, glyph.id, onto.budget)?
                 && !path.is_empty()
             {
                 fill(onto.pixmap, &path, &ctm, FillRule::NonZero, &paint, onto.budget)?;
@@ -293,7 +321,7 @@ impl Painter<'_> {
         let space = face.glyph(' ').map_or(0.0, |space| f64::from(face.advance(space)) * unit);
         let x = if style.direction == Direction::Rtl { x + space } else { x - space - wide };
         let hand = Hand { font, size: style.font_size, colour: style.color };
-        self.glyphs(&glyphs, &[], hand, (x, y), place, onto).map(|_end| ())
+        self.glyphs(&glyphs, (&[], &[]), hand, (x, y), place, onto).map(|_end| ())
     }
 
     /// The first font of a style.

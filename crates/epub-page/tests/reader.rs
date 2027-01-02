@@ -6,7 +6,7 @@
 mod common;
 
 use common::books::{CONTAINER, PACKAGE, Parts, book, container, item, package, root};
-use mainsheet_epub_page::{Reader, Rendered, Trouble, Viewport};
+use mainsheet_epub_page::{Reader, Rendered, Target, Trouble, Viewport};
 
 /// At 96 dots to the inch a page is so many pixels.
 const PAGE: (u32, u32) = (576, 864);
@@ -360,5 +360,20 @@ fn pictures_may_stand_in_their_addresses() {
     for chapter in 3..5 {
         let seen = shown(&reader, chapter, 0);
         assert_eq!(count(&seen, RED), 0, "{chapter}");
+    }
+}
+
+/// Links as books write them: with what is no ASCII written in numbers, and with blanks around.
+#[test]
+fn links_find_places_by_names_as_addresses_write_them() {
+    let chapter = "<p><a href='#caf%C3%A9'>one</a></p><p><a href=' c1.xhtml#caf\u{e9} '>two</a></p><p style='page-break-before: always'>x</p><p id='caf\u{e9}'>there</p>";
+    let data = made(&[chapter, chapter], (1, 1));
+    let reader = Reader::open(&data).unwrap();
+    for (link, chapter) in [(0, 0), (1, 1)] {
+        let found = reader.target(0, link).unwrap();
+        assert!(
+            matches!(found, Target::Place { chapter: c, page: 1, .. } if c == chapter),
+            "{link}: {found:?}"
+        );
     }
 }

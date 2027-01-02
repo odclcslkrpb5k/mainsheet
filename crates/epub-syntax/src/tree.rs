@@ -36,6 +36,8 @@ pub enum Language {
     Xhtml,
     Svg,
     MathMl,
+    /// None that is known, in a text of XHTML: it means nothing by itself, and what is in it is shown, as in browsers.
+    Other,
 }
 
 /// A node of a [`Tree`].
@@ -84,6 +86,8 @@ pub struct Tree {
     sorted: Vec<u16>,
     text: String,
     cut: Option<Cut>,
+    /// Something in it was too long to be taken, and may have hidden or shown something.
+    lacks: bool,
 }
 
 /// Where a chapter ended before its end.
@@ -292,9 +296,17 @@ impl Tree {
             Namespace::Uri(XHTML) => Language::Xhtml,
             Namespace::Uri(SVG) => Language::Svg,
             Namespace::Uri(MATHML) => Language::MathMl,
-            Namespace::Uri(_) | Namespace::None | Namespace::Undeclared => return Ok(None),
+            // The cases of a choice, and what starts films.
+            Namespace::Uri(OPS) => return Ok(None),
+            Namespace::Uri(_) | Namespace::None | Namespace::Undeclared => {
+                let parent = parent.and_then(|parent| self.get(parent));
+                if !matches!(parent, Some(Node::Element(Language::Xhtml | Language::Other, _))) {
+                    return Ok(None);
+                }
+                Language::Other
+            }
         };
-        if is_passed_over(name.local) {
+        if language != Language::Other && is_passed_over(name.local) {
             return Ok(None);
         }
         let first = self.attributes.len();
@@ -310,7 +322,11 @@ impl Tree {
                 Namespace::Uri(_) | Namespace::Undeclared => continue,
             };
             // Those that begin with `on` are scripts.
-            if attribute.value.len() > MAX_VALUE || name.starts_with("on") {
+            if name.starts_with("on") {
+                continue;
+            }
+            if attribute.value.len() > MAX_VALUE {
+                self.lacks = true;
                 continue;
             }
             let said = (self.name(name)?, self.copy(attribute.value)?);
@@ -502,6 +518,12 @@ impl Tree {
     #[must_use]
     pub fn count(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Whether something was left out that was too long.
+    #[must_use]
+    pub fn lacks(&self) -> bool {
+        self.lacks
     }
 
     /// Where the chapter ended, if not at its end.

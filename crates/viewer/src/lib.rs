@@ -48,6 +48,8 @@ mod runner;
 mod trail;
 mod view;
 
+use std::ffi::OsString;
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -279,32 +281,41 @@ struct Args {
     page: Option<u32>,
     size: Option<u32>,
     format: Option<render::ImageFormat>,
-    output: Option<String>,
+    output: Option<OsString>,
 }
 
-fn parse(args: &[String]) -> Option<Args> {
+fn parse(args: &[OsString]) -> Option<Args> {
     let mut parsed = Args::default();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        match arg.as_str() {
+        // (A name of a file need not be a text; all else is one.)
+        match arg.to_str().unwrap_or_default() {
             "--check" => parsed.check = true,
             "--trace" => parsed.trace = true,
             "--exit-after-first-frame" => parsed.exit_after_first_frame = true,
             "--stdin" => parsed.stdin = true,
-            "--name" => parsed.name = Some(rest.next()?.clone()),
+            "--name" => parsed.name = Some(rest.next()?.to_string_lossy().into_owned()),
             "--helper" => parsed.helper = Some(PathBuf::from(rest.next()?)),
             "--dpi" => {
-                parsed.dpi = Some(rest.next()?.parse().ok().filter(|d| (1..=9600).contains(d))?);
+                parsed.dpi =
+                    Some(rest.next()?.to_str()?.parse().ok().filter(|d| (1..=9600).contains(d))?);
             }
             "--render" => parsed.render = true,
-            "--page" => parsed.page = Some(rest.next()?.parse().ok().filter(|p| *p >= 1)?),
+            "--page" => {
+                let page = rest.next()?.to_str()?.parse().ok().filter(|p| *p >= 1)?;
+                parsed.page = Some(page);
+            }
             "--size" => {
-                let size =
-                    rest.next()?.parse().ok().filter(|s| (1..=FRAMEBUFFER_SIDE).contains(s))?;
+                let size = rest
+                    .next()?
+                    .to_str()?
+                    .parse()
+                    .ok()
+                    .filter(|s| (1..=FRAMEBUFFER_SIDE).contains(s))?;
                 parsed.size = Some(size);
             }
             "--format" => {
-                parsed.format = Some(match rest.next()?.as_str() {
+                parsed.format = Some(match rest.next()?.to_str()? {
                     "png" => render::ImageFormat::Png,
                     "ppm" => render::ImageFormat::Ppm,
                     _ => return None,
@@ -315,9 +326,9 @@ fn parse(args: &[String]) -> Option<Args> {
                 parsed.file = Some(PathBuf::from(rest.next()?));
                 break;
             }
-            other if other.starts_with('-') => return None,
+            _ if arg.as_encoded_bytes().starts_with(b"-") => return None,
             // One file only: a second would silently replace the first.
-            other if parsed.file.is_none() => parsed.file = Some(PathBuf::from(other)),
+            _ if parsed.file.is_none() => parsed.file = Some(PathBuf::from(arg)),
             _ => return None,
         }
     }
@@ -333,24 +344,25 @@ fn parse(args: &[String]) -> Option<Args> {
     (one_source && modes_ok && rest.next().is_none()).then_some(parsed)
 }
 
-/// The file's bytes, at most [`MAX_DOCUMENT`].
-fn read_document(args: &Args) -> Result<Vec<u8>, String> {
+/// The file's bytes, at most [`MAX_DOCUMENT`]; and that file, open still.
+fn read_document(args: &Args) -> Result<(Vec<u8>, File), String> {
+    use std::os::fd::AsFd;
     let mut bytes = Vec::new();
     let limit = MAX_DOCUMENT.saturating_add(1);
-    if args.stdin {
-        std::io::stdin().lock().take(limit).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    } else if let Some(path) = &args.file {
+    let file = match &args.file {
         #[expect(
             clippy::disallowed_methods,
             reason = "the trusted viewer opens the file it was given"
         )]
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        file.take(limit).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    }
+        Some(path) => File::open(path),
+        None => std::io::stdin().as_fd().try_clone_to_owned().map(File::from),
+    };
+    let file = file.map_err(|e| e.to_string())?;
+    (&file).take(limit).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_DOCUMENT {
         return Err("the file is larger than 2 GiB".to_owned());
     }
-    Ok(bytes)
+    Ok((bytes, file))
 }
 
 /// The name shown for the document: the file's last component, made safe to show.
@@ -438,7 +450,7 @@ pub fn is_epub(bytes: &[u8]) -> bool {
 
 /// `--render`: one page as an image file.
 fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> Result<ExitCode, Ended> {
-    let output = args.output.as_deref().filter(|o| *o != "-").map(PathBuf::from);
+    let output = args.output.as_deref().filter(|o| **o != *"-").map(PathBuf::from);
     // Pixels a page chose would reach a terminal as raw bytes (escape sequences included):
     // an image goes to stdout only when stdout is not a terminal.
     if output.is_none() && stdout_is_terminal() {
@@ -473,20 +485,12 @@ fn render_to_file(spec: Spec, bytes: Vec<u8>, args: &Args) -> Result<ExitCode, E
 }
 
 /// Has the viewer for books show the file in place of this program, with the same options. Comes back only if that cannot be, and says why.
-fn hand_on(args: &Args, program: &str) -> Result<std::convert::Infallible, String> {
+fn hand_on(args: &Args, mut file: File, program: &str) -> Result<std::convert::Infallible, String> {
     use std::io::Seek;
-    use std::os::fd::AsFd;
     use std::os::unix::process::CommandExt;
     let said = |e: std::io::Error| format!("cannot hand the file to the viewer for books: {e}");
-    let mut file = match &args.file {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the trusted viewer opens the file it was given"
-        )]
-        Some(path) => std::fs::File::open(path).map_err(said)?,
-        None => std::io::stdin().as_fd().try_clone_to_owned().map_err(said)?.into(),
-    };
-    // (It was read to its end. What comes through a pipe is gone, and nobody gives it that way: the dispatcher opens files.)
+    // The very file that was read, whatever its name may mean by now. (What comes through a pipe is gone, and nobody gives it that way: the
+    // dispatcher opens files.)
     file.rewind().map_err(said)?;
     let mut viewer = std::process::Command::new(beside(program)?);
     viewer.arg("--stdin").arg("--name").arg(display_name(args)).stdin(file);
@@ -518,7 +522,7 @@ fn hand_on(args: &Args, program: &str) -> Result<std::convert::Infallible, Strin
 
 /// A format viewer's `main`.
 pub fn main(format: Format) -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let Some(args) = parse(&args) else {
         warn(&format!(
             "usage: {} [--check [--dpi N] | --render --output FILE|- [--page N] [--dpi N | --size PX] [--format png|ppm]] [--helper PATH] FILE | --stdin [--name NAME]",
@@ -526,8 +530,8 @@ pub fn main(format: Format) -> ExitCode {
         ));
         return ExitCode::from(2);
     };
-    let bytes = match read_document(&args) {
-        Ok(bytes) => bytes,
+    let (bytes, file) = match read_document(&args) {
+        Ok(read) => read,
         Err(e) => {
             warn(&format!("mainsheet: cannot read the file: {e}"));
             return ExitCode::FAILURE;
@@ -582,7 +586,7 @@ pub fn main(format: Format) -> ExitCode {
         Err(Ended::Book) => {
             // (With a helper that it was told to use it stays with that: so the tests know what it says.)
             let books = format.books.filter(|_| args.helper.is_none());
-            let why = match books.map(|program| hand_on(&args, program)) {
+            let why = match books.map(|program| hand_on(&args, file, program)) {
                 Some(Ok(never)) => match never {},
                 Some(Err(why)) => why,
                 None => Ended::Book.to_string(),
@@ -600,7 +604,7 @@ pub fn main(format: Format) -> ExitCode {
 }
 
 /// What is said of a page for its features, those first that matter most.
-const NOTES: [(&str, &str); 7] = [
+const NOTES: [(&str, &str); 9] = [
     ("text-missing", "text is missing: a fault in the file"),
     ("jpeg-xr", "pictures in JPEG XR, shown as grey boxes"),
     ("image-missing", "pictures that are missing or broken, shown as grey boxes"),
@@ -608,6 +612,8 @@ const NOTES: [(&str, &str); 7] = [
     ("damaged", "damaged, drawn as far as it could be read"),
     ("exhausted", "stopped at its work allowance"),
     ("formulas", "formulas written in a row"),
+    ("letters-missing", "letters that no font has, shown as empty boxes"),
+    ("other-versions", "the file has another version of this book too"),
 ];
 
 /// What a page's features say, for a person: what is not drawn yet, then what was drawn

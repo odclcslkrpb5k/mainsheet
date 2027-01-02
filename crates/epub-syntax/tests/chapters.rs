@@ -57,9 +57,18 @@ fn only_what_is_to_be_seen_is_there() {
     let scripts =
         "<script>x</script><p onclick=\"x\" class=\"c\">a</p><template><p>b</p></template>";
     assert_eq!(body(&chapter(scripts)), "body(p[class=c](a))");
-    // Words of an unknown language, a style among them, are no text. Of a choice by what readers know, what is for all others is there.
+    // Words of an unknown language are text whatever the elements are called, as in browsers. Of a choice by what readers know, what is for all others is there.
     let others = "<e:switch><e:case required-namespace=\"x\"><p>a</p></e:case><e:default><p>d</p></e:default></e:switch><style xmlns=\"other\">p {}</style><p xmlns=\"\">b</p><p>c</p>";
-    assert_eq!(body(&chapter(others)), "body(div(div(p(d)))p(c))");
+    assert_eq!(body(&chapter(others)), "body(div(div(p(d)))style(p {})p(b)p(c))");
+    // In a drawing they are nothing.
+    let within = "<svg xmlns=\"http://www.w3.org/2000/svg\"><x:y xmlns:x=\"other\">a</x:y></svg>";
+    assert_eq!(body(&chapter(within)), "body(svg())");
+    // A value that is longer than any is left out, and that is told.
+    let long = |letters: usize| {
+        let tree = read(&chapter(&format!("<p title='{}'/>", "a".repeat(letters)))).unwrap();
+        (tree.lacks(), tree.attribute(tree.nodes().last().unwrap(), "title").is_some())
+    };
+    assert_eq!((long(1 << 20), long((1 << 20) + 1)), ((false, true), (true, false)));
     // Drawings and formulas stay, and what books say of elements has one name whatever stands before the colon.
     let drawn = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:l=\"http://www.w3.org/1999/xlink\"><image l:href=\"a.png\"/></svg><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math><a e:type=\"noteref\" xml:lang=\"fr\" e:other=\"\">1</a>";
     assert_eq!(

@@ -120,6 +120,44 @@ pub struct Shift {
     pub by: (Px, Px),
 }
 
+/// Parts of a fragment that are in a box which hides what does not fit into it (`overflow: hidden`): which of its areas that is, how wide its borders
+/// are, and from which to which of each list goes what is in it. One may lie in another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hidden {
+    pub by: usize,
+    /// Above, right, below and left.
+    pub borders: [Px; 4],
+    pub areas: std::ops::Range<usize>,
+    pub lines: std::ops::Range<usize>,
+    pub inner: std::ops::Range<usize>,
+    pub marks: std::ops::Range<usize>,
+    pub placed: std::ops::Range<usize>,
+}
+
+/// What is seen of something: from its left to its right, and from its top to its bottom, in its fragment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub(crate) left: Down,
+    pub(crate) top: Down,
+    pub(crate) right: Down,
+    pub(crate) bottom: Down,
+}
+
+impl Seen {
+    pub(crate) fn is_empty(self) -> bool {
+        self.left >= self.right || self.top >= self.bottom
+    }
+
+    fn and(self, other: Self) -> Self {
+        Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        }
+    }
+}
+
 /// A box that stands by itself (`position: absolute`), and in no other's way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placed {
@@ -152,6 +190,7 @@ pub struct Fragment {
     pub spans: Vec<Span>,
     pub marks: Vec<Mark>,
     pub shifts: Vec<Shift>,
+    pub hidden: Vec<Hidden>,
     /// Others that lie in it, and where.
     pub inner: Vec<(Px, Down, FragmentId)>,
     pub placed: Vec<Placed>,
@@ -161,13 +200,59 @@ pub struct Fragment {
     pub last_base: Option<Down>,
 }
 
+impl Fragment {
+    /// What is seen of each of so many things, which `part` picks, if they are in boxes that hide something: nothing at all if there is no such box.
+    /// `moved` is how far beside its place an area is painted.
+    pub(crate) fn seen(
+        &self,
+        part: impl Fn(&Hidden) -> &std::ops::Range<usize>,
+        count: usize,
+        moved: impl Fn(usize) -> (Down, Down),
+    ) -> Option<Vec<Option<Seen>>> {
+        if self.hidden.is_empty() {
+            return None;
+        }
+        let mut all: Vec<Option<Seen>> = Vec::new();
+        all.try_reserve_exact(count).ok()?;
+        all.resize(count, None);
+        for hidden in &self.hidden {
+            let Some(area) = self.areas.get(hidden.by) else { continue };
+            let (right, down) = moved(hidden.by);
+            let [top, on_right, bottom, on_left] = hidden.borders.map(|px| Down::from(px.parts()));
+            let (x, y) =
+                (Down::from(area.x.parts()).saturating_add(right), area.top.saturating_add(down));
+            let own = Seen {
+                left: x.saturating_add(on_left),
+                top: y.saturating_add(top),
+                right: x.saturating_add(area.width.parts().into()).saturating_sub(on_right),
+                bottom: y.saturating_add(area.height).saturating_sub(bottom),
+            };
+            for one in all.get_mut(part(hidden).clone()).unwrap_or_default() {
+                *one = Some(one.map_or(own, |seen| seen.and(own)));
+            }
+        }
+        Some(all)
+    }
+
+    /// What [`Fragment::seen`] goes through, for each of its lists.
+    pub(crate) fn hidden_work(&self) -> usize {
+        self.hidden.iter().fold(0, |sum, hidden| {
+            let parts =
+                [&hidden.areas, &hidden.lines, &hidden.inner, &hidden.marks, &hidden.placed];
+            parts.iter().fold(sum, |sum, part| sum.saturating_add(part.len()).saturating_add(1))
+        })
+    }
+}
+
 /// A chapter laid out, and not yet cut into pages.
 #[derive(Debug, Default)]
 pub struct Flow {
     fragments: Vec<Fragment>,
     root: Option<FragmentId>,
-    /// Whether something is wider than the page, however small it was made.
+    /// Whether something was left out: a part of a paragraph that is longer than any, or of a table that is wider than any.
     is_cut: bool,
+    /// Its first page begins where the chapter does, and not with the first thing that is there.
+    pub(crate) is_from_top: bool,
 }
 
 /// What is asked of pictures: how large one is by itself, if it is there.
@@ -210,23 +295,37 @@ impl Flow {
             waiting: Vec::new(),
             held: page.is_held.then_some(page.height),
             width: page.width,
+            limit: page.width,
+            lines: 0,
+            spans: 0,
+            hides: None,
             flow: Self::default(),
         };
         let mut all = Fragment::default();
         let mut at = At::default();
         making.block(boxes.root(), (Px::default(), page.width), &mut at, &mut all)?;
         making.settle(&mut at, &mut all)?;
-        all.height = at.y.max(making.floats.bottom());
+        all.height = at.y.max(making.floats.bottom(making.measure.meter)?);
         // What is placed in no box counts from the chapter's left, and from where it stands.
         for (id, x, y) in std::mem::take(&mut making.waiting) {
             making.place(id, (x, y), None, &mut all)?;
+        }
+        // A chapter that is nothing but boxes that stand by themselves is cut into pages as others are: there is nothing else to show what is in them.
+        if all.lines.is_empty() && all.inner.is_empty() && !making.has_pictures(&all) {
+            let placed = std::mem::take(&mut all.placed);
+            making.flow.is_from_top = !placed.is_empty();
+            for Placed { x, top, fragment, .. } in placed {
+                let high = making.flow.get(fragment).map_or(0, |inner| inner.height);
+                all.height = all.height.max(top.saturating_add(high));
+                push(&mut all.inner, (x, top, fragment))?;
+            }
         }
         let root = making.add(all)?;
         making.flow.root = Some(root);
         Ok(making.flow)
     }
 
-    /// Whether something is lost at the page's edge, as it is wider than that even when it is made smaller.
+    /// Whether something was left out that is over a limit.
     #[must_use]
     pub fn is_cut(&self) -> bool {
         self.is_cut
@@ -383,10 +482,35 @@ pub(crate) struct Making<'m, 'f> {
     held: Option<Px>,
     /// How wide the page is.
     width: Px,
+    /// How far to the right anything may go in the fragment that is being laid out, if nothing goes beyond the page.
+    limit: Px,
+    /// How many lines there are, and elements in them that are seen themselves.
+    lines: usize,
+    spans: usize,
+    /// Of the block that was laid out last, if it hides what does not fit: what was there before the first thing in it.
+    hides: Option<Begun>,
     flow: Flow,
 }
 
+/// The borders of a box as they are drawn: above, right, below, left.
+fn drawn_borders(style: &Style) -> [Px; 4] {
+    [
+        (style.border_top_style, style.border_top_width),
+        (style.border_right_style, style.border_right_width),
+        (style.border_bottom_style, style.border_bottom_width),
+        (style.border_left_style, style.border_left_width),
+    ]
+    .map(|(kind, width)| if is_drawn(kind) { width } else { Px::default() })
+}
+
 impl Making<'_, '_> {
+    fn has_pictures(&self, fragment: &Fragment) -> bool {
+        let boxes = self.measure.boxes;
+        fragment.areas.iter().any(|area| {
+            boxes.get(area.of).is_some_and(|block| matches!(block.inside, Inside::Picture(_)))
+        })
+    }
+
     fn add(&mut self, fragment: Fragment) -> Result<FragmentId, Error> {
         let id = u32::try_from(self.flow.fragments.len());
         let id = FragmentId(id.map_err(|_e| Error::Limit("the number of boxes"))?);
@@ -427,6 +551,7 @@ impl Making<'_, '_> {
         let begun = Begun::new(out, self.waiting.len());
         let first = at.first.take();
         self.own_block((id, style), (x, room), at, out)?;
+        let hides = self.hides.take();
         let top = at.first.unwrap_or(at.y);
         at.first = first.or(at.first);
         if block.mark.is_some() {
@@ -440,6 +565,10 @@ impl Making<'_, '_> {
             for (inner, x, y) in waiting {
                 self.place(inner, (x, y), Some(area.unwrap_or(whole)), out)?;
             }
+        }
+        if let Some(within) = hides {
+            let hidden = within.hidden(out, drawn_borders(style));
+            push(&mut out.hidden, hidden)?;
         }
         if style.position == Position::Relative {
             let by = shifted(style, Some(room));
@@ -505,17 +634,27 @@ impl Making<'_, '_> {
             // (Nothing says how high a chapter is; and it is as wide as the page.)
             None => (Px::default(), y, self.width, None),
         };
-        let own = self.own(id, width)?;
-        let Some(fragment) = own.fragment else { return Ok(()) };
         let across = |size: Size| size.of(Some(width));
+        let down = |size: Size| {
+            let whole = height.and_then(|height| i32::try_from(height).ok()).map(Px::from_parts);
+            size.of(whole).map(|px| Down::from(px.parts()))
+        };
+        // One whose sides are both said, and not its size, goes from the one to the other (CSS 2.1 §10.3.7 and §10.6.4).
+        let fills = Fills {
+            width: across(style.left)
+                .zip(across(style.right))
+                .map(|(left, right)| less(width, add(left, right))),
+            height: down(style.top)
+                .zip(down(style.bottom))
+                .zip(height)
+                .map(|((top, bottom), all)| all.saturating_sub(top).saturating_sub(bottom)),
+        };
+        let own = self.own_filling(id, width, fills)?;
+        let Some(fragment) = own.fragment else { return Ok(()) };
         let x = match (across(style.left), across(style.right)) {
             (Some(by), _) => add(left, by),
             (None, Some(by)) => less(add(left, width), add(own.width, by)),
             (None, None) => x,
-        };
-        let down = |size: Size| {
-            let whole = height.and_then(|height| i32::try_from(height).ok()).map(Px::from_parts);
-            size.of(whole).map(|px| Down::from(px.parts()))
         };
         let at = match (down(style.top), down(style.bottom), height) {
             (Some(by), ..) => top.saturating_add(by),
@@ -524,7 +663,74 @@ impl Making<'_, '_> {
             }
             _ => y,
         };
+        let of = |size: Size| across(size).unwrap_or_default();
+        let (margin, behind) = (of(style.margin_left), of(style.margin_right));
+        let first = add(x, margin);
+        let wide = less(own.width, add(margin, behind));
+        let x = add(x, less(self.in_sight(first, wide), first));
         push(&mut out.placed, Placed { x, top: at, fragment, anchor: y })
+    }
+
+    /// The room beside floats for a block that they may not lie in, as it keeps to itself (CSS 2.1 §9.5): less than its own, if it says no width.
+    fn beside_floats(
+        &mut self,
+        style: &Style,
+        (left, width): (Px, Px),
+        pads: Pads,
+        at: &At,
+    ) -> Result<(Px, Px), Error> {
+        if !style.is_clipped || style.width != Size::Auto {
+            return Ok((left, width));
+        }
+        let y = at.y.saturating_add(at.margins.sum());
+        let whole = add(width, pads.across());
+        let (from, to) = self.floats.band((y, 1), (left, whole), self.measure.meter)?;
+        let free = less(to, from);
+        // (Where there is hardly any it stands below them, as its lines find out.)
+        if free >= whole || free.pixels() < whole.pixels() / 4.0 {
+            return Ok((left, width));
+        }
+        Ok((from, less(free, pads.across()).max(Px::default())))
+    }
+
+    /// Where a box that stands by itself begins, if it would go over an edge of the page: it is moved onto it. One that is beside the page altogether
+    /// was meant not to be seen.
+    fn in_sight(&self, left: Px, width: Px) -> Px {
+        /// The part of a page's width that one may hang over its text, as numbers of pages do: the paper goes on a sixth of it.
+        const HANGS: f64 = 1.0 / 8.0;
+        let (none, right) = (Px::default(), add(left, width));
+        let hangs = Px::new(self.limit.pixels() * HANGS);
+        if self.held.is_none() || right <= none || left >= self.limit {
+            left
+        } else if left < less(none, hangs) {
+            none
+        } else if right > add(self.limit, hangs) {
+            less(self.limit, width).max(none)
+        } else {
+            left
+        }
+    }
+
+    /// Keeps a block on a page that cannot be pushed aside: one that goes over its edge begins further left, and if that is not enough it is narrower
+    /// than its style wants. Books are made with blocks of 600 pixels, and margins of 400.
+    fn on_page(&self, style: &Style, left: Px, width: Px, pads: Pads) -> (Px, Px) {
+        /// A block is left so many letters' room at least, if the page has it.
+        const LEAST: f64 = 8.0;
+        let none = Px::default();
+        if self.held.is_none() {
+            return (left, width);
+        }
+        let least = Px::new(style.font_size.pixels() * LEAST).min(less(self.limit, pads.across()));
+        let end = |width: Px| add(left, add(width, pads.across()));
+        // (One that is narrow where there is room for more is meant so.)
+        if end(width.max(least)) <= self.limit {
+            return (left, width);
+        }
+        let wanted = width.max(least);
+        let first = less(self.limit, add(wanted, pads.across())).max(none.min(left));
+        let left = left.min(first);
+        let width = wanted.min(less(self.limit, add(left, pads.across()))).max(none);
+        (left, width)
     }
 
     /// The same of one whose style is its own, without what goes with its place.
@@ -570,6 +776,8 @@ impl Making<'_, '_> {
         let width = content_width(style, room, pads);
         let wide = add(width, pads.across());
         let left = add(add(x, beside(style, room, wide)), middle(centers, style, room, wide));
+        let (left, width) = self.on_page(style, left, width, pads);
+        let (left, width) = self.beside_floats(style, (left, width), pads, at)?;
         let stated = height(style, pads);
         let before = at.first.take();
         // What keeps its margins apart from those within.
@@ -581,9 +789,20 @@ impl Making<'_, '_> {
         // (A background lies below what is in the box, and so comes first. How high it is, is known later.)
         let place = out.areas.len();
         let area = Area { of: id, x: left, top, width: add(width, pads.across()), height: 0 };
+        let hides = style.is_clipped.then(|| Begun::new(out, self.waiting.len()));
         push(&mut out.areas, area)?;
         self.centers = style.text_align == TextAlign::CenterAll;
+        // (What floats in one that hides what does not fit is no matter of what is around it, and it is as high as that.)
+        let around = style.is_clipped.then(|| std::mem::take(&mut self.floats));
         let done = self.inside(id, (add(left, pads.left), width), at, out);
+        if let Some(around) = around {
+            let own = std::mem::replace(&mut self.floats, around);
+            let bottom = own.bottom(self.measure.meter)?;
+            if bottom > at.y.saturating_add(at.margins.sum()) {
+                self.settle(at, out)?;
+                at.y = at.y.max(bottom);
+            }
+        }
         self.centers = centers;
         done?;
         let begun =
@@ -609,6 +828,7 @@ impl Making<'_, '_> {
         }
         at.first = before.or(at.first);
         at.margins.add(of(style.margin_bottom));
+        self.hides = hides;
         Ok(())
     }
 
@@ -626,7 +846,6 @@ impl Making<'_, '_> {
             return self.table(id, (x, room, room), at, out);
         }
         let by = (room.pixels() / width.pixels()).max(SMALLEST);
-        self.flow.is_cut |= width.pixels() * by > room.pixels() + 1.0;
         let around = std::mem::take(&mut self.floats);
         let (mut own, mut whole) = (At::default(), Fragment::default());
         self.is_smaller = true;
@@ -669,7 +888,9 @@ impl Making<'_, '_> {
             if style.width == Size::Auto && least <= free {
                 return Ok((left, free));
             }
-            let Some(next) = self.floats.next(at.y) else { return Ok((place, whole)) };
+            let Some(next) = self.floats.next(at.y, self.measure.meter)? else {
+                return Ok((place, whole));
+            };
             at.y = next;
         }
     }
@@ -688,7 +909,7 @@ impl Making<'_, '_> {
             at.first = at.first.or(Some(y));
             self.put_pending(y, out)?;
         }
-        let below = self.floats.clear(style.clear);
+        let below = self.floats.clear(style.clear, self.measure.meter)?;
         let mut margins = at.margins;
         margins.add(margin);
         if below.is_some_and(|below| below > at.y.saturating_add(margins.sum())) {
@@ -733,6 +954,7 @@ impl Making<'_, '_> {
         let waiting = std::mem::take(&mut self.waiting);
         let pending = std::mem::take(&mut self.pending);
         let centers = self.centers;
+        let limit = std::mem::replace(&mut self.limit, width);
         let align = self.measure.boxes.get(id);
         let align = align.map(|block| self.measure.styled.style_of(block.style).text_align);
         self.centers = align == Some(TextAlign::CenterAll);
@@ -740,10 +962,12 @@ impl Making<'_, '_> {
         let done = self.inside(id, (Px::default(), width), &mut at, &mut out);
         self.centers = centers;
         let done = done.and_then(|()| self.settle(&mut at, &mut out));
+        self.limit = limit;
         self.pending = pending;
-        out.height = at.y.max(self.floats.bottom());
+        let bottom = self.floats.bottom(self.measure.meter);
         self.floats = around;
         done?;
+        out.height = at.y.max(bottom?);
         // (What stands by itself in it is placed in it: it has a place of its own.)
         let whole = Area { of: id, x: Px::default(), top: 0, width, height: out.height };
         for (inner, x, y) in std::mem::replace(&mut self.waiting, waiting) {
@@ -755,6 +979,11 @@ impl Making<'_, '_> {
     /// A box that stands in a line or floats: how wide and high it is with its margins, where its letters stand from the top of
     /// those, and what it is.
     fn own(&mut self, id: BoxId, room: Px) -> Result<Own, Error> {
+        self.own_filling(id, room, Fills::default())
+    }
+
+    /// The same of one that fills what it is given, where its style does not say how large it is.
+    fn own_filling(&mut self, id: BoxId, room: Px, fills: Fills) -> Result<Own, Error> {
         spend(self.measure.meter, BOX_WORK)?;
         let (boxes, styled) = (self.measure.boxes, self.measure.styled);
         let Some(block) = boxes.get(id) else { return Ok(Own::default()) };
@@ -772,15 +1001,22 @@ impl Making<'_, '_> {
         } else {
             let beside = add(pads.across(), add(left, right));
             let width = if let Some(width) = stated_width(style, room, pads) {
-                width
+                // (Nor is there room beside the page for one that floats.)
+                let most = less(self.limit, pads.across()).max(Px::default());
+                if self.held.is_some() { width.min(most) } else { width }
+            } else if let Some(whole) = fills.width {
+                hold_width(style, less(whole, beside), room, pads)
             } else {
                 // As wide as it wants, but no wider than there is room, if it can be less.
                 let (least, most) = self.widths(id)?;
                 hold_width(style, most.min(less(room, beside).max(least)), room, pads)
             };
             let mut out = self.apart(id, width)?;
+            let edges = Down::from(add(pads.down(), add(above, below)).parts());
             if let Some(stated) = height(style, pads) {
                 out.height = stated.parts().into();
+            } else if let Some(whole) = fills.height {
+                out.height = whole.saturating_sub(edges).max(0);
             }
             out.height = hold_height(style, out.height, pads);
             (width, out)
@@ -803,6 +1039,20 @@ impl Making<'_, '_> {
             out.height = out.height.max(0);
             let inner = self.add(out)?;
             push(&mut whole.inner, (dx, dy, inner))?;
+            if style.is_clipped {
+                let borders = drawn_borders(style);
+                let (none, one) = (0..0, 0..1);
+                let hidden = Hidden {
+                    by: 0,
+                    borders,
+                    areas: none.clone(),
+                    lines: none.clone(),
+                    inner: one,
+                    marks: none.clone(),
+                    placed: none,
+                };
+                push(&mut whole.hidden, hidden)?;
+            }
         }
         let fragment = self.add(whole)?;
         let wide = add(add(width, pads.across()), add(left, right));
@@ -899,7 +1149,8 @@ impl Making<'_, '_> {
         y: Down,
         out: &mut Fragment,
     ) -> Result<(), Error> {
-        let y = self.floats.clear(style.clear).map_or(y, |below| below.max(y));
+        let below = self.floats.clear(style.clear, self.measure.meter)?;
+        let y = below.map_or(y, |below| below.max(y));
         let is_left = style.float != Float::Right;
         let size = (own.width, own.height);
         let (left, top) = self.floats.place(is_left, size, room, y, self.measure.meter)?;
@@ -908,6 +1159,13 @@ impl Making<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// How much room a box fills, margins and all, where that is known.
+#[derive(Debug, Clone, Copy, Default)]
+struct Fills {
+    width: Option<Px>,
+    height: Option<Down>,
 }
 
 /// A box that keeps to itself, laid out.
@@ -996,13 +1254,34 @@ struct Begun {
     lines: usize,
     inner: usize,
     marks: usize,
+    placed: usize,
     waiting: usize,
 }
 
 impl Begun {
     fn new(out: &Fragment, waiting: usize) -> Self {
         let (areas, lines) = (out.areas.len(), out.lines.len());
-        Self { areas, lines, inner: out.inner.len(), marks: out.marks.len(), waiting }
+        Self {
+            areas,
+            lines,
+            inner: out.inner.len(),
+            marks: out.marks.len(),
+            placed: out.placed.len(),
+            waiting,
+        }
+    }
+
+    /// All that was added since then but the first area, which hides it.
+    fn hidden(&self, out: &Fragment, borders: [Px; 4]) -> Hidden {
+        Hidden {
+            by: self.areas,
+            borders,
+            areas: self.areas.saturating_add(1)..out.areas.len(),
+            lines: self.lines..out.lines.len(),
+            inner: self.inner..out.inner.len(),
+            marks: self.marks..out.marks.len(),
+            placed: self.placed..out.placed.len(),
+        }
     }
 
     /// All that was added since then, painted so far beside its place.

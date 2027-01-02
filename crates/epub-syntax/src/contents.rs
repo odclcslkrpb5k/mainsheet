@@ -156,7 +156,7 @@ impl Book<'_> {
         let mut headings = Headings::default();
         let mut is_label = false;
         read_list(&data, &[NCX], meter, |said, meter| match said {
-            Said::Start(_, start) => match start.name().local {
+            Said::Start(_, start, _) => match start.name().local {
                 "navPoint" => {
                     headings.depth = headings.depth.saturating_add(1);
                     headings.begin()
@@ -200,12 +200,14 @@ fn find_nav(tree: &Tree, meter: &mut Meter) -> Result<Option<NodeId>, Error> {
             if words(kinds).any(|word| word == "toc") {
                 return Ok(Some(node));
             }
-            // (They are met from the last to the first.)
-            first = Some(node);
+            first = first.or(Some(node));
         }
+        // (In the chapter's order: of two the first counts.)
+        let before = next.len();
         for child in tree.children(node) {
             push(&mut next, child)?;
         }
+        next.get_mut(before..).unwrap_or_default().reverse();
     }
     Ok(first)
 }

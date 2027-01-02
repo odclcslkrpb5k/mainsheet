@@ -94,6 +94,8 @@ pub(crate) struct Run {
 
 #[derive(Debug, Default)]
 pub(crate) struct Paragraph {
+    /// It is longer than any, and its end is left out.
+    pub(crate) is_cut: bool,
     pub(crate) units: Vec<Unit>,
     /// In their order, and none within another.
     pub(crate) runs: Vec<Run>,
@@ -269,7 +271,9 @@ impl Paragraph {
 
     fn add(&mut self, kind: Kind, style: StyleId, wide: i64) -> Result<(), Error> {
         if self.units.len() >= MAX_UNITS {
-            return Err(Error::Limit("the length of one paragraph"));
+            // (The rest of it is not shown, and that is told.)
+            self.is_cut = true;
+            return Ok(());
         }
         push(&mut self.units, Unit { kind, style, wide, end: Break::No, level: self.base })
     }

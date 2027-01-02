@@ -6,8 +6,8 @@ mod common;
 
 use common::{parts, styled, styled_with};
 use mainsheet_css::{
-    Align, BorderStyle, Clear, Colour, Content, Direction, Em, Float, ListStyle, Meter, Paint, Px,
-    Size, Style, TextAlign, WhiteSpace,
+    Align, BorderStyle, Clear, Colour, Content, Direction, Display, Em, Float, ListStyle, Meter,
+    Paint, Px, Size, Style, TextAlign, WhiteSpace,
 };
 use mainsheet_epub_page::{Error, Styled};
 use mainsheet_epub_syntax::{Node, Tree};
@@ -32,9 +32,12 @@ fn indent(head: &str, sheets: &[(&str, &str)]) -> Size {
     all("p", &styled(head, "<p/>", sheets)).remove(0).text_indent
 }
 
+fn link(name: &str) -> String {
+    format!("<link rel='stylesheet' href='{name}'/>")
+}
+
 #[test]
 fn sheets_count_in_the_order_they_are_named() {
-    let link = |name: &str| format!("<link rel='stylesheet' href='{name}'/>");
     let (a, b) = (("a.css", "p{text-indent:1px}"), ("b.css", "p{text-indent:2px}"));
     assert_eq!(indent(&(link("a.css") + &link("b.css")), &[a, b]), px(2.0));
     assert_eq!(indent(&(link("b.css") + &link("a.css")), &[a, b]), px(1.0));
@@ -53,9 +56,46 @@ fn sheets_count_in_the_order_they_are_named() {
         "<link rel='stylesheet' href='none.css'/>",
         "<link rel='stylesheet' href='c.xhtml'/>",
         "<style media='print'>p{text-indent:3px}</style>",
+        "<style type='text/other'>p{text-indent:3px}</style>",
+        "<link rel='stylesheet' disabled='' href='a.css'/>",
+        "<link rel='stylesheet' type='text/other' href='a.css'/>",
     ] {
         assert_eq!(indent(none, &[a]), px(0.0), "{none}");
     }
+    // Sheets with a title are a choice: the first title is taken, and those without one count anyway.
+    let titled =
+        |title: &str, name: &str| format!("<link rel='stylesheet' title='{title}' href='{name}'/>");
+    assert_eq!(indent(&(titled("x", "a.css") + &titled("y", "b.css")), &[a, b]), px(1.0));
+    assert_eq!(indent(&(titled("x", "a.css") + &titled("x", "b.css")), &[a, b]), px(2.0));
+    assert_eq!(indent(&(titled("x", "a.css") + &link("b.css")), &[a, b]), px(2.0));
+}
+
+/// Elements of a language that is not known mean nothing by their names, and the book's rules hold for them.
+#[test]
+fn names_of_an_unknown_language_mean_nothing() {
+    let look = |sheet: &str| {
+        let body = "<table xmlns='other'><style>a</style></table>";
+        let made = styled(sheet, body, &[]);
+        (all("table", &made)[0].display, all("style", &made).last().unwrap().display)
+    };
+    assert_eq!(look(""), (Display::Inline, Display::Inline));
+    assert_eq!(look("<style>table{display:block}</style>").0, Display::Block);
+}
+
+/// Sheets are not all in memory before their selectors are counted.
+#[test]
+fn selectors_of_all_sheets_are_counted_as_they_are_read() {
+    let many = |count: usize| "a{x:y}".repeat(count);
+    let (some, more) = (many(12_000), many(8_500));
+    let styled = |sheets: &[(&str, &str)]| {
+        let head: String = sheets.iter().map(|(name, _)| link(name)).collect();
+        styled_with(&parts(&head, "", sheets), &mut Meter::new(1 << 34)).map(drop)
+    };
+    assert_eq!(styled(&[("a.css", &some)]), Ok(()));
+    assert_eq!(
+        styled(&[("a.css", &some), ("b.css", &more)]),
+        Err(Error::Limit("the selectors of all style sheets"))
+    );
 }
 
 #[test]

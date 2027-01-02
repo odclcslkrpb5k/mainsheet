@@ -69,7 +69,7 @@ pub struct Session<'a> {
 /// Levels of headings below the first that are told apart, as for PDF; what lies deeper stands with the last.
 const MAX_DEPTH: u32 = 32;
 
-/// Opens `bytes` as a book, and counts the pages of its first chapter.
+/// Opens `bytes` as a book. Of its chapters none is read: one that cannot be costs its own page, the first too.
 ///
 /// # Errors
 /// The [`Refusal`] to send the viewer.
@@ -92,19 +92,14 @@ pub fn open(bytes: &[u8]) -> Result<Session<'_>, Refusal> {
     if reader.chapters() == 0 {
         return Err(Refusal::NoPages);
     }
-    let session = Session {
+    Ok(Session {
         reader,
         counted: RefCell::default(),
         said: RefCell::new(None),
         reading: RefCell::default(),
         headings: OnceCell::new(),
         places: RefCell::default(),
-    };
-    // (If there is not even memory for that, its page will say so.)
-    if session.count(0).is_err() {
-        session.add(1, false);
-    }
-    Ok(session)
+    })
 }
 
 /// The features' bits as the protocol numbers them.
@@ -113,6 +108,8 @@ fn feature_bits(features: Features) -> u32 {
         (features.has_lost_pictures, "image-missing"),
         (features.is_cut, "text-missing"),
         (features.has_formulas, "formulas"),
+        (features.lacks_letters, "letters-missing"),
+        (features.has_others, "other-versions"),
     ];
     named
         .iter()
@@ -134,14 +131,9 @@ impl Session<'_> {
     /// The reply that announces the opened book.
     #[must_use]
     pub fn opened(&self) -> Reply {
-        let pages = self.pages();
-        Reply::Opened {
-            pages,
-            repaired: false,
-            encrypted: false,
-            grows: self.reader.chapters() > 1,
-            letters: true,
-        }
+        // (So many at least: a chapter has one page or more. Each is counted when that is asked for.)
+        let pages = u32::try_from(self.reader.chapters()).unwrap_or(u32::MAX);
+        Reply::Opened { pages, repaired: false, encrypted: false, grows: true, letters: true }
     }
 
     /// How many pages were counted.
@@ -204,8 +196,8 @@ impl Session<'_> {
         Ok(Reply::PageIs { page: self.page_of(chapter, page).ok_or(Failure::NoSuchPage)? })
     }
 
-    /// Has all letters larger or smaller, and forgets all pages but those of the first chapter.
-    fn letters(&self, step: u32) -> Result<Reply, Failure> {
+    /// Has all letters larger or smaller, and forgets all pages.
+    fn letters(&self, step: u32) -> Result<(), Failure> {
         let size = usize::try_from(step).ok().and_then(|step| LETTERS.get(step));
         self.reader.enlarge(f64::from(*size.ok_or(Failure::BadRequest)?) / 100.0);
         let busy = |_| Failure::BadRequest;
@@ -213,7 +205,7 @@ impl Session<'_> {
         self.places.try_borrow_mut().map_err(busy)?.clear();
         *self.said.try_borrow_mut().map_err(busy)? = None;
         *self.reading.try_borrow_mut().map_err(busy)? = Reading::default();
-        self.count(0)
+        Ok(())
     }
 
     /// Takes what another helper counted.
@@ -265,7 +257,11 @@ impl Session<'_> {
             Request::PageWith { chapter, at } => {
                 or_failed(chapter, self.page_with(index(chapter), at))
             }
-            Request::Letters { step } => or_failed(step, self.letters(step)),
+            Request::Letters { step } => {
+                // (The viewer knows the steps as well, and asks for no other.)
+                let _ignored = self.letters(step);
+                None
+            }
             Request::Known { first, pages } => or_failed(first, self.take(index(first), pages)),
             Request::Geometry { page } => {
                 let known = self.place(page).or_else(|why| match why {

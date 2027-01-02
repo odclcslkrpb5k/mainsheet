@@ -45,7 +45,7 @@ Taken 2026-12-28.
 - **Sound, films, forms, canvas, frames.** A film shows its poster picture; the others what the book offers in their stead, or nothing.
 - **Entities and rules of the book's own.** A document type that brings any of its own (`<!DOCTYPE html [ … ]>`) ends the chapter: it could give `&nbsp;` another meaning, or hide
   text from us and not from others. The 253 names of XHTML are a fixed table.
-- **HTML that is not XML**, and any encoding of a chapter but UTF-8 and UTF-16. (In a style sheet bytes that are neither are replaced, as the standard of CSS says.)
+- **HTML that is not XML**, and any encoding of a chapter but UTF-8, UTF-16 and, where its first line says so, Latin-1 (ISO 8859-1), which older books have. (In a style sheet bytes that are neither are replaced, as the standard of CSS says.)
 - **CSS that computes**: no variables, `calc()`, `attr()`, or counters of the book's own. The first makes a megabyte of a line.
 - **Locked books.** `encryption.xml` may name fonts, scrambled by one of two known ways; what is scrambled so and is no font is not used. If anything is encrypted in another way, the title says that
   the book is locked, and nothing is shown. (A new refusal: today's "locked" asks for a password.)
@@ -373,3 +373,14 @@ file from its beginning and the same options. The viewer for books hands nothing
 
 **E3, published attacks (2027-01-02).** The seven books of the 2021 study (DistriNet/evil-epubs at `aa004fc6`, packed by its rules) through the viewer and its confined helper: six are shown, and nothing runs, no file is read and no server asked; the one with symbolic links to the reader's files is refused, and shown without those (64 pages in all). Made anew as tests
 (`crates/epub-render/tests/attacks.rs`), so that they stay: those three ways to a reader's files, servers and programs; MuPDF's nested inheritance (CVE-2025-71382); calibre's list of encrypted parts (CVE-2026-25636); names that lead out of a folder. For crengine we found reports of crashes, and no file or description to make one from.
+
+**E3, the outsiders' reviews (2027-01-02).** Two, before any release: one of how a book is read, one of how it is laid out and painted. 32 findings, nearly all proved by running; the list is in the commit. **All are mended** but for what is named here. What they came to:
+
+- *Small books that hung or flooded the helper* (classes, languages, `all`, `@media` in `@media`, rows, pictures, fonts asked for with each line, elements open over many lines, joined borders). Where we could the cause is gone: an element's classes are put in order once, a font's characters are looked up by halves, a transform is one matrix however many steps it has, one address is
+  compared by where it stands. Else it is paid for by what it takes. No book of theirs ends a helper now, or takes longer than 15 seconds.
+- *The first chapter was laid out at opening*, and a bad one cost the book. Nothing is laid out then; it is counted as all others are. And no key waits more than a second for a chapter that is being counted.
+- *Text lost without a word*. Eight of our 121 books had lost ends of lines at the right edge, for they have blocks of 600 pixels: blocks, floats and boxes that stand by themselves are kept on the page now. What is lost even so is told on the page that lacks it: none of 14,027. Letters that no font has are empty boxes, as §7 says: they were gaps.
+- *Text shown that the book hides, or hidden that it shows.* `overflow: hidden` is painted so; words for layouts that we do not have (`flex`) show what they are for; comments in sheets are nothing at all; text of an unknown language is text. Of 64 chapters written for it 56 are as in Chrome. **The others are newer CSS, where we show more than Chrome: `@layer`, rules in rules, media by
+  comparison (`width >= 1px`), `@import` with `layer` or `supports()`, and `<?xml-stylesheet?>`.** Of `epub:switch` we show what is meant for all, as EPUB 3.0 has it, where browsers show every case.
+- *A page was another by what was seen before it.* Pictures are paid for on each page, drawings kept by their exact size, and a place is found by letters **and pictures**.
+- A file's name that is no text ended the viewer, in every format. It opens.

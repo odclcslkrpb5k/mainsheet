@@ -350,8 +350,8 @@ fn a_new_helper_is_told_what_was_counted() {
 #[test]
 fn counting_is_given_up_after_too_many_faults() {
     let lines = report("counts-crash-always");
-    // Two pages of the first chapter, and one for each of the four that ended a helper.
-    assert_eq!(lines.first().unwrap(), "open: 6 pages");
+    // One for each of the four that ended a helper: the first chapter is no other than those behind it.
+    assert_eq!(lines.first().unwrap(), "open: 4 pages");
     assert!(has(&lines, "end: the render helper failed too often"), "{lines:?}");
 }
 

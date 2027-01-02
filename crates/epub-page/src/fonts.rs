@@ -218,7 +218,8 @@ pub struct Fonts<'f> {
     files: &'f FontFiles,
     /// Those that stand in, and behind them the chapter's own, each read when it is asked for. `None` is one that cannot be.
     faces: Vec<OnceCell<Option<Face<'f>>>>,
-    chosen: Vec<Vec<Used>>,
+    /// Each list, and the first in it that has a space: it is asked for with each line.
+    chosen: Vec<(Vec<Used>, Option<Used>)>,
     kept: BTreeMap<Alike, FontsId>,
 }
 
@@ -307,7 +308,8 @@ impl<'f> Fonts<'f> {
         let far = Used { font: FontId(FAR), is_thickened: weight >= BOLD, is_slanted: is_italic };
         push(&mut list, far)?;
         let id = FontsId(self.chosen.len());
-        push(&mut self.chosen, list)?;
+        let first = list.iter().find(|used| self.is_there(used.font, ' ')).copied();
+        push(&mut self.chosen, (list, first))?;
         self.kept.insert(alike, id);
         Ok(id)
     }
@@ -350,27 +352,26 @@ impl<'f> Fonts<'f> {
     /// How many fonts a list has.
     #[must_use]
     pub fn count(&self, fonts: FontsId) -> usize {
-        self.chosen.get(fonts.0).map_or(0, Vec::len)
+        self.chosen.get(fonts.0).map_or(0, |(list, _)| list.len())
     }
 
     /// The font for a character: the first that has it. One that none has, or that shows nothing, is the first font's.
     #[must_use]
     pub fn font_of(&self, fonts: FontsId, c: char) -> Option<Used> {
-        let list = self.chosen.get(fonts.0)?;
-        let first = || list.iter().find(|used| self.is_there(used.font, ' '));
+        let (list, first) = self.chosen.get(fonts.0)?;
         if c.is_whitespace() || c.is_control() || is_ignorable(c) {
-            return first().copied();
+            return *first;
         }
         let has = |used: &&Used| {
             self.is_there(used.font, c) && self.face(used.font).is_some_and(|face| draws(face, c))
         };
-        list.iter().find(has).or_else(first).copied()
+        list.iter().find(has).copied().or(*first)
     }
 
     /// Whether any font of the list has a character. Those that show nothing need none.
     #[must_use]
     pub fn has(&self, fonts: FontsId, c: char) -> bool {
-        let list = self.chosen.get(fonts.0).map_or(&[][..], Vec::as_slice);
+        let list = self.chosen.get(fonts.0).map_or(&[][..], |(list, _)| list.as_slice());
         c.is_whitespace()
             || c.is_control()
             || is_ignorable(c)
@@ -384,7 +385,11 @@ impl<'f> Fonts<'f> {
     fn is_there(&self, font: FontId, c: char) -> bool {
         let own = font.0.checked_sub(STANDING.len()).and_then(|own| self.files.own.get(own));
         let characters = own.map_or(&[][..], |own| own.0.characters.as_slice());
-        let is_for = characters.is_empty() || characters.iter().any(|all| all.contains(&c.into()));
+        let is_for = characters.is_empty() || {
+            let behind = characters.partition_point(|all| *all.start() <= u32::from(c));
+            let last = behind.checked_sub(1).and_then(|at| characters.get(at));
+            last.is_some_and(|all| all.contains(&c.into()))
+        };
         is_for && self.face(font).is_some()
     }
 

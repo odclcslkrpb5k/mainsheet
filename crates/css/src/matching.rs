@@ -12,13 +12,16 @@ use crate::{Error, Meter, push, spend, units};
 use std::collections::BTreeMap;
 
 /// The most selectors of a chapter. The most seen are 2,645.
-const MAX_SELECTORS: usize = 20_000;
+pub const MAX_SELECTORS: usize = 20_000;
 /// The most elements in each other, as a chapter has them at most.
 const MAX_LEVELS: usize = 256;
 /// Units of work for an element, for a part that is tried, for a condition of one, and for 64 parts of the sets.
 const ELEMENT_WORK: u64 = 300;
 const PART_WORK: u64 = 8;
 const CONDITION_WORK: u64 = 30;
+/// For a class that an element has; and for a rule that it fulfils, which is put in order, and compared when one is looked for that is styled alike.
+const CLASS_WORK: u64 = 100;
+const FOUND_WORK: u64 = 60;
 const WORD_WORK: u64 = 4;
 
 /// Where an element stands among its parent's children, and among those of them that have its name: from 1, and how many
@@ -38,7 +41,7 @@ pub trait Element {
     fn place(&self) -> Place;
     /// Whether it has neither elements nor text in it.
     fn is_empty(&self) -> bool;
-    /// The language that holds here, by the nearest element that says one.
+    /// The language that holds here, by the nearest element that says one, in small letters.
     fn language(&self) -> &str;
 }
 
@@ -47,15 +50,16 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 }
 
 impl Condition {
-    fn holds(&self, element: &impl Element, is_root: bool) -> bool {
+    /// `classes` are the element's, in order.
+    fn holds(&self, element: &impl Element, classes: &[&str], is_root: bool) -> bool {
         match self {
             Self::Tag(name) => element.tag() == name,
             Self::Id(name) => element.attribute("id") == Some(name),
-            Self::Class(name) => {
-                words(element.attribute("class").unwrap_or_default()).any(|word| word == name)
-            }
-            Self::Attribute(name, how, wanted) => {
+            Self::Class(name) => classes.binary_search(&name.as_str()).is_ok(),
+            Self::Attribute(name, how, wanted, is_any_case) => {
                 let Some(value) = element.attribute(name) else { return false };
+                let lowered = is_any_case.then(|| value.to_ascii_lowercase());
+                let value = lowered.as_deref().unwrap_or(value);
                 // Nothing begins, ends or goes on with nothing.
                 let part = |is: bool| is && !wanted.is_empty();
                 match how {
@@ -84,11 +88,44 @@ impl Condition {
             Self::Root => is_root,
             Self::Empty => element.is_empty(),
             Self::Language(name) => {
-                let language = element.language();
-                is_dashed(&language.to_ascii_lowercase(), &name.to_ascii_lowercase())
+                // (`*-` and the like, which Selectors 4 has, are none.)
+                is_dashed(element.language(), name)
+            }
+            Self::Only { of_name } => {
+                let place = element.place();
+                (if *of_name { place.of_name } else { place.of }) == 1
             }
             Self::Never => false,
-            Self::Not(inner) => !inner.holds(element, is_root),
+            Self::AnyOf(list, _) => {
+                list.iter().any(|all| all.iter().all(|one| one.holds(element, classes, is_root)))
+            }
+            Self::Not(inner) => !inner.holds(element, classes, is_root),
+        }
+    }
+
+    /// What it costs to find out: for each of its parts, and for each letter that is compared.
+    fn work(&self, element: &impl Element) -> u64 {
+        let of = |letters: usize| units(letters, 1).saturating_add(CONDITION_WORK);
+        match self {
+            Self::Tag(name) | Self::Id(name) | Self::Class(name) | Self::Language(name) => {
+                of(name.len())
+            }
+            // A value is looked through as a whole; most have a few letters.
+            Self::Attribute(name, _, wanted, _) => {
+                let value = element.attribute(name).map_or(0, str::len);
+                of(name.len().saturating_add(wanted.len()).saturating_add(value))
+            }
+            Self::AnyOf(list, _) => list
+                .iter()
+                .flatten()
+                .fold(CONDITION_WORK, |sum, one| sum.saturating_add(one.work(element))),
+            Self::Not(inner) => inner.work(element).saturating_add(CONDITION_WORK),
+            Self::Nth { .. }
+            | Self::Link
+            | Self::Root
+            | Self::Empty
+            | Self::Only { .. }
+            | Self::Never => CONDITION_WORK,
         }
     }
 }
@@ -194,7 +231,9 @@ impl Rules {
             | Condition::Root
             | Condition::Empty
             | Condition::Language(_)
+            | Condition::Only { .. }
             | Condition::Never
+            | Condition::AnyOf(..)
             | Condition::Not(_) => 3,
         };
         let list = match part.conditions.iter().min_by_key(rank) {
@@ -210,6 +249,11 @@ impl Rules {
     /// Puts what an element fulfils into the order in which it counts: the book's own sheets last.
     pub fn sort(&self, found: &mut [Found]) {
         found.sort_unstable_by_key(|found| (found.block >= self.own, found.weight, found.block));
+    }
+
+    /// Leaves only what the book's own sheets say.
+    pub fn keep_books(&self, found: &mut Vec<Found>) {
+        found.retain(|found| found.block >= self.own);
     }
 
     /// What rules in the order of [`Rules::sort`] say for an element or for something of it, with what its attributes say:
@@ -323,7 +367,14 @@ impl<'r> Walk<'r> {
         let id = element.attribute("id").and_then(|id| rules.by_id.get(id));
         let classes = element.attribute("class").unwrap_or_default();
         spend(meter, units(classes.len(), 1))?;
-        let classes = words(classes).filter_map(|class| rules.by_class.get(class));
+        let mut mine: Vec<&str> = Vec::new();
+        for class in words(classes) {
+            spend(meter, CLASS_WORK)?;
+            push(&mut mine, class)?;
+        }
+        mine.sort_unstable();
+        mine.dedup();
+        let classes = mine.iter().filter_map(|class| rules.by_class.get(*class));
         let tag = rules.by_tag.get(element.tag());
         for list in id.into_iter().chain(classes).chain(tag).chain([&rules.others]) {
             spend(meter, units(list.len(), PART_WORK))?;
@@ -340,20 +391,15 @@ impl<'r> Walk<'r> {
                 if !is_led_to {
                     continue;
                 }
-                spend(meter, units(part.conditions.len(), CONDITION_WORK))?;
-                // A value is looked through as a whole; most have a few letters.
                 for condition in &part.conditions {
-                    if let Condition::Attribute(name, ..) = condition {
-                        spend(meter, units(element.attribute(name).map_or(0, str::len), 1))?;
-                    }
+                    spend(meter, condition.work(element))?;
                 }
-                if !part.conditions.iter().all(|condition| condition.holds(element, is_root)) {
+                let holds = |condition: &Condition| condition.holds(element, &mine, is_root);
+                if !part.conditions.iter().all(holds) {
                     continue;
                 }
-                // A class that is named twice leads here twice.
-                if let Some(End { block, weight, pseudo }) = *end
-                    && !own.has(at)
-                {
+                if let Some(End { block, weight, pseudo }) = *end {
+                    spend(meter, FOUND_WORK)?;
                     push(&mut found, Found { block, weight, pseudo })?;
                 }
                 own.insert(at);
