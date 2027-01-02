@@ -7,7 +7,8 @@
 # --applies-only, which the gate runs, cannot see that: run the full set when steps change.
 
 # Checked by --applies-only as well. A plant the formatter stops never reaches its own step.
-quick-step: format > *.rs rustfmt.toml > cargo fmt --all --check
+# (Only the files that a plant changes: the gate itself looks at all of them.)
+quick-step: format > *.rs > rustfmt --check {changed}
 # A test a reason names must exist.
 named-in: tests > *.rs
 # Cargo writes these; how much of them changes is not the plant's doing.

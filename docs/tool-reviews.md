@@ -5,6 +5,15 @@ Dockerfile pins, each reviewed before adoption (AD-7; adopted by the owner, 2026
 `rust-checks tool-reviews` refuses a pin with no review here. They are built into the build image and
 never into Mainsheet, whose dependencies they do not touch.
 
+## 87f6dffe3ce3f27367352ee895471eed66fe138a
+
+From: 5a8147f19e31cc54417c7ba9dce738c72fc3e8ab
+Ran: every change since read (2027-01-02); `prove-checks` and `panic-sites` changed, and no dependency. `prove-checks` gives a quick
+step only the files that a plant changed (`{changed}`), which ours now uses: with the formatter over the whole tree for each of 352
+plants that step had grown to some nine minutes of every gate. It tells a gate that ran out of time from one that failed, which cost two
+runs here. `panic-sites --record` marks the lines it adds as unreviewed, and `--check` refuses them until the mark is taken away.
+Found: nothing.
+
 ## 5a8147f19e31cc54417c7ba9dce738c72fc3e8ab
 
 From: 15ccb14763ffa8fcf5cf26bbd9bac6c45b5b4655

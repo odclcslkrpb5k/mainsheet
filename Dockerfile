@@ -61,7 +61,7 @@ RUN : mainsheet-dev \
 # The family standard's own gate tools (docs/tool-reviews.md), built from a reviewed commit: the
 # planted-bug runner, the panic inventory and the small checks. The gate refuses a commit here with
 # no review on record.
-ARG PARANOID_TOOLS_REV=5a8147f19e31cc54417c7ba9dce738c72fc3e8ab
+ARG PARANOID_TOOLS_REV=87f6dffe3ce3f27367352ee895471eed66fe138a
 RUN : mainsheet-dev \
  && cargo install --quiet --locked --root /usr/local \
       --git https://github.com/odclcslkrpb5k/paranoid-typescript --rev "${PARANOID_TOOLS_REV}" \
